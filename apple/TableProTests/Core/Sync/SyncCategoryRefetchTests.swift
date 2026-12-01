@@ -228,7 +228,6 @@ struct SyncCategoryRefetchTests {
             transport: server,
             makeNetworkMonitor: { nil },
             columnLayouts: columnLayouts,
-            licenseGate: { nil },
             pushRegistrar: .inert
         )
     }

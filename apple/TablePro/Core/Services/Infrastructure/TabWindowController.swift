@@ -331,7 +331,7 @@ internal final class TabWindowController: NSWindowController, NSWindowDelegate {
         let connection = coordinator.connection
         let selectedTab = coordinator.tabManager.selectedTab
         let tableName: String? = (selectedTab?.tabType == .table) ? selectedTab?.tableContext.tableName : nil
-        let activityType = tableName != nil ? "com.TablePro.viewTable" : "com.TablePro.viewConnection"
+        let activityType = tableName != nil ? "com.zw.lightDB.viewTable" : "com.zw.lightDB.viewConnection"
 
         if activity?.activityType != activityType {
             activity?.invalidate()

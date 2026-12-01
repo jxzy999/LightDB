@@ -1,5 +1,6 @@
 import Foundation
 import os
+import TableProMCP
 import TableProMCPClients
 
 enum MCPClientCatalogBundle {
@@ -13,7 +14,7 @@ enum MCPClientCatalogBundle {
             return nil
         }
         do {
-            return try MCPClientCatalog.decode(Data(contentsOf: url))
+            return try MCPClientCatalog.decode(Data(contentsOf: url), serverName: MCPMethodRegistry.serverInfo.name)
         } catch {
             logger.error("clients.json could not be read: \(error.publicLogShape, privacy: .public)")
             return nil

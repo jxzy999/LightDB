@@ -601,7 +601,6 @@ struct ReadOnlySafeModeEntryPointTests {
                 gate: AlwaysAllowGate(),
                 forcesWrite: { _ in false },
                 safeModeLevel: { _ in .readOnly },
-                chartsAvailable: { false },
                 nullDisplay: { "NULL" },
                 storage: ServerDashboardTileStorage(defaults: { defaults })
             )

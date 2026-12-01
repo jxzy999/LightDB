@@ -53,8 +53,8 @@ struct ResultPaneProjectionStateTests {
     @Test("A chart keeps its drawing across a new result set with the same columns")
     func chartSubjectIgnoresTheResultSet() {
         let tab = UUID()
-        let first = ResultChartProjectionKey(tabId: tab, resultSetId: UUID(), dataRevision: 1, resolved: nil, isUnlocked: true)
-        let second = ResultChartProjectionKey(tabId: tab, resultSetId: UUID(), dataRevision: 2, resolved: nil, isUnlocked: true)
+        let first = ResultChartProjectionKey(tabId: tab, resultSetId: UUID(), dataRevision: 1, resolved: nil)
+        let second = ResultChartProjectionKey(tabId: tab, resultSetId: UUID(), dataRevision: 2, resolved: nil)
 
         #expect(first.subject == second.subject)
         #expect(first != second)

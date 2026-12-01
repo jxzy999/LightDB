@@ -20,7 +20,6 @@ struct SettingsPaneURLIdentifierTests {
         .mcp: "mcp",
         .plugins: "plugins",
         .sync: "sync",
-        .account: "license",
     ]
 
     @Test("Every pane has the published id")
@@ -42,14 +41,7 @@ struct SettingsPaneURLIdentifierTests {
         #expect(Set(ids).count == ids.count)
     }
 
-    @Test("The License pane is license, not its stored rawValue")
-    func licenseIsIndependentOfRawValue() {
-        #expect(SettingsPane.account.urlIdentifier == "license")
-        #expect(SettingsPane(urlIdentifier: "license") == .account)
-        #expect(SettingsPane(urlIdentifier: "account") == nil)
-    }
-
-    @Test("Matching is exact and lowercase", arguments: ["MCP", "Mcp", " mcp", "mcp ", "Integrations", "integrations", ""])
+    @Test("Matching is exact and lowercase", arguments: ["MCP", "Mcp", " mcp", "mcp ", "Integrations", "integrations", "account", "license", ""])
     func matchingIsExact(raw: String) {
         #expect(SettingsPane(urlIdentifier: raw) == nil)
     }

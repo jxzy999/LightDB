@@ -99,7 +99,6 @@ struct SyncSavedQueriesRefillTests {
             transport: transport,
             makeNetworkMonitor: { nil },
             columnLayouts: environment.columnLayouts,
-            licenseGate: { nil },
             pushRegistrar: .inert
         )
     }

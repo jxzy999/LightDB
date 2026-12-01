@@ -3,34 +3,54 @@
 //  TablePro
 //
 
+import AppKit
 import SwiftUI
 import TableProSyncTransport
 
 struct SyncSection: View {
-    @ObservedObject private var featureAccess = FeatureAccess.shared
+    @AppStorage(FolderSyncTransport.directoryKey, store: AppStorageEnvironment.shared.defaults) private var directory = ""
+    @State private var folderError: String?
     @ObservedObject private var settingsManager = AppSettingsManager.shared
     @ObservedObject private var syncCoordinator = SyncCoordinator.shared
 
-    private var isProAvailable: Bool {
-        featureAccess.isAvailable(.iCloudSync)
-    }
-
     var body: some View {
         Section {
-            Toggle("Sync this Mac with iCloud", isOn: $settingsManager.sync.enabled)
-                .help("Syncs connections, table favorites, settings, and SSH profiles across your Macs via iCloud.")
-                .disabled(!isProAvailable)
-
-            if !isProAvailable {
-                LicenseGateRow(feature: .iCloudSync)
+            LabeledContent(String(localized: "Sync Folder")) {
+                if !directory.isEmpty {
+                    Text(directory).lineLimit(1).truncationMode(.middle).help(directory)
+                }
+                Button(String(localized: "Choose Folder…"), action: chooseFolder)
+                    .disabled(settingsManager.sync.enabled)
             }
+            if let folderError {
+                Text(folderError).foregroundStyle(.red)
+            }
+            Toggle("Sync this Mac", isOn: $settingsManager.sync.enabled)
+                .disabled(directory.isEmpty)
         } header: {
-            Text("iCloud Sync")
+            Text("Folder Sync")
+        } footer: {
+            Text("Choose the same shared folder on each Mac. A folder in iCloud Drive also works.")
         }
 
-        if settingsManager.sync.enabled && isProAvailable {
+        if settingsManager.sync.enabled {
             statusSection
             categoriesSection
+        }
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        do {
+            try syncCoordinator.selectFolder(folder)
+            folderError = nil
+        } catch {
+            folderError = error.localizedDescription
         }
     }
 
@@ -87,7 +107,7 @@ struct SyncSection: View {
                     }
                 }
 
-            if settingsManager.sync.syncConnections {
+            if settingsManager.sync.syncConnections && KeychainHelper.supportsSynchronizableItems {
                 Toggle("Passwords", isOn: $settingsManager.sync.syncPasswords)
                     .help("Syncs passwords via iCloud Keychain (end-to-end encrypted).")
                     .padding(.leading, 20)

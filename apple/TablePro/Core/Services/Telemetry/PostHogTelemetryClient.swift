@@ -1,8 +1,8 @@
+#if os(iOS)
 import Foundation
 import os
 import PostHog
 
-// Both apps compile this file, so what the SDK may collect is set once.
 @MainActor
 internal protocol TelemetryClient: AnyObject {
     func identify(_ accountID: String, personProperties: [String: Any])
@@ -49,12 +49,10 @@ internal final class PostHogTelemetryClient: TelemetryClient {
         config.urlSessionConfiguration = session
         // Batched, an event captured just before an opt-out still went out at the next flush, after it.
         config.flushAt = 1
-        #if os(iOS)
         // iOS-only integrations, each on by default; surveys would put up the SDK's own sheets.
         config.surveys = false
         config.capturePushNotificationSubscriptions = false
         config.rageClickConfig.enabled = false
-        #endif
         return config
     }
 
@@ -111,3 +109,4 @@ nonisolated internal final class PostHogTransportGate: URLProtocol, @unchecked S
 
     override func stopLoading() {}
 }
+#endif

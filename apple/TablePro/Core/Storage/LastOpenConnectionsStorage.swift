@@ -18,7 +18,7 @@ final class LastOpenConnectionsStorage {
 
     private convenience init() {
         let appSupport = AppStorageEnvironment.shared.applicationSupportRoot
-        self.init(directory: appSupport.appendingPathComponent("TablePro", isDirectory: true))
+        self.init(directory: appSupport.appendingPathComponent("LightDB", isDirectory: true))
     }
 
     init(directory: URL) {

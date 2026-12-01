@@ -9,8 +9,7 @@ import AppKit
 
 extension WelcomeViewModel {
     func publishToTeamCatalog(_ connectionsToPublish: [DatabaseConnection]) {
-        guard FeatureAccess.shared.isAvailable(.teamCatalog),
-              !connectionsToPublish.isEmpty,
+        guard !connectionsToPublish.isEmpty,
               let folderURL = resolveTeamCatalogFolder() else {
             return
         }

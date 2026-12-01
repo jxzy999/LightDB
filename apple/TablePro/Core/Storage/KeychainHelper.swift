@@ -131,13 +131,14 @@ struct SystemKeychainItemStore: KeychainItemStore {
 
 final class KeychainHelper: KeychainStoring {
     static let shared = KeychainHelper()
+    static let applicationService = Bundle.main.bundleIdentifier ?? "com.zw.lightDB"
     static let passwordSyncEnabledKey = "com.TablePro.keychainPasswordSyncEnabled"
 
     private let service: String
     private let accessGroup: String? = KeychainHelper.resolveAccessGroup()
     private static let logger = Logger(subsystem: "com.TablePro", category: "KeychainHelper")
 
-    private static let accessGroupSuffix = ".com.TablePro.shared"
+    private static let accessGroupSuffix = ".com.zw.lightDB.shared"
     private static let teamPrefixedGroupPattern = #"^[A-Z0-9]{10}\..+"#
 
     private static func resolveAccessGroup() -> String? {
@@ -153,11 +154,12 @@ final class KeychainHelper: KeychainStoring {
 
     // Off for a credential bound to this Mac, which another Mac must never receive through iCloud.
     private let followsPasswordSync: Bool
+    private let usesDataProtectionKeychain: Bool
     private let passwordSyncSetting: @Sendable () -> Bool
     private let items: any KeychainItemStore
 
     private var isPasswordSyncEnabled: Bool {
-        followsPasswordSync && passwordSyncSetting()
+        usesDataProtectionKeychain && followsPasswordSync && passwordSyncSetting()
     }
 
     static func storedPasswordSyncSetting() -> Bool {
@@ -165,13 +167,15 @@ final class KeychainHelper: KeychainStoring {
     }
 
     init(
-        service: String = "com.TablePro",
+        service: String = KeychainHelper.applicationService,
         followsPasswordSync: Bool = true,
+        usesDataProtectionKeychain: Bool = KeychainHelper.supportsSynchronizableItems,
         passwordSyncSetting: @escaping @Sendable () -> Bool = { KeychainHelper.storedPasswordSyncSetting() },
         items: any KeychainItemStore = SystemKeychainItemStore()
     ) {
         self.service = service
         self.followsPasswordSync = followsPasswordSync
+        self.usesDataProtectionKeychain = usesDataProtectionKeychain
         self.passwordSyncSetting = passwordSyncSetting
         self.items = items
     }
@@ -224,6 +228,7 @@ final class KeychainHelper: KeychainStoring {
     func read(forKey key: String, deviceOnly: Bool) -> KeychainResult {
         let prefersSynced = !deviceOnly && isPasswordSyncEnabled
         let first = items.copyItem(itemQuery(forKey: key, synchronizable: prefersSynced))
+        guard usesDataProtectionKeychain else { return result(for: first, key: key) }
         guard first.status == errSecItemNotFound else {
             guard first.status == errSecSuccess, prefersSynced else {
                 return result(for: first, key: key)
@@ -279,7 +284,7 @@ final class KeychainHelper: KeychainStoring {
 
     func delete(forKey key: String, deviceOnly: Bool) {
         var query = baseQuery(forKey: key)
-        if !deviceOnly {
+        if !deviceOnly && usesDataProtectionKeychain {
             query[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
         }
 
@@ -291,6 +296,7 @@ final class KeychainHelper: KeychainStoring {
 
     @discardableResult
     func removeSyncedCopy(forKey key: String) -> Bool {
+        guard usesDataProtectionKeychain else { return false }
         let own = items.copyItem(itemQuery(forKey: key, synchronizable: false))
         guard own.status == errSecSuccess, own.data != nil else {
             log(status: own.status, operation: "find the local copy before removing the synced one", key: key)
@@ -363,32 +369,35 @@ final class KeychainHelper: KeychainStoring {
     }
 
     private func baseQuery(forKey key: String) -> [String: Any] {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key
-        ]
-        if Self.canUseDataProtectionKeychain {
-            query[kSecUseDataProtectionKeychain as String] = true
-        }
+        var query = Self.passwordQuery(service: service, account: key, useDataProtection: usesDataProtectionKeychain)
         if let accessGroup {
             query[kSecAttrAccessGroup as String] = accessGroup
         }
         return query
     }
 
-    private static let canUseDataProtectionKeychain: Bool = {
-        #if DEBUG
+    static func passwordQuery(
+        service: String = applicationService, account: String, useDataProtection: Bool = supportsSynchronizableItems
+    ) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        if useDataProtection {
+            query[kSecUseDataProtectionKeychain as String] = true
+        }
+        return query
+    }
+
+    // A Developer ID build without a provisioning profile uses the login keychain.
+    static let supportsSynchronizableItems: Bool = {
         guard let task = SecTaskCreateFromSelf(nil),
               SecTaskCopyValueForEntitlement(task, "com.apple.application-identifier" as CFString, nil) != nil
         else {
-            logger.warning("No application-identifier entitlement; falling back to the file-based keychain (DEBUG build)")
             return false
         }
         return true
-        #else
-        return true
-        #endif
     }()
 
     private func accessibility(forSync synchronizable: Bool) -> CFString {

@@ -59,7 +59,7 @@ private func writeBundle(
     at url: URL,
     bundleId: String,
     build: Int,
-    kit: Int = PluginManager.currentPluginKitVersion,
+    kit: Int = PluginManager.maximumUpstreamKit,
     extraInfo: [String: Any] = [:]
 ) throws -> URL {
     let contents = url.appendingPathComponent("Contents", isDirectory: true)
@@ -175,7 +175,7 @@ struct PluginRegistryUpdatePassTests {
         of bundleId: String,
         stagedAs pluginId: String? = nil,
         build: Int,
-        kit: Int = PluginManager.currentPluginKitVersion,
+        kit: Int = PluginManager.maximumUpstreamKit,
         extraInfo: [String: Any] = [:],
         in fixture: Fixture
     ) throws {
@@ -219,7 +219,7 @@ struct PluginRegistryUpdatePassTests {
         )
     }
 
-    private func makeRelease(build: Int, kit: Int = PluginManager.currentPluginKitVersion) -> RegistryRelease {
+    private func makeRelease(build: Int, kit: Int = PluginManager.maximumUpstreamKit) -> RegistryRelease {
         RegistryRelease(
             version: "0.82.0",
             build: build,
@@ -286,7 +286,7 @@ struct PluginRegistryUpdatePassTests {
             """
             {"id": "\(id)", "name": "Driver", "databaseTypeIds": [], "exportFormatIds": [], "releases": [{
                 "version": "1.0", "build": \(build), "channel": "stable",
-                "pluginKit": \(PluginManager.currentPluginKitVersion),
+                "pluginKit": \(PluginManager.maximumUpstreamKit),
                 "minimumSystemVersion": "13.0", "url": "https://x", "sha256": "deadbeef"
             }]}
             """

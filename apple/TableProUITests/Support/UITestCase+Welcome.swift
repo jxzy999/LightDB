@@ -15,7 +15,7 @@ extension UITestCase {
         let products = builtProductsDirectory
         return NSWorkspace.shared.runningApplications.first { running in
             guard let bundleURL = running.bundleURL else { return false }
-            return bundleURL.lastPathComponent == "TablePro.app"
+            return bundleURL.lastPathComponent == "LightDB.app"
                 && bundleURL.deletingLastPathComponent() == products
         }
     }

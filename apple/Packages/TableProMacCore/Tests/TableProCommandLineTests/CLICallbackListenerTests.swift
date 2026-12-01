@@ -24,7 +24,7 @@ struct CLICallbackListenerTests {
         #expect(await listener.waitForCallback(timeout: .seconds(5)) == .approved(code: "c-1"))
     }
 
-    @Test("A pairing TablePro could not finish reaches the command as a failure, not a refusal")
+    @Test("A pairing LightDB could not finish reaches the command as a failure, not a refusal")
     func listenerReportsAFailedPairing() async throws {
         let listener = CLICallbackListener(state: "s2")
         defer { listener.stop() }

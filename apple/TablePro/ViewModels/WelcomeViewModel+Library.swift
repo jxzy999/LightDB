@@ -419,12 +419,11 @@ extension WelcomeViewModel {
             resolved: resolved,
             connections: connectionsById,
             groups: groups,
-            linkedFolderConnectionIds: Set(presentableLinkedConnections.map(\.id)),
+            linkedFolderConnectionIds: Set(linkedConnections.map(\.id)),
             disconnectableConnectionIds: disconnectable,
             reconnectableConnectionIds: reconnectable,
             isSyncEnabled: services.appSettings.sync.enabled,
-            canPublishToTeamCatalog: services.featureAccess.isAvailable(.teamCatalog),
-            teamLibraryTeams: services.featureAccess.isAvailable(.teamLibrary) ? TeamLibrarySync.shared.writableTeams : [],
+            teamLibraryTeams: TeamLibrarySync.shared.writableTeams,
             hasTeamLibraryConflicts: !TeamLibrarySync.shared.conflicts.isEmpty
         )
     }
@@ -452,7 +451,7 @@ extension WelcomeViewModel {
         case .duplicate(let id):
             duplicateConnection(id)
         case .compareAndSync(let id):
-            CompareSyncLauncher.open(prefillSource: id)
+            WindowOpener.shared.openCompareSync(prefillSource: id)
         case .setFavorite(let ids, let isFavorite):
             setFavorite(ids, isFavorite, undoManager: undoManager)
         case .copyConnectionString(let id):

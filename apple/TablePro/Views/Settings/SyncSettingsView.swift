@@ -4,11 +4,9 @@
 //
 
 import AppKit
-import os
 import SwiftUI
 import TableProSyncTransport
 
-// Its own pane: sync runs on the Apple Account, a different identity from the email on a license.
 struct SyncSettingsView: View {
     @ObservedObject private var syncCoordinator = SyncCoordinator.shared
 
@@ -30,7 +28,6 @@ private struct SyncNoticeSection: View {
     @ObservedObject private var syncCoordinator = SyncCoordinator.shared
     @ObservedObject private var updates = UpdateCenter.shared
 
-    private static let logger = Logger(subsystem: "com.TablePro", category: "SyncSettingsView")
 
     var body: some View {
         Section {
@@ -71,13 +68,11 @@ private struct SyncNoticeSection: View {
                 Task { await syncCoordinator.syncNow() }
             }
             .disabled(syncCoordinator.syncStatus.isSyncing)
-        case .manageStorage:
-            Button(action.title) {
-                Self.openSystemSettings("x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings*AppleIDSettings?iCloud")
-            }
-        case .openAccountSettings:
-            Button(action.title) {
-                Self.openSystemSettings("x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings")
+        case .manageStorage, .openAccountSettings:
+            Button(String(localized: "Show Sync Folder")) {
+                if let path = AppStorageEnvironment.shared.defaults.string(forKey: FolderSyncTransport.directoryKey) {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                }
             }
         case .checkForUpdates:
             Button(updates.status.appUpdateTitle) {
@@ -89,23 +84,10 @@ private struct SyncNoticeSection: View {
                 Task { await SyncCoordinator.shared.uploadAgain() }
             }
         case .turnOffSync:
-            // Through the setting, which also turns password sync off and stops the coordinator.
-            Button(action.title) {
+            Button(String(localized: "Turn Off Sync")) {
                 AppSettingsManager.shared.sync.enabled = false
             }
         }
-    }
-
-    // Notes and Freeform open these Apple Account panes, but the addresses are not documented.
-    private static func openSystemSettings(_ address: String) {
-        if let url = URL(string: address), NSWorkspace.shared.open(url) {
-            return
-        }
-        logger.notice("System Settings did not open the Apple Account pane; opening System Settings instead")
-        NSWorkspace.shared.openApplication(
-            at: URL(fileURLWithPath: "/System/Applications/System Settings.app"),
-            configuration: NSWorkspace.OpenConfiguration()
-        )
     }
 }
 

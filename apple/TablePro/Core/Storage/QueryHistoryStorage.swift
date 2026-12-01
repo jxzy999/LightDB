@@ -50,7 +50,7 @@ actor QueryHistoryStorage {
     }
 
     static func defaultDatabaseURL() -> URL {
-        let dir = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("TablePro")
+        let dir = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("LightDB")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("query_history.db")
     }

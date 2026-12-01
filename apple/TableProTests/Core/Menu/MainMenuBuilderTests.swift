@@ -32,7 +32,7 @@ struct MainMenuStructureTests {
         #expect(item.target == nil)
         #expect(item.keyEquivalent.isEmpty)
         #expect(AppDelegate().validateMenuItem(item))
-        #expect(MainMenuLink.changelog == "https://docs.tablepro.app/changelog")
+        #expect(MainMenuLink.changelog == "https://github.com/jxzy999/LightDB/releases")
     }
 
     @Test("Help opens the integrations directory right after Documentation")
@@ -52,7 +52,7 @@ struct MainMenuStructureTests {
 
     @Test("The app menu opens MCP Activity without an active connection")
     func mcpActivityIsReachable() throws {
-        let app = try #require(buildMenu().items.first { $0.title == "TablePro" }?.submenu)
+        let app = try #require(buildMenu().items.first { $0.title == "LightDB" }?.submenu)
         let item = try #require(app.items.first { $0.title == String(localized: "MCP Activity…") })
         #expect(item.action == #selector(AppDelegate.openMCPActivity(_:)))
         #expect(item.target == nil)
@@ -64,7 +64,7 @@ struct MainMenuStructureTests {
     func topLevelOrder() {
         let titles = buildMenu().items.map(\.title)
         #expect(titles == [
-            "TablePro",
+            "LightDB",
             String(localized: "File"),
             EditMenuBuilder.title,
             ViewMenuBuilder.title,

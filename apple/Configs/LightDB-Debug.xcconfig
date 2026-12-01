@@ -1,0 +1,5 @@
+#include "Debug.xcconfig"
+
+CODE_SIGN_STYLE = Manual
+DEVELOPMENT_TEAM =
+CODE_SIGN_IDENTITY = -

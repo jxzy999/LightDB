@@ -41,7 +41,7 @@ internal actor SQLFavoriteStorage {
 
     static func defaultDatabaseURL() -> URL {
         let fileManager = FileManager.default
-        let dir = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("TablePro")
+        let dir = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("LightDB")
         try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("sql_favorites.db")
     }

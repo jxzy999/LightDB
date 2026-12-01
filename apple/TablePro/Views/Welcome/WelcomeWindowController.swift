@@ -56,7 +56,7 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
             backing: .buffered,
             defer: false
         )
-        window.title = String(localized: "Welcome to TablePro")
+        window.title = String(localized: "Welcome to LightDB")
         window.identifier = NSUserInterfaceItemIdentifier(WindowIdentifier.welcome)
         window.keepsKeyViewLoopCurrent()
         window.titleVisibility = .hidden

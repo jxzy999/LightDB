@@ -222,7 +222,7 @@ final class AppearanceSettingsUITests: UITestCase {
 
     private func themeDocument(named name: String) -> [String: Any]? {
         guard let root = sandboxRoot else { return nil }
-        let directory = root.appendingPathComponent("TablePro/Themes", isDirectory: true)
+        let directory = root.appendingPathComponent("LightDB/Themes", isDirectory: true)
         guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
             return nil
         }

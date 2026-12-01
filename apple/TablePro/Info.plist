@@ -2,32 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>PostHogProjectKey</key>
-	<string>$(POSTHOG_PROJECT_KEY)</string>
 	<key>NSAppleScriptEnabled</key>
 	<true/>
 	<key>OSAScriptingDefinition</key>
 	<string>TablePro.sdef</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>TablePro connects to database servers and SSH tunnels running on your local network, including Bonjour (.local) hostnames.</string>
-	<key>SUFeedURL</key>
-	<string>https://updates.tablepro.app/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>PAQXJZpmlif12LfOoRkGQqf5lGQqPPf62E6dn7Jovhk=</string>
-	<key>SURequireSignedFeed</key>
-	<true/>
-	<key>SUVerifyUpdateBeforeExtraction</key>
-	<true/>
-	<key>SUEnableAutomaticChecks</key>
-	<true/>
-	<key>SUScheduledCheckInterval</key>
-	<integer>86400</integer>
-	<key>SUAutomaticallyUpdate</key>
-	<true/>
+	<string>LightDB connects to database servers and SSH tunnels running on your local network, including Bonjour (.local) hostnames.</string>
 	<key>TableProPluginKitVersion</key>
 	<string>$(TABLEPRO_PLUGINKIT_VERSION)</string>
 	<key>TableProPluginKitMinimumVersion</key>
 	<string>$(TABLEPRO_PLUGINKIT_MINIMUM_VERSION)</string>
+	<key>LightDBUpstreamPluginKitMaximumVersion</key>
+	<string>$(LIGHTDB_UPSTREAM_PLUGINKIT_MAXIMUM_VERSION)</string>
 	<key>TableProPluginRegistryPublicEDKey</key>
 	<string>IsE0vGXqPdxMY8cRrdi1B61ju4heTs+/cOXISYjs2tE=</string>
 	<key>CFBundleDocumentTypes</key>
@@ -62,7 +48,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
-			<string>Owner</string>
+			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.tablepro.plugin</string>
@@ -104,7 +90,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
-			<string>Owner</string>
+			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.tablepro.connection-share</string>
@@ -153,7 +139,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
-			<string>Owner</string>
+			<string>Alternate</string>
 			<key>CFBundleTypeExtensions</key>
 			<array>
 				<string>beancount</string>
@@ -309,6 +295,38 @@
 				<string>org.gnu.gnu-zip-archive</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>lightdb</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>LightDB Connection</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.zw.lightDB.connection-share</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>lightdbshare</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>LightDB Shared Item</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.zw.lightDB.share</string>
+			</array>
+		</dict>
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
@@ -444,19 +462,6 @@
 				</array>
 			</dict>
 		</dict>
-	</array>
-	<key>UTExportedTypeDeclarations</key>
-	<array>
-		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>com.tablepro.filter-row</string>
-			<key>UTTypeDescription</key>
-			<string>TablePro Filter Row</string>
-			<key>UTTypeConformsTo</key>
-			<array>
-				<string>public.data</string>
-			</array>
-		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
 			<string>com.tablepro.beancount</string>
@@ -512,12 +517,60 @@
 			</dict>
 		</dict>
 	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.zw.lightDB.filter-row</string>
+			<key>UTTypeDescription</key>
+			<string>LightDB Filter Row</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.zw.lightDB.connection-share</string>
+			<key>UTTypeDescription</key>
+			<string>LightDB Connection</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>lightdb</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.zw.lightDB.share</string>
+			<key>UTTypeDescription</key>
+			<string>LightDB Shared Item</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>lightdbshare</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>TablePro reads database settings from the project folder you choose.</string>
+	<string>LightDB reads database settings from the project folder you choose.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>TablePro reads database settings from the project folder you choose.</string>
+	<string>LightDB reads database settings from the project folder you choose.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>TablePro reads database settings from the project folder you choose.</string>
+	<string>LightDB reads database settings from the project folder you choose.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
@@ -561,24 +614,24 @@
 	</dict>
 	<key>NSUserActivityTypes</key>
 	<array>
-		<string>com.TablePro.viewConnection</string>
-		<string>com.TablePro.viewTable</string>
+		<string>com.zw.lightDB.viewConnection</string>
+		<string>com.zw.lightDB.viewTable</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.TablePro.deeplink</string>
+			<string>com.zw.lightDB.deeplink</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>tablepro</string>
+				<string>lightdb</string>
 			</array>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.TablePro.database-url</string>
+			<string>com.zw.lightDB.database-url</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>postgresql</string>

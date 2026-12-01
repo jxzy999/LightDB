@@ -21,7 +21,7 @@ struct CLIPairingTests {
         let request = CLIPairingRequest(verifier: String(repeating: "v", count: 43), state: "s1")
         let url = try #require(request.link(callbackPort: 50_123))
         let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
-        #expect(components.scheme == "tablepro")
+        #expect(components.scheme == "lightdb")
         #expect(components.host == "integrations")
         #expect(components.path == "/pair")
         let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })

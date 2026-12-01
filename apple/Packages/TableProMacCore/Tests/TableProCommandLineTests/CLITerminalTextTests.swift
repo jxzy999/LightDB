@@ -42,7 +42,7 @@ struct CLITerminalTextTests {
         #expect(CLITerminalText.width(of: text) == cells)
     }
 
-    @Test("Standard error lines are escaped even when the text comes from TablePro")
+    @Test("Standard error lines are escaped even when the text comes from LightDB")
     func writeErrorEscapes() {
         let console = RecordingConsole()
         let environment = CLIEnvironment(
@@ -59,7 +59,7 @@ struct CLITerminalTextTests {
             fileExists: { _ in false },
             currentDirectory: workDirectory
         )
-        CLISession(environment: environment).writeError("tablepro: \u{1B}]0;title\u{07}")
-        #expect(console.errors == "tablepro: \\x1B]0;title\\x07\n")
+        CLISession(environment: environment).writeError("lightdb: \u{1B}]0;title\u{07}")
+        #expect(console.errors == "lightdb: \\x1B]0;title\\x07\n")
     }
 }

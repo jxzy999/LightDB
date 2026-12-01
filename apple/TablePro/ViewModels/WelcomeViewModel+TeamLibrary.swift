@@ -39,11 +39,10 @@ extension WelcomeViewModel {
         confirm: @MainActor ([DatabaseConnection]) async -> Bool
     ) async -> TeamLibraryPublishOutcome {
         guard await confirm(connections) else { return .declined }
-        // A pull drops both, so sending them would only put a token typed into a command on the server.
         let plan = connections.map {
             TeamLibraryPublishPlan.Connection(
                 id: $0.id,
-                settings: exporter.portableSettings(for: $0).withoutStartupCommands().withoutTunnelCommand()
+                settings: exporter.portableSettings(for: $0)
             )
         }
         do throws(TeamLibraryPublishError) {
@@ -64,8 +63,8 @@ extension WelcomeViewModel {
     static var teamLibraryPublishConfirmationMessage: String {
         String(
             localized: """
-                Everyone on your team will see the host, port, user, database and SSH settings. \
-                Publishing again updates the team's copy. Passwords are not included.
+                Everyone with access to the shared folder can see the host, port, user, database and SSH settings. \
+                Publishing again updates the shared copy. Passwords are not included.
                 """
         )
     }

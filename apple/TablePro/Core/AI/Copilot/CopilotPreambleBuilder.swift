@@ -40,7 +40,7 @@ final class CopilotPreambleBuilder {
 
     static let contextDirectory: URL = {
         let appSupport = AppStorageEnvironment.shared.applicationSupportRoot
-        return appSupport.appendingPathComponent("TablePro/copilot-context", isDirectory: true)
+        return appSupport.appendingPathComponent("LightDB/copilot-context", isDirectory: true)
     }()
 
     private(set) var preamble: String = ""

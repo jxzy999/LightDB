@@ -152,7 +152,6 @@ final class WelcomeViewModel: ObservableObject {
     private var showsRecentCancellable: AnyCancellable?
     private var linkedFoldersCancellable: AnyCancellable?
     private var teamLibraryCancellable: AnyCancellable?
-    private var licenseCancellable: AnyCancellable?
     private var connectionStatusCancellable: AnyCancellable?
     private var welcomeRouterTask: Task<Void, Never>?
     private var searchDebounceTask: Task<Void, Never>?
@@ -223,25 +222,15 @@ final class WelcomeViewModel: ObservableObject {
         query.isActive
     }
 
-    var presentableLinkedConnections: [LinkedConnection] {
-        guard services.featureAccess.isAvailable(.linkedFolders) else { return [] }
-        return linkedConnections
-    }
-
-    var presentableTeamLibraryConnections: [LinkedConnection] {
-        guard services.featureAccess.isAvailable(.teamLibrary) else { return [] }
-        return teamLibraryConnections
-    }
-
     var sharedConnectionsById: [UUID: LinkedConnection] {
         Dictionary(
-            (presentableLinkedConnections + presentableTeamLibraryConnections).map { ($0.id, $0) },
+            (linkedConnections + teamLibraryConnections).map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first }
         )
     }
 
     var hasAnyConnection: Bool {
-        !connections.isEmpty || !presentableLinkedConnections.isEmpty || !presentableTeamLibraryConnections.isEmpty
+        !connections.isEmpty || !linkedConnections.isEmpty || !teamLibraryConnections.isEmpty
     }
 
     var isSearchAvailable: Bool {
@@ -300,8 +289,8 @@ final class WelcomeViewModel: ObservableObject {
             lastConnected: recentConnections.lastConnected,
             includesRecent: showsRecent,
             externalSections: [
-                LibraryExternalSection(kind: .linkedFolders, entries: presentableLinkedConnections.map(\.libraryEntry)),
-                LibraryExternalSection(kind: .teamLibrary, entries: presentableTeamLibraryConnections.map(\.libraryEntry)),
+                LibraryExternalSection(kind: .linkedFolders, entries: linkedConnections.map(\.libraryEntry)),
+                LibraryExternalSection(kind: .teamLibrary, entries: teamLibraryConnections.map(\.libraryEntry)),
             ]
         )
     }
@@ -436,12 +425,6 @@ final class WelcomeViewModel: ObservableObject {
             }
 
         teamLibraryCancellable = services.appEvents.teamLibraryDidUpdate
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.teamLibraryConnections = Self.buildTeamLibraryConnections()
-            }
-
-        licenseCancellable = services.appEvents.licenseStatusDidChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.teamLibraryConnections = Self.buildTeamLibraryConnections()
@@ -597,7 +580,6 @@ final class WelcomeViewModel: ObservableObject {
     }
 
     private static func buildTeamLibraryConnections() -> [LinkedConnection] {
-        guard FeatureAccess.shared.isAvailable(.teamLibrary) else { return [] }
         let placeholderURL = URL(fileURLWithPath: "/")
         var seen: Set<UUID> = []
         return TeamLibrarySync.shared.content.connections.compactMap { connection in

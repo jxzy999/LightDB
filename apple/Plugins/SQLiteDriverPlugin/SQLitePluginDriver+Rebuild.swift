@@ -20,6 +20,9 @@ extension SQLitePluginDriver {
                   tableName: table,
                   execute: { try await self.execute(query: $0) }
               ) else { return nil }
+        if respecification.primaryKeyColumns?.isEmpty == true, !SQLiteTableDDL.isRowidTable(context.parsed) {
+            throw SQLitePluginError.queryFailed(String(localized: "A WITHOUT ROWID table must keep a primary key. Choose its replacement columns before saving."))
+        }
 
         return SQLiteTableRebuildPlanner.plan(
             tableName: table,

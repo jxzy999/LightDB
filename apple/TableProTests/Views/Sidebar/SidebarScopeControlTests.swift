@@ -206,7 +206,7 @@ struct SidebarScopeControlTests {
     private static func shippedLabels() throws -> [(String, (tables: String, favorites: String))] {
         var directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         for _ in 0..<3 { directory.deleteLastPathComponent() }
-        let url = directory.appendingPathComponent("TablePro/Resources/Localizable.xcstrings")
+        let url = directory.appendingPathComponent("LightDB/Resources/Localizable.xcstrings")
         let data = try Data(contentsOf: url)
         let catalog = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let strings = try #require(catalog?["strings"] as? [String: Any])

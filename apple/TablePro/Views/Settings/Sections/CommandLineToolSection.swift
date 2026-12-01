@@ -18,7 +18,7 @@ struct CommandLineToolSection: View {
                 Text(statusText)
                     .foregroundStyle(.secondary)
             } label: {
-                Text("tablepro command")
+                Text("lightdb command")
                 Text(tool.linkPath)
                     .font(.system(.caption, design: .monospaced))
             }
@@ -35,7 +35,7 @@ struct CommandLineToolSection: View {
         } header: {
             Text("Command Line")
         } footer: {
-            Text("Opens database URLs and files, runs queries and exports tables from the terminal. Run `tablepro help` to see every command.")
+            Text("Opens database URLs and files, runs queries and exports tables from the terminal. Run `lightdb help` to see every command.")
         }
         .onAppear(perform: syncStatus)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -56,7 +56,7 @@ struct CommandLineToolSection: View {
 
     private var instruction: String {
         guard command != nil else {
-            return String(localized: "TablePro is running from a disk image or a temporary location. Move it to the Applications folder first, then open it from there.")
+            return String(localized: "LightDB is running from a disk image or a temporary location. Move it to the Applications folder first, then open it from there.")
         }
         switch status {
         case .linked:

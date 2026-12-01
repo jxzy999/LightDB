@@ -53,6 +53,9 @@ public struct PluginTableRespecification: Sendable {
     /// Existing columns whose type, nullability or default changes.
     public let alteredColumns: [PluginColumnAlteration]
 
+    /// Final column names in key order. Nil keeps the stored key. An empty list removes it.
+    public let primaryKeyColumns: [String]?
+
     public let addedForeignKeys: [PluginForeignKeyDefinition]
 
     /// The keys to remove. Matched on the relationship they describe rather than on their names,
@@ -66,7 +69,8 @@ public struct PluginTableRespecification: Sendable {
         columnOrder: [String]? = nil,
         addedForeignKeys: [PluginForeignKeyDefinition] = [],
         droppedForeignKeys: [PluginForeignKeyDefinition] = [],
-        alteredColumns: [PluginColumnAlteration]
+        alteredColumns: [PluginColumnAlteration] = [],
+        primaryKeyColumns: [String]?
     ) {
         self.addedColumns = addedColumns
         self.droppedColumns = droppedColumns
@@ -75,6 +79,24 @@ public struct PluginTableRespecification: Sendable {
         self.addedForeignKeys = addedForeignKeys
         self.droppedForeignKeys = droppedForeignKeys
         self.alteredColumns = alteredColumns
+        self.primaryKeyColumns = primaryKeyColumns
+    }
+
+    @_disfavoredOverload
+    public init(
+        addedColumns: [PluginColumnDefinition] = [],
+        droppedColumns: [String] = [],
+        renamedColumns: [String: String] = [:],
+        columnOrder: [String]? = nil,
+        addedForeignKeys: [PluginForeignKeyDefinition] = [],
+        droppedForeignKeys: [PluginForeignKeyDefinition] = [],
+        alteredColumns: [PluginColumnAlteration]
+    ) {
+        self.init(
+            addedColumns: addedColumns, droppedColumns: droppedColumns, renamedColumns: renamedColumns,
+            columnOrder: columnOrder, addedForeignKeys: addedForeignKeys, droppedForeignKeys: droppedForeignKeys,
+            alteredColumns: alteredColumns, primaryKeyColumns: nil
+        )
     }
 
     /// The initializer as it shipped before a respecification could alter a column.
@@ -105,7 +127,7 @@ public struct PluginTableRespecification: Sendable {
     public var isEmpty: Bool {
         addedColumns.isEmpty && droppedColumns.isEmpty && renamedColumns.isEmpty
             && columnOrder == nil && addedForeignKeys.isEmpty && droppedForeignKeys.isEmpty
-            && alteredColumns.isEmpty
+            && alteredColumns.isEmpty && primaryKeyColumns == nil
     }
 
     /// A name this save would make the recreated table hold twice, if there is one.
@@ -157,7 +179,8 @@ public struct PluginTableRespecification: Sendable {
                 )
             },
             droppedForeignKeys: droppedForeignKeys,
-            alteredColumns: alteredColumns
+            alteredColumns: alteredColumns,
+            primaryKeyColumns: primaryKeyColumns.map { $0.map(asBuilt) }
         )
     }
 

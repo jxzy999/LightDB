@@ -10,7 +10,6 @@ import TableProPluginKit
 import TableProUtilities
 
 struct SidebarView: View {
-    @ObservedObject private var featureAccess = FeatureAccess.shared
     @StateObject private var viewModel: SidebarViewModel
     @ObservedObject private var settingsManager = AppSettingsManager.shared
     @State private var showsSchemaProgress = false
@@ -252,7 +251,7 @@ struct SidebarView: View {
                 databaseType: viewModel.databaseType,
                 offersBrowsedFolders: rootShape == .flat
             )
-            if offersCreation || supportsSchemaFooter || featureAccess.supportAudience == .prospect {
+            if offersCreation || supportsSchemaFooter {
                 SidebarFooterBar {
                     if offersCreation {
                         SidebarAddButton(sections: { creationSections() }, isEnabled: isConnected)

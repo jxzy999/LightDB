@@ -18,7 +18,9 @@ internal enum TeamLibraryPublishPlan {
     static func connections(_ connections: [Connection], in state: TeamLibraryTeamState) throws -> [TeamLibraryEdit] {
         try connections.compactMap { connection in
             let key = TeamLibraryKey(kind: TeamLibraryKind.connection, clientID: TeamLibraryID.of(connection.id))
-            let data = try TeamLibraryPayload.data(from: connection.settings)
+            // A connection can carry credentials inside free-form startup or tunnel commands.
+            let settings = connection.settings.withoutStartupCommands().withoutTunnelCommand()
+            let data = try TeamLibraryPayload.data(from: settings)
             if let stored = state.items[key], !stored.deleted,
                let held = Self.settings(in: stored.dataValues), held == Self.settings(in: data) {
                 return nil

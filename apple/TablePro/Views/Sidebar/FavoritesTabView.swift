@@ -5,7 +5,6 @@ import TableProUtilities
 
 internal struct FavoritesTabView: View {
     @ObservedObject private var teamLibrarySync = TeamLibrarySync.shared
-    @ObservedObject private var featureAccess = FeatureAccess.shared
     @ObservedObject private var settingsManager = AppSettingsManager.shared
     @ObservedObject private var gitStatusStore = LinkedFolderGitStatusStore.shared
     @ObservedObject private var gitActions = LinkedFolderGitActions.shared
@@ -255,11 +254,10 @@ internal struct FavoritesTabView: View {
 
     // MARK: - List
 
-    /// Every team query this license can see, before the filter field has had a word to say about
+    /// Every query in the shared library, before the filter field has had a word to say about
     /// it. The empty state asks whether the user owns anything, and the filtered list cannot answer
     /// that question.
     private var allTeamLibraryQueries: [TeamLibraryQuery] {
-        guard featureAccess.isAvailable(.teamLibrary) else { return [] }
         return teamLibrarySync.content.queries
     }
 
@@ -351,7 +349,7 @@ internal struct FavoritesTabView: View {
                 teamQueries: teamLibraryQueries.map(FavoritesOutlineTeamQuery.init),
                 renamingFolderId: viewModel.renamingFolderId,
                 allFolders: viewModel.nodes.collectFolders(),
-                teamLibraryTeams: featureAccess.isAvailable(.teamLibrary) ? teamLibrarySync.writableTeams : [],
+                teamLibraryTeams: teamLibrarySync.writableTeams,
                 hasTeamLibraryConflicts: !teamLibrarySync.conflicts.isEmpty,
                 linkedFileGitStates: gitStatusStore.states(for: Self.linkedFavorites(in: items)),
                 linkedFolderGitStates: linkedFolderGitStates

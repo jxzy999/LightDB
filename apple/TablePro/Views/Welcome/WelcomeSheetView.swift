@@ -16,7 +16,7 @@ internal struct WelcomeSheetView: View {
                     .frame(width: 64, height: 64)
                     .accessibilityHidden(true)
 
-                Text("Welcome to TablePro")
+                Text("Welcome to LightDB")
                     .font(.title.weight(.bold))
             }
 

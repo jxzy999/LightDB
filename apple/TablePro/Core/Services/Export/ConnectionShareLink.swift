@@ -16,7 +16,7 @@ internal enum ConnectionShareLink {
         let settings = exporter.portableSettings(for: connection, keepingLocalCredentials: true)
 
         var components = URLComponents()
-        components.scheme = "tablepro"
+        components.scheme = "lightdb"
         components.host = "import"
 
         var queryItems = [URLQueryItem(name: "name", value: settings.name)]

@@ -85,7 +85,7 @@ struct LegacyInitializeHandlerTests {
 
         #expect(result.kind == .complete)
         #expect(result.payload["protocolVersion"]?.stringValue == "2025-06-18")
-        #expect(result.payload["serverInfo"]?["name"]?.stringValue == "tablepro")
+        #expect(result.payload["serverInfo"]?["name"]?.stringValue == "lightdb")
         #expect(result.payload["capabilities"] != nil)
         #expect(result.payload["instructions"]?.stringValue?.isEmpty == false)
     }
@@ -110,7 +110,7 @@ struct LegacyInitializeHandlerTests {
         let encoded = result.asJsonValue(era: .legacy, serverInfo: MCPMethodRegistry.serverInfo)
 
         #expect(encoded["protocolVersion"]?.stringValue == "2025-11-25")
-        #expect(encoded["serverInfo"]?["name"]?.stringValue == "tablepro")
+        #expect(encoded["serverInfo"]?["name"]?.stringValue == "lightdb")
         #expect(encoded["capabilities"] != nil)
         #expect(encoded["resultType"] == nil)
         #expect(encoded["ttlMs"] == nil)
@@ -201,6 +201,6 @@ struct LegacyInitializeHandlerTests {
             .asJsonValue(era: .modern, serverInfo: MCPMethodRegistry.serverInfo)
 
         #expect(encoded["resultType"]?.stringValue == "complete")
-        #expect(encoded["_meta"]?[MCPMetaKeys.serverInfo]?["name"]?.stringValue == "tablepro")
+        #expect(encoded["_meta"]?[MCPMetaKeys.serverInfo]?["name"]?.stringValue == "lightdb")
     }
 }

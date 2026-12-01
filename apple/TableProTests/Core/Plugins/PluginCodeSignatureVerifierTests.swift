@@ -25,7 +25,7 @@ struct PluginCodeSignatureVerifierTests {
             Issue.record("Expected signatureInvalid, got \(String(describing: error))")
             return
         }
-        #expect(detail == "bundle is not signed by TablePro")
+        #expect(detail == "bundle is not signed by a trusted plugin publisher")
     }
 
     @Test("An unsigned bundle is refused")
@@ -75,7 +75,7 @@ struct PluginCodeSignatureVerifierTests {
             Issue.record("Expected signatureInvalid, got \(String(describing: error))")
             return
         }
-        #expect(detail == "TablePro's signing Team ID is not valid")
+        #expect(detail == "LightDB's signing Team ID is not valid")
     }
 
     @Test(
@@ -103,6 +103,6 @@ struct PluginCodeSignatureVerifierTests {
             Issue.record("Expected signatureInvalid, got \(String(describing: error))")
             return
         }
-        #expect(detail.hasPrefix("TablePro's signing requirement could not be built"))
+        #expect(detail.hasPrefix("LightDB's signing requirement could not be built"))
     }
 }

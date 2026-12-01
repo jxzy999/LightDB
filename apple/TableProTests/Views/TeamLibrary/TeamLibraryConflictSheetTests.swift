@@ -148,7 +148,7 @@ struct TeamLibraryConflictSheetTests {
         let button = try #require(Self.element("team-library-resolve-conflicts", in: window))
         #expect(Self.label(of: button) == TeamLibrarySyncDescription.conflicts(2))
         let failed = try #require(Self.element("team-library-status-failed", in: window))
-        #expect(Self.label(of: failed)?.contains(String(localized: "TablePro couldn't reach the team library.")) == true)
+        #expect(Self.label(of: failed)?.contains(String(localized: "The shared library folder is unavailable or busy.")) == true)
 
         Self.press(button)
         try await waitUntil { resolved == 1 }

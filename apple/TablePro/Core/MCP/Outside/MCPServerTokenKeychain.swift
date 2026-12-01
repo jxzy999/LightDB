@@ -16,14 +16,9 @@ import Security
 /// The items here are written `kSecAttrSynchronizable = false` and
 /// `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, the same shape the Google refresh token uses.
 internal struct MCPServerTokenKeychain: KeychainStoring {
-    internal static let service = "com.TablePro.MCPOutsideServers"
+    internal static let service = KeychainHelper.applicationService + ".MCPOutsideServers"
 
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "MCPServerTokenKeychain")
-
-    private static let usesDataProtectionKeychain: Bool = {
-        guard let task = SecTaskCreateFromSelf(nil) else { return false }
-        return SecTaskCopyValueForEntitlement(task, "com.apple.application-identifier" as CFString, nil) != nil
-    }()
 
     @discardableResult
     internal func writeString(_ value: String, forKey key: String) -> Bool {
@@ -83,16 +78,7 @@ internal struct MCPServerTokenKeychain: KeychainStoring {
     }
 
     private static func query(forKey key: String) -> [String: Any] {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-            kSecAttrSynchronizable as String: false
-        ]
-        if usesDataProtectionKeychain {
-            query[kSecUseDataProtectionKeychain as String] = true
-        }
-        return query
+        KeychainHelper.passwordQuery(service: service, account: key)
     }
 
     private static func log(status: OSStatus, operation: String) {

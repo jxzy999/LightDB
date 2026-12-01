@@ -47,10 +47,9 @@ extension GlobalStateSuites {
             spy = EnvVarQuestionSpy(answer: .declined)
         }
 
-        private func makeConsent(licensed: Bool = true) -> EnvVarReferenceConsent {
+        private func makeConsent() -> EnvVarReferenceConsent {
             EnvVarReferenceConsent(
                 approvals: store,
-                isFeatureAvailable: { licensed },
                 ask: { [spy] question in await spy.ask(question) }
             )
         }
@@ -329,20 +328,6 @@ extension GlobalStateSuites {
             }
 
             #expect(resolved.database == secretKey)
-        }
-
-        @Test("Without the license nothing is read and nothing is asked")
-        func unlicensedLeavesReferencesAsWritten() async throws {
-            let consent = makeConsent(licensed: false)
-            let connection = importedFromAttacker()
-
-            let resolved = try await withReportVariables {
-                try await consent.resolve(connection, trigger: .background)
-            }
-
-            #expect(resolved == connection)
-            #expect(!consent.requiresApproval(connection))
-            #expect(spy.questions.isEmpty)
         }
 
         @Test("A connection with no references connects as it is, in the background too")

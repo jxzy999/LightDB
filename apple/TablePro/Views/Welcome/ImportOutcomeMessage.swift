@@ -16,7 +16,7 @@ internal struct ImportOutcomeMessage: Equatable {
         let failedTitle = String(localized: "Import Failed")
         switch outcome.failure {
         case .libraryUnreadable:
-            return (failedTitle, String(localized: "TablePro could not read your connection library, so nothing was imported."))
+            return (failedTitle, String(localized: "LightDB could not read your connection library, so nothing was imported."))
         case .connectionsNotSaved:
             return (failedTitle, String(localized: "The connections could not be saved."))
         case .savedQueriesNotSaved:

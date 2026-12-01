@@ -365,7 +365,7 @@ internal final class ThemeCatalog: ObservableObject {
 
     nonisolated internal static let defaultUserDirectory: URL =
         AppStorageEnvironment.shared.applicationSupportRoot
-            .appendingPathComponent("TablePro/Themes", isDirectory: true)
+            .appendingPathComponent("LightDB/Themes", isDirectory: true)
 
     internal var themesDirectory: URL { userDirectory }
 

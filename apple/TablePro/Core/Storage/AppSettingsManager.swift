@@ -305,7 +305,6 @@ final class AppSettingsManager: ObservableObject {
         storage.resetToDefaults()
         InspectorFieldHeightStore.shared.reload()
         connectionListPreferences.resetShowsRecent()
-        SoftwareUpdater.shared.resetUpdatePreferences()
         AppModuleActivation.resetToDefaults()
     }
 }

@@ -23,7 +23,7 @@ internal enum LaunchIntent: @unchecked Sendable {
     case openDatabaseFile(URL, DatabaseType)
     case openDataFile(URL)
     case openConnectionShare(URL)
-    case openSharedLink(token: String)
+    case openSharedFile(URL)
     case pairIntegration(PairingRequest)
     case startMCPServer
     /// nil opens the last-used pane.
@@ -47,7 +47,7 @@ internal enum LaunchIntent: @unchecked Sendable {
              .openSQLFile,
              .importConnection,
              .openConnectionShare,
-             .openSharedLink,
+             .openSharedFile,
              .pairIntegration,
              .startMCPServer,
              .openSettings,

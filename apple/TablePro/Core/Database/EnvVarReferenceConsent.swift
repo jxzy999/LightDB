@@ -48,23 +48,18 @@ internal final class EnvVarReferenceConsent {
     internal typealias Ask = @MainActor (EnvVarReferenceQuestion) async -> ConsentAnswer
 
     private let approvals: ConnectionApprovalStore
-    private let isFeatureAvailable: @MainActor () -> Bool
     private let ask: Ask
 
     internal init(
         approvals: ConnectionApprovalStore = .envVarReferences,
-        isFeatureAvailable: @escaping @MainActor () -> Bool = {
-            FeatureAccess.shared.isAvailable(.envVarReferences)
-        },
         ask: @escaping Ask = EnvVarReferencePrompt.ask
     ) {
         self.approvals = approvals
-        self.isFeatureAvailable = isFeatureAvailable
         self.ask = ask
     }
 
     internal func requiresApproval(_ connection: DatabaseConnection) -> Bool {
-        isFeatureAvailable() && !approvals.isApproved(connection)
+        !approvals.isApproved(connection)
     }
 
     internal func confirm(_ connection: DatabaseConnection) async -> Bool {
@@ -75,7 +70,7 @@ internal final class EnvVarReferenceConsent {
     }
 
     internal func resolve(_ connection: DatabaseConnection, trigger: ConnectTrigger) async throws -> DatabaseConnection {
-        guard isFeatureAvailable(), !EnvVarResolver.referencedNames(in: connection).isEmpty else { return connection }
+        guard !EnvVarResolver.referencedNames(in: connection).isEmpty else { return connection }
         if approvals.isApproved(connection) {
             return EnvVarResolver.resolveConnection(connection)
         }

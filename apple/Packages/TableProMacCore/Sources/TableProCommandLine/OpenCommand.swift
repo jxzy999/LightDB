@@ -4,12 +4,12 @@ import Foundation
 struct OpenCommand: ParsableCommand, CLIRunnable {
     static let configuration = CommandConfiguration(
         commandName: "open",
-        abstract: "Open connection URLs and database or SQL files in TablePro.",
+        abstract: "Open connection URLs and database or SQL files in LightDB.",
         discussion: """
-        With no target, opens TablePro. A target is a URL with a scheme, such as \
+        With no target, opens LightDB. A target is a URL with a scheme, such as \
         postgresql://user@127.0.0.1:5432/app, or a file that exists. Put open or ./ before a file \
         named like a command:
-          tablepro open ./status
+          lightdb open ./status
         """
     )
 
@@ -28,7 +28,7 @@ struct OpenCommand: ParsableCommand, CLIRunnable {
     }
 
     // A word that is neither a file nor a URL is a mistyped command far more often than a file to
-    // create, so it stops here instead of reaching TablePro.
+    // create, so it stops here instead of reaching LightDB.
     static func resolve(_ target: String, in directory: URL, fileExists: (String) -> Bool) throws -> URL {
         let file = URL(fileURLWithPath: target, relativeTo: directory).absoluteURL.standardizedFileURL
         if !target.isEmpty, fileExists(file.path) {
@@ -37,6 +37,6 @@ struct OpenCommand: ParsableCommand, CLIRunnable {
         if let url = URL(string: target), let scheme = url.scheme, scheme.count > 1, target.hasPrefix(scheme + ":") {
             return url
         }
-        throw CLIFailure.usage("no command or file named \"\(target)\". Run tablepro --help.")
+        throw CLIFailure.usage("no command or file named \"\(target)\". Run lightdb --help.")
     }
 }

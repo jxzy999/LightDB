@@ -13,6 +13,7 @@ internal enum AppShortcut {
     case recentTab
     case runQuery
     case runAllStatements
+    case previewSQL
     case explainQuery
     case pinResult
     case save
@@ -44,6 +45,7 @@ internal enum AppShortcut {
         case .recentTab: (XCUIKeyboardKey.tab.rawValue, .control)
         case .runQuery: (XCUIKeyboardKey.return.rawValue, .command)
         case .runAllStatements: (XCUIKeyboardKey.return.rawValue, [.command, .shift])
+        case .previewSQL: ("p", [.command, .shift])
         case .explainQuery: ("e", [.command, .option])
         case .pinResult: ("p", [.command, .option])
         case .save: ("s", .command)

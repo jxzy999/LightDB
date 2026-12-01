@@ -37,7 +37,7 @@ internal struct TeamLibraryConflictPresentation: Equatable {
         title = String(format: String(localized: "“%@” changed since you last synced"), name)
         let team = teamName ?? String(localized: "your team")
         message = String(
-            format: String(localized: "Someone in %@ changed this item after TablePro last downloaded the team library. Choose the version the team library keeps."),
+            format: String(localized: "Someone in %@ changed this item after LightDB last read the shared folder. Choose which version to keep."),
             team
         )
         mine = conflict.edit.op == .delete

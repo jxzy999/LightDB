@@ -27,7 +27,7 @@ internal enum TeamLibraryPublishing {
         case .queued(let failure):
             return Message(
                 title: String(localized: "Not published yet"),
-                text: String(format: String(localized: "%@ TablePro publishes your changes once the team library answers again."), failureText(failure)),
+                text: String(format: String(localized: "%@ LightDB will retry when the shared folder is available."), failureText(failure)),
                 isError: false
             )
         }
@@ -38,7 +38,7 @@ internal enum TeamLibraryPublishing {
         case .notWritable:
             return Message(
                 title: String(localized: "Couldn't publish to the team library"),
-                text: String(localized: "Only the team's owner and admins publish to its library."),
+                text: String(localized: "You need write access to the shared folder."),
                 isError: true
             )
         case .failed(let failure):
@@ -53,19 +53,15 @@ internal enum TeamLibraryPublishing {
     static func failureText(_ failure: TeamLibraryFailure) -> String {
         switch failure {
         case .offline:
-            return String(localized: "TablePro couldn't reach the team library.")
-        case .rateLimited:
-            return String(localized: "The team library is busy right now.")
-        case .server:
-            return String(localized: "The team library had a problem on its side.")
-        case .signedOut:
-            return String(localized: "Sign in again to sync the team library.")
+            return String(localized: "The shared library folder is unavailable or busy.")
         case .unreadable:
-            return String(localized: "Your account no longer has a seat in this team's library.")
+            return String(localized: "The library file could not be read. Check the file and its permissions.")
+        case .fileConflict:
+            return String(localized: "The file provider has conflicting versions of the library. Resolve the conflict in the shared folder, then sync again.")
+        case .folderChanged:
+            return String(localized: "The library in this folder has changed. Choose the folder again to open its library.")
         case .writeForbidden:
-            return String(localized: "Only the team's owner and admins publish to its library.")
-        case .cursorRefused:
-            return String(localized: "The team library asked TablePro to download it again.")
+            return String(localized: "You need write access to the shared folder.")
         case .refused(let item?):
             return String(
                 format: String(localized: "The team library refused “%@”. It may be too large or hold a field the library never stores."),

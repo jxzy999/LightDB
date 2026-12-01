@@ -6,7 +6,7 @@
 import SwiftUI
 
 enum SettingsPane: String, CaseIterable {
-    case general, appearance, editor, data, keyboard, profiles, notifications, ai, mcp, plugins, sync, account
+    case general, appearance, editor, data, keyboard, profiles, notifications, ai, mcp, plugins, sync
 
     var title: String {
         switch self {
@@ -22,9 +22,6 @@ enum SettingsPane: String, CaseIterable {
         // The rawValue and the URL id stay "plugins": they are the stored pane and a published link.
         case .plugins: String(localized: "Extensions")
         case .sync: String(localized: "Sync")
-        /// The stored rawValue stays "account": it is the tab item identifier and the pane the
-        /// window restores, so renaming it would silently reset everyone's last-used pane.
-        case .account: String(localized: "Account")
         }
     }
 
@@ -41,7 +38,6 @@ enum SettingsPane: String, CaseIterable {
         case .mcp: "network"
         case .plugins: "puzzlepiece.extension"
         case .sync: "arrow.triangle.2.circlepath"
-        case .account: "person.crop.circle"
         }
     }
 }

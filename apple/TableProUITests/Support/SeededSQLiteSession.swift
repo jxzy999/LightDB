@@ -39,7 +39,7 @@ internal extension UITestCase {
     @discardableResult
     func seedSQLiteSession(_ seeds: [ConnectionSeed]) throws -> [SeededConnection] {
         let root = try XCTUnwrap(sandboxRoot, "setUpWithError did not prepare a sandbox")
-        let supportDirectory = root.appendingPathComponent("TablePro", isDirectory: true)
+        let supportDirectory = root.appendingPathComponent("LightDB", isDirectory: true)
         let tabStateDirectory = supportDirectory.appendingPathComponent("TabState", isDirectory: true)
         try FileManager.default.createDirectory(at: tabStateDirectory, withIntermediateDirectories: true)
 

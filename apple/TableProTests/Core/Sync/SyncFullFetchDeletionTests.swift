@@ -172,7 +172,6 @@ struct SyncFullFetchDeletionTests {
             transport: transport,
             makeNetworkMonitor: { nil },
             columnLayouts: environment.columnLayouts,
-            licenseGate: { nil },
             recordCreationDate: { dates.date(for: $0) },
             pushRegistrar: .inert
         )

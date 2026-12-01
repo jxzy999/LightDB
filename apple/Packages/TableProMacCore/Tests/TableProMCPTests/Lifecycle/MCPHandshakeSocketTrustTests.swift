@@ -168,7 +168,7 @@ struct MCPHandshakeSocketTrustTests {
     @MainActor
     func shortSupportFolderBindsInPlace() throws {
         try withFolder { root in
-            let support = root.folder.appendingPathComponent("TablePro", isDirectory: true)
+            let support = root.folder.appendingPathComponent("LightDB", isDirectory: true)
             let file = MCPHandshakeFile(directory: support, temporaryDirectory: root.folder)
 
             let path = try file.prepareSocketPath()

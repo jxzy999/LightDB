@@ -59,7 +59,6 @@ struct GeneralSettings: Codable, Equatable {
 
     // 0 means no limit
     var queryTimeoutSeconds: Int
-    var shareAnalytics: Bool
     var showRecentTables: Bool
     var showObjectComments: Bool
     var showObjectIcons: Bool
@@ -73,7 +72,6 @@ struct GeneralSettings: Codable, Equatable {
         startupBehavior: .reopenLast,
         language: .system,
         queryTimeoutSeconds: 60,
-        shareAnalytics: true,
         showRecentTables: false,
         showObjectComments: true,
         showObjectIcons: true,
@@ -88,7 +86,6 @@ struct GeneralSettings: Codable, Equatable {
         startupBehavior: StartupBehavior = .reopenLast,
         language: AppLanguage = .system,
         queryTimeoutSeconds: Int = 60,
-        shareAnalytics: Bool = true,
         showRecentTables: Bool = false,
         showObjectComments: Bool = true,
         showObjectIcons: Bool = true,
@@ -101,7 +98,6 @@ struct GeneralSettings: Codable, Equatable {
         self.startupBehavior = startupBehavior
         self.language = language
         self.queryTimeoutSeconds = queryTimeoutSeconds
-        self.shareAnalytics = shareAnalytics
         self.showRecentTables = showRecentTables
         self.showObjectComments = showObjectComments
         self.showObjectIcons = showObjectIcons
@@ -118,7 +114,6 @@ struct GeneralSettings: Codable, Equatable {
         startupBehavior = container.decodeSetting(.startupBehavior, default: fallback.startupBehavior)
         language = container.decodeSetting(.language, default: fallback.language)
         queryTimeoutSeconds = container.decodeSetting(.queryTimeoutSeconds, default: fallback.queryTimeoutSeconds)
-        shareAnalytics = container.decodeSetting(.shareAnalytics, default: fallback.shareAnalytics)
         showRecentTables = container.decodeSetting(.showRecentTables, default: fallback.showRecentTables)
         showObjectComments = container.decodeSetting(.showObjectComments, default: fallback.showObjectComments)
         showObjectIcons = container.decodeSetting(.showObjectIcons, default: fallback.showObjectIcons)

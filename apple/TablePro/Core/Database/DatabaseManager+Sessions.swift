@@ -36,7 +36,6 @@ extension DatabaseManager {
             throw DatabaseError.connectionFailed(Self.recoveringConnectMessage)
         }
 
-        Telemetry.shared.connectionAttempted(databaseType: connection.type.rawValue)
         InteractionTracer.shared.begin(.sidebarListing, key: connection.id.uuidString, event: nil)
 
         // This connect owns the session: no loop or monitor may redial or rebuild the tunnel beside it.
@@ -185,7 +184,6 @@ extension DatabaseManager {
             clearConnectionStage(for: connection.id)
             connectionAttempts.finish(attempt, for: connection.id)
 
-            Telemetry.shared.connectionSucceeded(databaseType: connection.type.rawValue)
             AppEvents.shared.databaseDidConnect.send(DatabaseDidConnect(connectionId: connection.id))
 
             await startHealthMonitor(for: connection.id)

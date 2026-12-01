@@ -148,7 +148,7 @@ final class PluginManager: ObservableObject {
 
     nonisolated static func defaultUserPluginsDir() -> URL {
         AppStorageEnvironment.shared.applicationSupportRoot
-            .appendingPathComponent("TablePro/Plugins", isDirectory: true)
+            .appendingPathComponent("LightDB/Plugins", isDirectory: true)
     }
 
     // MARK: - Registry Metadata
@@ -476,13 +476,14 @@ final class PluginManager: ObservableObject {
         let bundle: Bundle
     }
 
-    nonisolated internal static let compatibleKits = minimumCompatiblePluginKitVersion...currentPluginKitVersion
+    nonisolated internal static let maximumUpstreamKit = pluginKitVersion(infoKey: "LightDBUpstreamPluginKitMaximumVersion")
+    nonisolated internal static let compatibleKits = minimumCompatiblePluginKitVersion...maximumUpstreamKit
 
     // A plugin matches the build it ships with, so a beta app takes beta plugins whatever the update setting.
     nonisolated internal static let registryChannel: UpdateChannel = Bundle.main.isPrerelease ? .beta : .stable
 
     nonisolated internal static func isCompatibleKit(_ kit: Int) -> Bool {
-        compatibleKits.contains(kit)
+        kit == currentPluginKitVersion || compatibleKits.contains(kit)
     }
 
     // Bundle caches Info.plist per path, so a rejected plugin repaired in place still reports its old kit.
@@ -494,10 +495,10 @@ final class PluginManager: ObservableObject {
             )
         }
         guard !isCompatibleKit(version) else { return }
-        if version > currentPluginKitVersion {
+        if version > maximumUpstreamKit {
             throw PluginError.incompatibleVersion(
                 required: version,
-                current: currentPluginKitVersion
+                current: version > currentPluginKitVersion ? currentPluginKitVersion : maximumUpstreamKit
             )
         }
         throw PluginError.pluginOutdated(

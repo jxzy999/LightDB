@@ -14,6 +14,44 @@ import Testing
 /// nothing. It now runs against the extracted generator, which the test target compiles directly.
 struct MySQLCreateTableTests {
 
+    @Test("Changing a primary key drops and adds it in one ALTER and quotes the member order")
+    func replacePrimaryKey() {
+        let driver = MySQLPluginDriver(config: DriverConnectionConfig(host: "", port: 0, username: "", password: "", database: ""))
+        let add = driver.generateModifyPrimaryKeySQL(table: "t", oldColumns: [], newColumns: ["b", "a"], constraintName: nil)
+        let drop = driver.generateModifyPrimaryKeySQL(table: "t", oldColumns: ["a"], newColumns: [], constraintName: nil)
+        let replaced = driver.generateModifyPrimaryKeySQL(table: "o`r", oldColumns: ["a", "b"], newColumns: ["b", "a`x"], constraintName: nil)
+        #expect(add == ["ALTER TABLE `t` ADD PRIMARY KEY (`b`, `a`)"])
+        #expect(drop == ["ALTER TABLE `t` DROP PRIMARY KEY"])
+        #expect(replaced == ["ALTER TABLE `o``r` DROP PRIMARY KEY, ADD PRIMARY KEY (`b`, `a``x`)"])
+    }
+
+    @Test("A replacement and its supporting index stay in the same ALTER and preserve quoted text")
+    func combinedPrimaryKeyAlter() {
+        let driver = MySQLPluginDriver(config: DriverConnectionConfig(host: "", port: 0, username: "", password: "", database: ""))
+        let clauses = [
+            "ALTER TABLE `t` MODIFY COLUMN `b` VARCHAR(40) NOT NULL DEFAULT 'x; ALTER TABLE `u` y';",
+            "ALTER TABLE `t` DROP PRIMARY KEY, ADD PRIMARY KEY (`b`);",
+            "ALTER TABLE `s`.`t` ADD UNIQUE INDEX `old_id` (`id`);"
+        ]
+        #expect(driver.combinePrimaryKeyAlter(table: "t", schema: "s", statements: clauses, protectsNullableKeyColumns: true)
+            == "ALTER TABLE `s`.`t` MODIFY COLUMN `b` VARCHAR(40) NOT NULL DEFAULT 'x; ALTER TABLE `u` y', "
+            + "DROP PRIMARY KEY, ADD PRIMARY KEY (`b`), ADD UNIQUE INDEX `old_id` (`id`), ALGORITHM=INPLACE")
+        #expect(driver.combinePrimaryKeyAlter(table: "t", schema: "s", statements: ["ALTER TABLE `u` DROP PRIMARY KEY"], protectsNullableKeyColumns: false) == nil)
+    }
+
+    @Test("Retained key members keep prefix lengths and direction after a rename and reorder")
+    func retainedPrimaryKeyAttributes() {
+        let driver = MySQLPluginDriver(config: DriverConnectionConfig(host: "", port: 0, username: "", password: "", database: ""))
+        let original = "part,` DESC"
+        let index = PluginIndexDefinition(
+            name: "PRIMARY", columns: [original, "id"], isUnique: true, indexType: "BTREE", columnPrefixes: [original: 8],
+            expressions: nil, includedColumns: nil, ddlMethodAndKeys: "(`part,`` DESC`(8) DESC, `id`) USING BTREE", ddlWhereClause: nil
+        )
+        let source = PluginPrimaryKeySource(index: index, sourceNames: ["renamed": original, "id": "id"])
+        let sql = driver.replacePrimaryKey(table: "items", schema: "shop", columns: ["id", "renamed", original], source: source)
+        #expect(sql == "ALTER TABLE `shop`.`items` DROP PRIMARY KEY, ADD PRIMARY KEY (`id`, `renamed`(8) DESC, `part,`` DESC`) USING BTREE")
+    }
+
     @Test("basic table with single column")
     func basicSingleColumn() {
         let definition = PluginCreateTableDefinition(

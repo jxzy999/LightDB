@@ -151,7 +151,7 @@ internal enum ImportReviewLoader {
 
     static func message(for error: any Error) -> String {
         if error is ImportStoreError {
-            return String(localized: "TablePro could not read your connection library, so nothing was imported.")
+            return String(localized: "LightDB could not read your connection library, so nothing was imported.")
         }
         return error.localizedDescription
     }

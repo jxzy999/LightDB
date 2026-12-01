@@ -69,7 +69,6 @@ internal struct WelcomeMenuContext {
     internal let disconnectableConnectionIds: Set<UUID>
     internal let reconnectableConnectionIds: Set<UUID>
     internal let isSyncEnabled: Bool
-    internal let canPublishToTeamCatalog: Bool
     internal let teamLibraryTeams: [TeamLibraryTeam]
     internal let hasTeamLibraryConflicts: Bool
 }
@@ -230,10 +229,10 @@ internal enum WelcomeMenuSpec {
     }
 
     private static func shareSubmenu(_ ids: [UUID], context: WelcomeMenuContext) -> WelcomeMenuItem {
-        var publish: [WelcomeMenuItem] = [.command(Titles.exportToFile(count: ids.count), .exportToFile(ids))]
-        if context.canPublishToTeamCatalog {
-            publish.append(.command(Titles.publishToTeamCatalog(count: ids.count), .publishToTeamCatalog(ids)))
-        }
+        var publish: [WelcomeMenuItem] = [
+            .command(Titles.exportToFile(count: ids.count), .exportToFile(ids)),
+            .command(Titles.publishToTeamCatalog(count: ids.count), .publishToTeamCatalog(ids)),
+        ]
         if context.teamLibraryTeams.count == 1, let team = context.teamLibraryTeams.first {
             publish.append(.command(Titles.publishToTeamLibrary(count: ids.count), .publishToTeamLibrary(ids, teamID: team.id)))
         } else if context.teamLibraryTeams.count > 1 {
@@ -394,11 +393,11 @@ internal extension WelcomeMenuSpec {
         static var clearRecent: String { String(localized: "Clear Recent") }
         static var share: String { String(localized: "Share") }
         static var copyConnectionString: String { String(localized: "Copy Connection String") }
-        static var copyTableProLink: String { String(localized: "Copy TablePro Link") }
+        static var copyTableProLink: String { String(localized: "Copy LightDB Link") }
         static var moveToGroup: String { String(localized: "Move to Group") }
         static var removeFromGroup: String { String(localized: "Remove from Group") }
-        static var includeInSync: String { String(localized: "Include in iCloud Sync") }
-        static var excludeFromSync: String { String(localized: "Exclude from iCloud Sync") }
+        static var includeInSync: String { String(localized: "Include in Folder Sync") }
+        static var excludeFromSync: String { String(localized: "Exclude from Folder Sync") }
         static var deleteConnection: String { String(localized: "Delete Connection…") }
         static var showInFinder: String { String(localized: "Show in Finder") }
         static var newSubgroup: String { String(localized: "New Subgroup…") }

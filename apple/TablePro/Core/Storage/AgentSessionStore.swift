@@ -11,7 +11,7 @@ internal struct AgentSessionStore: Sendable {
 
     internal init(directory: URL? = nil) {
         let root = directory ?? AppStorageEnvironment.shared.applicationSupportRoot
-            .appendingPathComponent("TablePro", isDirectory: true)
+            .appendingPathComponent("LightDB", isDirectory: true)
         file = JSONFileStore(
             url: root.appendingPathComponent("AgentSessions.json"),
             coding: .prettyISO8601,

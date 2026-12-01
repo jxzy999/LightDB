@@ -10,12 +10,11 @@ struct DebugUpdateGateTests {
         #expect(!SoftwareUpdater.isUpdatingEnabled)
     }
 
-    @Test("Starting the updater in Debug leaves Check for Updates disabled")
-    func startLeavesCheckForUpdatesDisabled() {
-        SoftwareUpdater.shared.start()
+    @Test("The debug app leaves Check for Updates disabled")
+    func manualChecksDisabledInDebug() {
         let item = NSMenuItem(title: "", action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "")
 
-        #expect(!SoftwareUpdater.shared.canCheckForUpdates)
+        #expect(!UpdateCenter.shared.canCheckForUpdates)
         #expect(!AppDelegate().validateMenuItem(item))
     }
 

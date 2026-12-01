@@ -405,7 +405,7 @@ final class FileColumnLayoutPersister: ColumnLayoutPersisting, TableScopedSettin
     private static func resolvedStorageDirectory() -> URL {
         let appSupport = AppStorageEnvironment.shared.applicationSupportRoot
         return appSupport
-            .appendingPathComponent("TablePro", isDirectory: true)
+            .appendingPathComponent("LightDB", isDirectory: true)
             .appendingPathComponent("ColumnLayout", isDirectory: true)
     }
 

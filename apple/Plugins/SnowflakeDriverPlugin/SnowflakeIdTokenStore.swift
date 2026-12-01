@@ -3,7 +3,7 @@ import TableProSnowflakeCore
 
 enum SnowflakeIdTokenStore {
     private static let cache = SnowflakeTokenCache(
-        storage: SnowflakeKeychainTokenStorage(service: "com.TablePro.SnowflakeDriverPlugin.idToken")
+        storage: SnowflakeKeychainTokenStorage(service: "com.zw.lightDB.SnowflakeDriverPlugin.idToken")
     )
 
     static func token(for account: SnowflakeAccount, user: String) -> String? {

@@ -1,4 +1,2 @@
-// The app names transports, middlewares and HTTP types in the generated client's API.
-@_exported import HTTPTypes
+// The file schema uses the runtime’s JSON value representation.
 @_exported import OpenAPIRuntime
-@_exported import OpenAPIURLSession

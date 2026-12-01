@@ -20,7 +20,7 @@ struct CLITokenStoreTests {
     func fileRoundTrip() throws {
         let directory = scratchDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appendingPathComponent("TablePro/cli-token")
+        let url = directory.appendingPathComponent("LightDB/cli-token")
         let store = CLIFileTokenStore(url: url)
 
         #expect(try store.read() == nil)

@@ -5,6 +5,25 @@
 
 import Foundation
 
+/// The catalog index and the original name of each retained member, even after a column rename.
+public struct PluginPrimaryKeySource: Sendable {
+    public let index: PluginIndexDefinition
+    public let sourceNames: [String: String]
+
+    public init(index: PluginIndexDefinition, sourceNames: [String: String]) {
+        self.index = index
+        self.sourceNames = sourceNames
+    }
+}
+
+/// A driver whose key, its supporting indexes and its columns must change in one ALTER TABLE.
+/// Each input is a complete statement produced by the same driver for this table. A nil result
+/// refuses the save before it writes any of the statements separately.
+public protocol PluginAtomicPrimaryKeyAlter: PluginDatabaseDriver {
+    func combinePrimaryKeyAlter(table: String, schema: String?, statements: [String], protectsNullableKeyColumns: Bool) -> String?
+    func replacePrimaryKey(table: String, schema: String?, columns: [String], source: PluginPrimaryKeySource) -> String?
+}
+
 /// A driver's answer to a whole Structure save, given once it has read what the save depends on.
 public struct PluginSchemaChangeReview: Sendable, Equatable {
     /// Why the save cannot run as it stands, worded for the user, or nil when it can.

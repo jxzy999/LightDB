@@ -97,9 +97,9 @@ struct Rig {
             ),
             tokenStore: tokens,
             app: CLIHostApp(
-                url: URL(fileURLWithPath: "/Applications/TablePro.app", isDirectory: true),
+                url: URL(fileURLWithPath: "/Applications/LightDB.app", isDirectory: true),
                 version: "9.8.7",
-                bundleIdentifier: "com.TablePro"
+                bundleIdentifier: "com.LightDB"
             ),
             openServer: {
                 log.record("openServer")

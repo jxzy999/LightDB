@@ -18,11 +18,10 @@ struct SyncCoordinatorArmingTests {
         AppSettingsStorage(userDefaults: environment.defaults).saveSync(settings)
     }
 
-    private func makeCoordinator(licensed: Bool = true) -> SyncCoordinator {
+    private func makeCoordinator() -> SyncCoordinator {
         environment.makeCoordinator(
             transport: ScriptedSyncTransport(zoneID: SyncTestEnvironment.zoneID),
-            makeNetworkMonitor: monitors.make,
-            licenseGate: { licensed ? nil : .licenseRequired }
+            makeNetworkMonitor: monitors.make
         )
     }
 
@@ -40,28 +39,6 @@ struct SyncCoordinatorArmingTests {
         #expect(coordinator.syncStatus == .disabled(.userDisabled))
         #expect(monitors.made == 0)
         #expect(environment.metadata.adoptReadableRecordTypes(readableTypes), "Launch adopted record types for a sync that is off")
-    }
-
-    @Test("Sync switched on without a license that covers it arms nothing")
-    func unlicensedArmsNothing() {
-        setSync(true)
-        let coordinator = makeCoordinator(licensed: false)
-
-        coordinator.start()
-
-        #expect(coordinator.syncStatus == .disabled(.licenseRequired))
-        #expect(monitors.made == 0)
-    }
-
-    @Test("Sync never switched on is off by choice, whatever the license says")
-    func offWithoutALicenseIsOffByChoice() {
-        setSync(false)
-        let coordinator = makeCoordinator(licensed: false)
-
-        coordinator.start()
-
-        #expect(coordinator.syncStatus == .disabled(.userDisabled))
-        #expect(monitors.made == 0)
     }
 
     @Test("Sync on at launch starts the network monitor")

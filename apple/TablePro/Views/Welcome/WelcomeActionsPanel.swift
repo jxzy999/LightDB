@@ -2,10 +2,8 @@ import SwiftUI
 import TableProSyncTransport
 
 struct WelcomeActionsPanel: View {
-    @ObservedObject private var featureAccess = FeatureAccess.shared
     @ObservedObject private var updates = UpdateCenter.shared
     @ObservedObject private var syncCoordinator = SyncCoordinator.shared
-    let onSignIn: () -> Void
     let onNewConnection: () -> Void
     let onOpenFile: () -> Void
     let onImportFromURL: () -> Void
@@ -41,7 +39,7 @@ struct WelcomeActionsPanel: View {
                 .accessibilityHidden(true)
 
             VStack(spacing: 4) {
-                Text(verbatim: "TablePro")
+                Text(verbatim: "LightDB")
                     .font(.title2.weight(.semibold))
 
                 Text(String(format: String(localized: "Version %@"), Bundle.main.displayVersion))
@@ -69,37 +67,8 @@ struct WelcomeActionsPanel: View {
                 }
             }
 
-            VStack(spacing: 4) {
-                licenseLine
-                syncLine
-                if featureAccess.supportAudience == .prospect {
-                    prospectLinks
-                }
-            }
-            .font(.subheadline)
-        }
-    }
-
-    // The timeline holds both links, not the sale line alone: an empty TimelineView still takes the
-    // stack's spacing, so outside the sale it would leave a gap under the support link.
-    private var prospectLinks: some View {
-        let sale = DatedSale.blackFriday2026
-        return TimelineView(DatedSaleSchedule(sale: sale)) { context in
-            VStack(spacing: 4) {
-                SupportPromptLink()
-                if sale.isLive(at: context.date) {
-                    Link(
-                        String(
-                            format: String(localized: "Black Friday: %lld%% off Pro until %@"),
-                            sale.percentOff,
-                            sale.end.formatted(.dateTime.month(.abbreviated).day())
-                        ),
-                        destination: sale.page
-                    )
-                    .buttonStyle(.link)
-                    .accessibilityIdentifier("welcome-sale-link")
-                }
-            }
+            syncLine
+                .font(.subheadline)
         }
     }
 
@@ -130,35 +99,6 @@ struct WelcomeActionsPanel: View {
     private func recordAppVersion() {
         guard showsWhatsNew == nil else { return }
         showsWhatsNew = WhatsNewNotice(bundle: .main, defaults: AppStorageEnvironment.shared.defaults).recordLaunch()
-    }
-
-    // Only a state that needs the person: a working plan says nothing, and neither does a free account.
-    @ViewBuilder
-    private var licenseLine: some View {
-        if let line = LicensePresentation.welcomeLine(
-            state: featureAccess.state,
-            configuration: AccountServices.shared.configuration,
-            now: Date()
-        ) {
-            Button(line.title) {
-                perform(line.action)
-            }
-            .buttonStyle(.link)
-            .help(line.message)
-            .accessibilityIdentifier("welcome-license-line")
-        }
-    }
-
-    // A state without an action, and a check whose outcome needs room, open Settings > Account.
-    private func perform(_ action: LicenseNoticeAction?) {
-        switch action {
-        case .signIn:
-            onSignIn()
-        case .some(let action):
-            action.perform(referrer: .welcome)
-        case nil:
-            WindowOpener.shared.openSettings(tab: .account)
-        }
     }
 
     // Only a blocker that stops uploads until the person acts; the Sync pane explains it.

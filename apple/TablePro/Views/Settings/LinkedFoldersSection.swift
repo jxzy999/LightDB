@@ -13,20 +13,11 @@ import TableProImport
 struct LinkedFoldersSection: View {
     static var title: String { String(localized: "Linked Folders") }
 
-    @ObservedObject private var featureAccess = FeatureAccess.shared
     @ObservedObject private var watcher = LinkedFolderWatcher.shared
     @State private var folders: [LinkedFolder] = LinkedFolderStorage.shared.loadFolders()
 
-    private var isLicensed: Bool {
-        featureAccess.isAvailable(.linkedFolders)
-    }
-
     var body: some View {
         Section {
-            if !isLicensed {
-                LicenseGateRow(feature: .linkedFolders)
-            }
-
             if folders.isEmpty {
                 Text("No linked folders. Add a folder to watch for shared connection files.")
                     .font(.caption)
@@ -42,7 +33,6 @@ struct LinkedFoldersSection: View {
             } label: {
                 Label("Add Folder…", systemImage: "plus")
             }
-            .disabled(!isLicensed)
         } header: {
             Text(Self.title)
         } footer: {

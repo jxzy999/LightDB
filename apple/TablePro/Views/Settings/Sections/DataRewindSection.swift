@@ -6,26 +6,16 @@
 import SwiftUI
 
 struct DataRewindSection: View {
-    @ObservedObject private var featureAccess = FeatureAccess.shared
     @Binding var settings: HistorySettings
-
-    private var isAvailable: Bool {
-        featureAccess.isAvailable(.dataRewind)
-    }
 
     var body: some View {
         Section("Data Rewind") {
             Toggle("Keep saved changes for restoring", isOn: $settings.keepRewindHistory)
-                .disabled(!isAvailable)
 
-            if isAvailable {
-                Text("Keeps what rows looked like before each save, on this Mac only, for 7 days. It is encrypted, and never synced.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                LicenseGateRow(feature: .dataRewind)
-            }
+            Text("Keeps what rows looked like before each save, on this Mac only, for 7 days. It is encrypted, and never synced.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             LabeledContent("Clear saved changes") {
                 Button("Clear Saved Changes…") {
@@ -42,7 +32,6 @@ struct DataRewindSection: View {
                         Task { _ = await QueryHistoryManager.shared.clearRewindSnapshots() }
                     }
                 }
-                .disabled(!isAvailable)
             }
         }
     }

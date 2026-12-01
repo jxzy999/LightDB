@@ -273,7 +273,7 @@ actor MCPTokenStore {
 
     init(credentialStore: any MCPTokenCredentialStoring = MCPTokenKeychainStore()) {
         self.credentialStore = credentialStore
-        let directory = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("TablePro")
+        let directory = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("LightDB")
         self.legacyStorageUrl = directory.appendingPathComponent("mcp-tokens.json")
     }
 
@@ -706,8 +706,7 @@ protocol MCPTokenCredentialStoring: Sendable {
 }
 
 struct MCPTokenKeychainStore: MCPTokenCredentialStoring {
-    private static let service = "com.TablePro"
-    private static let account = "com.TablePro.mcpTokens"
+    private static let account = "mcpTokens"
     private static let isolatedKey = "mcpTokens"
     private static let logger = Logger(subsystem: "com.TablePro", category: "MCPTokenKeychainStore")
 
@@ -778,11 +777,6 @@ struct MCPTokenKeychainStore: MCPTokenCredentialStoring {
     }
 
     private static func baseQuery() -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecUseDataProtectionKeychain as String: true
-        ]
+        KeychainHelper.passwordQuery(account: account)
     }
 }

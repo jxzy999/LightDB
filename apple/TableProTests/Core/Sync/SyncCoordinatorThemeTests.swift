@@ -67,7 +67,6 @@ struct SyncCoordinatorThemeTests {
                 makeNetworkMonitor: { nil },
                 columnLayouts: columnLayouts,
                 themeCatalog: catalog,
-                licenseGate: { nil },
                 pushRegistrar: .inert
             )
         }
@@ -336,7 +335,6 @@ struct SyncCoordinatorThemeTests {
             makeNetworkMonitor: { nil },
             columnLayouts: columnLayouts,
             themeCatalog: harness.catalog,
-            licenseGate: { nil },
             pushRegistrar: .inert
         )
         relaunched.start()
@@ -489,7 +487,6 @@ private extension AppServices {
             tagStorage: tagStorage,
             sshProfileStorage: sshProfileStorage,
             credentialProfileStorage: credentialProfileStorage,
-            featureAccess: featureAccess,
             syncMetadataStorage: syncMetadataStorage,
             favoritesExpansionState: favoritesExpansionState,
             linkedFolderWatcher: linkedFolderWatcher,
@@ -498,8 +495,7 @@ private extension AppServices {
             copilotService: copilotService,
             mcpServerManager: mcpServerManager,
             syncTracker: syncTracker,
-            welcomeRouter: welcomeRouter,
-            telemetry: telemetry
+            welcomeRouter: welcomeRouter
         )
     }
 }

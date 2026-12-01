@@ -17,8 +17,7 @@ struct DashboardTileDisplayTests {
     func singleValue() {
         let shape = DashboardTileShape.of(
             columns: columns([("count", .integer(rawType: nil))]),
-            rowCount: 1,
-            chartsAvailable: true
+            rowCount: 1
         )
         #expect(shape == .value)
     }
@@ -29,8 +28,7 @@ struct DashboardTileDisplayTests {
             columns: columns([
                 ("hour", .timestamp(rawType: nil)), ("queue", .text(rawType: nil)), ("lag", .decimal(rawType: nil)),
             ]),
-            rowCount: 24,
-            chartsAvailable: true
+            rowCount: 24
         )
         guard case .lineChart(let configuration) = shape else {
             Issue.record("Expected a line chart, got \(shape)")
@@ -48,17 +46,7 @@ struct DashboardTileDisplayTests {
         ([("count", ColumnType.integer(rawType: nil))], 0),
     ])
     func otherShapesAreTables(types: [(String, ColumnType)], rowCount: Int) {
-        #expect(DashboardTileShape.of(columns: columns(types), rowCount: rowCount, chartsAvailable: true) == .table)
-    }
-
-    @Test("Without the chart license a series over time is a table")
-    func chartNeedsLicense() {
-        let shape = DashboardTileShape.of(
-            columns: columns([("hour", .timestamp(rawType: nil)), ("count", .integer(rawType: nil))]),
-            rowCount: 24,
-            chartsAvailable: false
-        )
-        #expect(shape == .table)
+        #expect(DashboardTileShape.of(columns: columns(types), rowCount: rowCount) == .table)
     }
 
     @Test("A table keeps the first rows, counts the rest, and spells out NULL and bytes")

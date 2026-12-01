@@ -17,7 +17,7 @@ struct WelcomeViewModelTeamLibraryTests {
 
         let outcome = await WelcomeViewModel.publishConnections(
             [DatabaseConnection(name: "Prod")],
-            to: TeamLibraryFixture.team,
+            to: fixture.team,
             through: fixture.sync,
             confirm: { connections in
                 askedAbout = connections.map(\.name)
@@ -27,7 +27,7 @@ struct WelcomeViewModelTeamLibraryTests {
 
         #expect(askedAbout == ["Prod"])
         #expect(outcome == .declined)
-        #expect(await fixture.libraryRequests().isEmpty)
+        #expect((try fixture.document()["items"] as? [Any])?.isEmpty == true)
     }
 
     @Test("Confirming pushes each connection under its lowercase ID, settings without passwords")
@@ -38,15 +38,15 @@ struct WelcomeViewModelTeamLibraryTests {
 
         let outcome = await WelcomeViewModel.publishConnections(
             [prod, staging],
-            to: TeamLibraryFixture.team,
+            to: fixture.team,
             through: fixture.sync,
             confirm: { _ in true }
         )
 
         #expect(outcome == .finished(.published(2)))
-        let changes = try #require(await fixture.pushes().first)
-        #expect(changes.map { $0["client_id"] as? String } == [prod.id, staging.id].map { $0.uuidString.lowercased() })
-        #expect(changes.map { ($0["data"] as? [String: Any])?["name"] as? String } == ["Prod", "Staging"])
+        let changes = try #require(try fixture.document()["items"] as? [[String: Any]])
+        #expect(Set(changes.compactMap { $0["client_id"] as? String }) == Set([prod.id, staging.id].map { $0.uuidString.lowercased() }))
+        #expect(changes.compactMap { ($0["data"] as? [String: Any])?["name"] as? String }.sorted() == ["Prod", "Staging"])
         let keys = changes.flatMap { (($0["data"] as? [String: Any]) ?? [:]).keys }
         #expect(!keys.isEmpty && !keys.contains { TeamLibraryPayload.isSecretKey($0) })
         #expect(fixture.sync.content.connections.map(\.settings.name) == ["Prod", "Staging"])
@@ -64,31 +64,17 @@ struct WelcomeViewModelTeamLibraryTests {
 
         let outcome = await WelcomeViewModel.publishConnections(
             [prod],
-            to: TeamLibraryFixture.team,
+            to: fixture.team,
             through: fixture.sync,
             confirm: { _ in true }
         )
 
         #expect(outcome == .finished(.published(1)))
-        let data = try #require(await fixture.pushes().first?.first?["data"] as? [String: Any])
+        let changes = try #require(try fixture.document()["items"] as? [[String: Any]])
+        let data = try #require(changes.first?["data"] as? [String: Any])
         #expect(data["name"] as? String == "Prod")
         #expect(data["tunnelCommand"] == nil)
         #expect(data["startupCommands"] == nil)
-    }
-
-    @Test("A member who only reads the library gets told so, and nothing is pushed")
-    func readerCannotPublish() async throws {
-        let fixture = try await TeamLibraryFixture(role: "member")
-
-        let outcome = await WelcomeViewModel.publishConnections(
-            [DatabaseConnection(name: "Prod")],
-            to: TeamLibraryFixture.team,
-            through: fixture.sync,
-            confirm: { _ in true }
-        )
-
-        #expect(outcome == .failed(.notWritable))
-        #expect(await fixture.pushes().isEmpty)
     }
 
     @Test("The confirmation names one connection and counts several")

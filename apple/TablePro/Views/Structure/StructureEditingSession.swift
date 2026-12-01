@@ -24,7 +24,7 @@ internal final class StructureEditingSession: ObservableObject {
 
     internal let objectKind: TableInfo.TableType
 
-    internal let changeManager = StructureChangeManager()
+    internal let changeManager: StructureChangeManager
     internal let editor: StructureDefinitionEditor
 
     internal var scope: DatabaseScope {
@@ -114,6 +114,9 @@ internal final class StructureEditingSession: ObservableObject {
         self.isSessionBound = isSessionBound
         self.tableName = tableName
         self.objectKind = objectKind
+        changeManager = StructureChangeManager(
+            rebuildsDroppedKeyMembers: PluginManager.shared.foreignKeyEditSupport(for: connection.type) == .rebuild
+        )
         editor = StructureDefinitionEditor(
             manager: changeManager,
             context: .existingTable(

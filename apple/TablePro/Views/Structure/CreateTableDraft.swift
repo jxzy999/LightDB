@@ -15,6 +15,7 @@ internal struct CreateTableCompositionKey: Hashable {
     let offersEngineOptions: Bool
     let optionDefaults: CreateTableOptionDefaults
     let columns: [EditableColumnDefinition]
+    let primaryKeyOrder: [UUID]?
     let indexes: [EditableIndexDefinition]
     let foreignKeys: [EditableForeignKeyDefinition]
     let checkConstraints: [EditableCheckConstraintDefinition]
@@ -309,6 +310,7 @@ internal final class CreateTableDraft: ObservableObject {
             tableName: tableName,
             options: tableOptions,
             columns: changeManager.workingColumns,
+            primaryKeyOrder: changeManager.createTablePrimaryKeyOrder,
             indexes: changeManager.workingIndexes,
             foreignKeys: changeManager.workingForeignKeys,
             checkConstraints: changeManager.workingCheckConstraints,
@@ -328,6 +330,7 @@ internal final class CreateTableDraft: ObservableObject {
             offersEngineOptions: offersEngineOptions,
             optionDefaults: optionDefaults,
             columns: changeManager.workingColumns,
+            primaryKeyOrder: changeManager.createTablePrimaryKeyOrder,
             indexes: changeManager.workingIndexes,
             foreignKeys: changeManager.workingForeignKeys,
             checkConstraints: changeManager.workingCheckConstraints

@@ -19,22 +19,23 @@ public struct MCPClientCatalog: Decodable, Sendable {
     static let supportedSchemaVersion = 1
 
     // Parses the bytes itself: JSONDecoder loses the key order the `json` template filter has to keep.
-    public static func decode(_ data: Data) throws -> MCPClientCatalog {
+    public static func decode(_ data: Data, serverName: String? = nil) throws -> MCPClientCatalog {
         guard let root = try JSONCParser.parse(Array(data)) else { throw MCPClientCatalogError.invalidField([]) }
-        return try MCPClientCatalog(json: root.value)
+        return try MCPClientCatalog(json: root.value, serverName: serverName)
     }
 
     public init(from decoder: any Decoder) throws {
         try self.init(json: try JSONValue(from: decoder))
     }
 
-    init(json: JSONValue) throws {
+    init(json: JSONValue, serverName override: String? = nil) throws {
         let reader = FieldReader(value: json, path: [])
         schemaVersion = try reader.int("schemaVersion")
         guard schemaVersion <= Self.supportedSchemaVersion else {
             throw MCPClientCatalogError.unsupportedSchemaVersion(schemaVersion)
         }
-        serverName = try reader.string("serverName")
+        let catalogName = try reader.string("serverName")
+        serverName = override ?? catalogName
         var configs: [String: MCPClientConfigSet] = [:]
         for (id, value) in try reader.objectMembers("configs") {
             configs[id] = try MCPClientConfigSet(reader: FieldReader(value: value, path: ["configs", id]))

@@ -9,7 +9,7 @@ struct QueryCommand: ParsableCommand, CLIRunnable {
         discussion: """
         The SQL comes from the argument, from --file, or from standard input. Put SQL that starts \
         with a dash after --:
-          tablepro query -c Staging -- "-- weekly report
+          lightdb query -c Staging -- "-- weekly report
           SELECT 1"
 
         Exit status: 0 done, 1 database or connection error, 2 usage error, 3 refused by a setting, \
@@ -82,7 +82,7 @@ struct QueryCommand: ParsableCommand, CLIRunnable {
         session.write(sets, format: format)
         for (entry, set) in zip(entries, sets) where entry["is_truncated"]?.boolValue == true {
             let shown = set.rows.count == 1 ? "row" : "\(set.rows.count) rows"
-            session.writeError("tablepro: showing the first \(shown). Pass --limit to change it.")
+            session.writeError("lightdb: showing the first \(shown). Pass --limit to change it.")
         }
         if sets.allSatisfy({ $0.columns.isEmpty }), let affected = result["rows_affected"]?.intValue {
             session.writeError(affected == 1 ? "1 row affected." : "\(affected) rows affected.")

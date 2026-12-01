@@ -55,67 +55,44 @@ private extension SyncStatusPresentation {
         case .blocked(let blocker):
             return message(for: blocker)
         case .offline:
-            return String(localized: "Cannot reach iCloud. Changes sync when this Mac is back online.")
+            return String(localized: "The sync folder is offline. Reconnect the drive or file provider to continue.")
         case .busy:
-            return String(localized: "iCloud asked TablePro to wait. It tries again on its own shortly.")
+            return String(localized: "The sync folder is busy. LightDB will try again shortly.")
         case .recordsRejected(let count):
             // Two keys rather than inflection markup, which reads verbatim when a catalog lacks it.
             let template = count == 1
                 ? String(
                     localized: """
-                        %lld change could not be uploaded to iCloud. It stays on this Mac and goes again \
+                        %lld change could not be written to the sync folder. It stays on this Mac and goes again \
                         on the next sync. Everything else is up to date.
                         """
                 )
                 : String(
                     localized: """
-                        %lld changes could not be uploaded to iCloud. They stay on this Mac and go again \
+                        %lld changes could not be written to the sync folder. They stay on this Mac and go again \
                         on the next sync. Everything else is up to date.
                         """
                 )
             return String(format: template, count)
         case .pullNotSaved:
             return String(
-                localized: "Changes from iCloud could not be saved on this Mac. They download again on the next sync."
+                localized: "Changes from the sync folder could not be saved on this Mac. LightDB will try again on the next sync."
             )
         case .unexpected:
-            return String(localized: "iCloud could not complete the sync. TablePro tries again on the next sync.")
+            return String(localized: "LightDB could not read or write the sync folder. Check that the folder is available and writable.")
         }
     }
 
-    // The storage message names the path as text because the Manage Storage pane URL is not
-    // documented, and on some macOS versions it lands on the wrong pane.
     static func message(for blocker: SyncBlocker) -> String {
         switch blocker {
         case .storageFull:
-            return String(
-                localized: """
-                    TablePro cannot upload changes until there is space in iCloud. Changes from this Mac \
-                    are kept here and upload once you free up space or add storage. To manage storage, \
-                    open System Settings, click your name, then click iCloud.
-                    """
-            )
-        case .signedOut:
-            return String(
-                localized: "Sign in with your Apple Account in System Settings to sync connections and settings between your Macs."
-            )
-        case .accountNotReady:
-            return String(localized: "iCloud is not ready on this Mac yet. Sync resumes on its own when it is.")
-        case .accountRestricted:
-            return String(
-                localized: "Screen Time or device management does not allow iCloud on this Mac, so TablePro cannot sync."
-            )
+            return String(localized: "The sync folder is full. Free up space before syncing again.")
+        case .signedOut, .accountNotReady, .accountRestricted, .unavailable:
+            return String(localized: "Check access to the sync folder and try again.")
         case .dataDeletedFromICloud:
-            return String(
-                localized: """
-                    TablePro's data is no longer in iCloud. It may have been deleted in iCloud settings. \
-                    Upload what this Mac has again, or turn off sync to keep it on this Mac only.
-                    """
-            )
+            return String(localized: "The remote sync data was removed. Upload this Mac’s copy or turn off sync.")
         case .appUpdateRequired:
-            return String(localized: "This version of TablePro can no longer sync with iCloud. Update TablePro to resume.")
-        case .unavailable:
-            return String(localized: "iCloud sync is not available in this build of TablePro.")
+            return String(localized: "Update LightDB to read this sync data.")
         }
     }
 }

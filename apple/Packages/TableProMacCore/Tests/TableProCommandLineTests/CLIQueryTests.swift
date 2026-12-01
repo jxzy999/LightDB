@@ -192,7 +192,7 @@ struct CLIQueryTests {
                 "execute_query": try success(rows(["n"], [[.string("1")]], truncated: true))
             ])
             #expect(await rig.run(["query", "-c", "Staging", "--limit", "1", "SELECT n FROM t"]) == .success)
-            #expect(rig.console.errors == "tablepro: showing the first row. Pass --limit to change it.\n")
+            #expect(rig.console.errors == "lightdb: showing the first row. Pass --limit to change it.\n")
         }
     }
 

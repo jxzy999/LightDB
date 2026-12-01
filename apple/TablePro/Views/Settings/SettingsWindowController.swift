@@ -150,7 +150,6 @@ private struct SettingsPaneContent: View {
             GeneralSettingsView(
                 settings: $settingsManager.general,
                 tabSettings: $settingsManager.tabs,
-                updater: SoftwareUpdater.shared,
                 onResetAll: { settingsManager.resetToDefaults() }
             )
         case .appearance:
@@ -184,8 +183,6 @@ private struct SettingsPaneContent: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .sync:
             SyncSettingsView()
-        case .account:
-            AccountSettingsView(model: AccountSettingsModel(services: .shared))
         }
     }
 }

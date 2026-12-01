@@ -3,7 +3,7 @@ import Foundation
 
 // The loopback pairing flow in developers/pairing.mdx.
 public struct CLIPairingRequest: Sendable, Equatable {
-    public static let callbackPath = "/tablepro-pairing"
+    public static let callbackPath = "/lightdb-pairing"
 
     public let verifier: String
     public let challenge: String
@@ -28,7 +28,7 @@ public struct CLIPairingRequest: Sendable, Equatable {
         guard let redirectUrl = redirect.url else { return nil }
 
         var components = URLComponents()
-        components.scheme = "tablepro"
+        components.scheme = "lightdb"
         components.host = "integrations"
         components.path = "/pair"
         components.queryItems = [

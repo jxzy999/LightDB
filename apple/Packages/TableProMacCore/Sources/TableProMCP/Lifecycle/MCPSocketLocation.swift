@@ -5,7 +5,7 @@ import Foundation
 // No other account can be the listener in a 0700 folder: the support folder, else one in the user's temp dir.
 public enum MCPSocketLocation {
     public static let fileName = "mcp.sock"
-    public static let fallbackFolderName = "TablePro-MCP"
+    public static let fallbackFolderName = "LightDB-MCP"
 
     // sun_path holds the path and its terminating NUL.
     public static let maxPathBytes = MemoryLayout.size(ofValue: sockaddr_un().sun_path) - 1

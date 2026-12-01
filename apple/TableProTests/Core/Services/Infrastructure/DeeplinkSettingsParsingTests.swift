@@ -19,21 +19,20 @@ struct DeeplinkSettingsParsingTests {
         return pane
     }
 
-    @Test("A bare link asks for no pane", arguments: ["tablepro://settings", "tablepro://settings/"])
+    @Test("A bare link asks for no pane", arguments: ["lightdb://settings", "lightdb://settings/"])
     func bareLinkAsksForNoPane(link: String) throws {
         #expect(try pane(for: link) == nil)
     }
 
     @Test("A known id opens its pane")
     func knownIdOpensItsPane() throws {
-        #expect(try pane(for: "tablepro://settings/mcp") == .mcp)
-        #expect(try pane(for: "tablepro://settings/plugins") == .plugins)
-        #expect(try pane(for: "tablepro://settings/license") == .account)
+        #expect(try pane(for: "lightdb://settings/mcp") == .mcp)
+        #expect(try pane(for: "lightdb://settings/plugins") == .plugins)
     }
 
     @Test(
         "An unknown id asks for no pane instead of failing",
-        arguments: ["tablepro://settings/nope", "tablepro://settings/MCP", "tablepro://settings/account"]
+        arguments: ["lightdb://settings/nope", "lightdb://settings/MCP", "lightdb://settings/account", "lightdb://settings/license"]
     )
     func unknownIdAsksForNoPane(link: String) throws {
         #expect(try pane(for: link) == nil)
@@ -41,18 +40,18 @@ struct DeeplinkSettingsParsingTests {
 
     @Test("Path segments after the pane are ignored")
     func extraSegmentsAreIgnored() throws {
-        #expect(try pane(for: "tablepro://settings/mcp/authentication") == .mcp)
-        #expect(try pane(for: "tablepro://settings/ai/providers/openai/") == .ai)
+        #expect(try pane(for: "lightdb://settings/mcp/authentication") == .mcp)
+        #expect(try pane(for: "lightdb://settings/ai/providers/openai/") == .ai)
     }
 
     @Test("Query items are ignored")
     func queryIsIgnored() throws {
-        #expect(try pane(for: "tablepro://settings/sync?section=status") == .sync)
-        #expect(try pane(for: "tablepro://settings?pane=mcp") == nil)
+        #expect(try pane(for: "lightdb://settings/sync?section=status") == .sync)
+        #expect(try pane(for: "lightdb://settings?pane=mcp") == nil)
     }
 
     @Test("A percent-encoded id is decoded before matching")
     func percentEncodedIdIsDecoded() throws {
-        #expect(try pane(for: "tablepro://settings/%6Dcp") == .mcp)
+        #expect(try pane(for: "lightdb://settings/%6Dcp") == .mcp)
     }
 }

@@ -101,7 +101,6 @@ final class SettingsWindowTitleTests: XCTestCase {
     // The rawValue is the persisted pane and the tab item identifier, so it outlives any title.
     func testPaneIdentifiersSurviveTitleChanges() {
         XCTAssertEqual(SettingsPane.mcp.rawValue, "mcp")
-        XCTAssertEqual(SettingsPane.account.rawValue, "account")
     }
 
     func testAskingForNoPaneReadsTheStoredPaneRatherThanStayingPut() {

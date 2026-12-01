@@ -22,7 +22,6 @@ internal struct WelcomePresentations: ViewModifier {
             .sheet(isPresented: $vm.presentsWelcomeSheet, onDismiss: {
                 vm.welcomeSheetDidDismiss()
                 onSheetDismiss()
-                SignInPrompt.live.presentIfNeeded()
             }) {
                 WelcomeSheetView { vm.presentsWelcomeSheet = false }
             }
@@ -62,7 +61,7 @@ internal struct WelcomePresentations: ViewModifier {
             }
             .fileImporter(
                 isPresented: $vm.showImportFilePanel,
-                allowedContentTypes: [.tableproConnectionShare],
+                allowedContentTypes: [.lightDBConnectionShare, .tableproConnectionShare],
                 allowsMultipleSelection: false
             ) { result in
                 if case .success(let urls) = result, let url = urls.first {
@@ -138,7 +137,7 @@ private struct WelcomeDeletionAlerts: ViewModifier {
                 deletionMessage
             }
             .alert(
-                String(localized: "Exclude from iCloud Sync?"),
+                String(localized: "Exclude from Folder Sync?"),
                 isPresented: $vm.showExcludeFromSyncConfirmation
             ) {
                 Button(String(localized: "Exclude"), role: .destructive) {

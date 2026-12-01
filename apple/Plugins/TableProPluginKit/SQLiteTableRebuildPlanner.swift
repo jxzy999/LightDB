@@ -134,10 +134,11 @@ public enum SQLiteTableRebuildPlanner {
         let toCurrentName = respecification.renamedColumns.reduce(into: [String: String]()) {
             $0[$1.value.lowercased()] = $1.key
         }
+        let asBuilt = respecification.namedAsBuilt(using: toCurrentName)
         guard let respecified = SQLiteTableDDL.respecified(
             context.parsed,
             tableName: temporaryName(for: tableName),
-            respecification: respecification.namedAsBuilt(using: toCurrentName),
+            respecification: asBuilt,
             renderColumn: renderColumn
         ) else { return nil }
 
@@ -159,7 +160,19 @@ public enum SQLiteTableRebuildPlanner {
         var targetColumns = carried.map { SQLiteTableDDL.quote($0.name) }
         var sourceColumns = carried.map { SQLiteTableDDL.quote($0.sourceName) }
 
-        if carriesRowid(context: context, respecified: respecified, respecification: respecification) {
+        let target = SQLiteTableDDL.parse(createTableSQL: respecified.createTableSQL)
+        if asBuilt.primaryKeyColumns != nil {
+            guard let target else { return nil }
+            let targetAlias = SQLiteTableDDL.rowidAliasColumn(target)
+            let copiedAlias = carried.contains { $0.name == targetAlias }
+            if SQLiteTableDDL.isRowidTable(target), !copiedAlias {
+                guard let destination = targetAlias ?? accessibleRowid(in: target),
+                      let source = SQLiteTableDDL.rowidAliasColumn(context.parsed) ?? accessibleRowid(in: context.parsed)
+                else { return nil }
+                targetColumns.insert(SQLiteTableDDL.quote(destination), at: 0)
+                sourceColumns.insert(SQLiteTableDDL.quote(source), at: 0)
+            }
+        } else if carriesRowid(context: context, respecified: respecified, respecification: respecification) {
             targetColumns.insert("rowid", at: 0)
             sourceColumns.insert("rowid", at: 0)
         }
@@ -171,13 +184,33 @@ public enum SQLiteTableRebuildPlanner {
         /// just dropped; at 1 a later `DROP COLUMN` silently leaves a dependent trigger or view
         /// broken instead of refusing. Relying on the connection's inherited value is not an
         /// option either way: Apple's libsqlite3 defaults it to 1 and upstream defaults it to 0.
-        var statements = [
-            "PRAGMA legacy_alter_table = on",
+        let oldKey = SQLitePrimaryKey.read(context.parsed)
+        let previousMembers = oldKey?.parts.map { SQLitePrimaryKey.identifier($0.name) } ?? []
+        var statements = ["PRAGMA legacy_alter_table = on"]
+        if let wanted = asBuilt.primaryKeyColumns {
+            let sourceKeys = Set(wanted.map(SQLitePrimaryKey.identifier))
+            let columns = sourceKeys == Set(previousMembers) ? [] : carried.filter { sourceKeys.contains(SQLitePrimaryKey.identifier($0.name)) }
+            statements += SQLitePrimaryKey.preflight(table: tableName, copiedKeyColumns: columns.map(\.sourceName))
+        }
+        let insert = asBuilt.primaryKeyColumns == nil ? "INSERT" : "INSERT OR ABORT"
+        statements += [
             respecified.createTableSQL,
             """
-            INSERT INTO \(quotedTemporary) (\(targetColumns.joined(separator: ", "))) \
+            \(insert) INTO \(quotedTemporary) (\(targetColumns.joined(separator: ", "))) \
             SELECT \(sourceColumns.joined(separator: ", ")) FROM \(quotedOriginal)
-            """,
+            """
+        ]
+        if asBuilt.primaryKeyColumns != nil, oldKey?.autoIncrement == true,
+           let target, let newKey = SQLitePrimaryKey.read(target), newKey.autoIncrement,
+           oldKey?.parts.first?.name == newKey.parts.first?.name {
+            // A writer can advance the sequence while the preview is open.
+            statements.append("""
+                UPDATE main.sqlite_sequence SET seq = max(seq, coalesce((
+                    SELECT seq FROM main.sqlite_sequence WHERE name = '\(escapeLiteral(tableName))'
+                ), 0)) WHERE name = '\(escapeLiteral(temporaryName(for: tableName)))'
+                """)
+        }
+        statements += [
             "DROP TABLE \(quotedOriginal)",
             "ALTER TABLE \(quotedTemporary) RENAME TO \(quotedOriginal)"
         ]
@@ -187,7 +220,7 @@ public enum SQLiteTableRebuildPlanner {
         /// Measured: a table whose last row was deleted comes back one lower and the next insert
         /// reuses an id that was already handed out, which is the one thing `AUTOINCREMENT`
         /// promises will not happen.
-        if let highWaterMark = context.autoincrementHighWaterMark {
+        if asBuilt.primaryKeyColumns == nil, let highWaterMark = context.autoincrementHighWaterMark {
             statements.append("""
                 UPDATE sqlite_sequence SET seq = \(highWaterMark) WHERE name = '\(escapeLiteral(tableName))'
                 """)
@@ -227,7 +260,7 @@ public enum SQLiteTableRebuildPlanner {
         /// A plan TablePro cannot run is handed to the user as a script, and an editor's Run All
         /// treats the check's rows as an ordinary result rather than a refusal. The check still
         /// reports the problem; nothing stops the commit but the person reading it.
-        if !isRunnable, respecification.touchesForeignKeys {
+        if !isRunnable, respecification.touchesForeignKeys || asBuilt.primaryKeyColumns != nil {
             caveats.append(
                 String(
                     localized: """
@@ -256,6 +289,17 @@ public enum SQLiteTableRebuildPlanner {
                 String(localized: "A view that selects * from this table will return its columns in the new order.")
             )
         }
+        var checks = respecification.touchesForeignKeys || respecification.retypesAColumn || asBuilt.primaryKeyColumns != nil
+            ? [foreignKeyCheck(on: quotedOriginal)] : []
+        if let wanted = asBuilt.primaryKeyColumns, let finalNames = respecification.primaryKeyColumns {
+            let isChangingExisting = !previousMembers.isEmpty && previousMembers != wanted.map(SQLitePrimaryKey.identifier)
+            checks.append(SQLitePrimaryKey.verify(table: tableName, columns: finalNames))
+            checks += SQLitePrimaryKey.inboundChecks(table: tableName, existingKeyChanges: isChangingExisting)
+            if let target, let alias = SQLiteTableDDL.rowidAliasColumn(target),
+               alias != SQLiteTableDDL.rowidAliasColumn(context.parsed) {
+                caveats.append(String(format: String(localized: "The rowid will use the values of the new INTEGER primary key, %@."), alias))
+            }
+        }
 
         return PluginColumnReorderPlan(
             statements: statements,
@@ -271,9 +315,7 @@ public enum SQLiteTableRebuildPlanner {
             /// Checked after a retype as well as after a key change. Measured: copying a child's
             /// TEXT '007' into an INTEGER column stores 7, which no longer matches a parent's TEXT
             /// '007', and the copy runs with enforcement off so nothing else would notice.
-            verifications: respecification.touchesForeignKeys || respecification.retypesAColumn
-                ? [foreignKeyCheck(on: quotedOriginal)]
-                : []
+            verifications: checks
         )
     }
 
@@ -287,6 +329,11 @@ public enum SQLiteTableRebuildPlanner {
                     """
             )
         )
+    }
+
+    private static func accessibleRowid(in parsed: SQLiteTableDDL.Parsed) -> String? {
+        let declared = Set(parsed.columnNames.map(SQLitePrimaryKey.identifier))
+        return ["rowid", "_rowid_", "oid"].first { !declared.contains($0) }
     }
 
     /// The name the rebuilt table is created under before it takes the original's place.
@@ -357,7 +404,7 @@ public extension SQLiteTableRebuildPlanner {
         let dependents = stored.map { SQLiteSQLScanner.endsInLineComment($0) ? $0 + "\n" : $0 }
 
         var highWaterMark: Int64?
-        if createSQL.uppercased().contains("AUTOINCREMENT") {
+        if SQLitePrimaryKey.read(parsed)?.autoIncrement == true {
             highWaterMark = try await execute("""
                 SELECT seq FROM sqlite_sequence WHERE name = '\(literal)'
                 """).rows.first?[safe: 0]?.asText.flatMap { Int64($0) }

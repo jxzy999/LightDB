@@ -19,8 +19,6 @@ internal struct SidebarFooterBar<Leading: View, Trailing: View>: View {
             Divider()
             HStack(spacing: 8) {
                 leading
-                SupportPromptLink()
-                    .font(.caption)
                 Spacer(minLength: 0)
                 trailing
             }

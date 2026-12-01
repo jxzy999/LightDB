@@ -48,7 +48,6 @@ struct WelcomeMenuSpecTests {
             disconnectableConnectionIds: disconnectable,
             reconnectableConnectionIds: reconnectable,
             isSyncEnabled: isSyncEnabled,
-            canPublishToTeamCatalog: false,
             teamLibraryTeams: teamLibraryTeams,
             hasTeamLibraryConflicts: hasTeamLibraryConflicts
         )
@@ -298,7 +297,7 @@ struct WelcomeMenuSpecTests {
         ])
     }
 
-    @Test("Publish to Team Library names the one team, or lists each team this account writes to")
+    @Test("Publish to Team Library names the one team, or lists the writable libraries")
     func publishNamesTheTeam() {
         let connection = DatabaseConnection(name: "Prod")
         let acme = TeamLibraryTeam(id: "team_acme", name: "Acme")

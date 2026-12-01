@@ -294,6 +294,7 @@ struct SQLiteTableRespecifierTests {
         arguments: [
             ("CREATE TABLE x(id INTEGER PRIMARY KEY, v TEXT)", "id"),
             ("CREATE TABLE x(id INTEGER, v TEXT, PRIMARY KEY(id))", "id"),
+            ("CREATE TABLE x(id \"INTEGER\", v TEXT, PRIMARY KEY(id DESC))", "id"),
             ("CREATE TABLE x(id INTEGER, v TEXT, CONSTRAINT pk PRIMARY KEY(id))", "id")
         ]
     )
@@ -306,6 +307,7 @@ struct SQLiteTableRespecifierTests {
         "A key that is not the rowid alias is not mistaken for one",
         arguments: [
             "CREATE TABLE x(id TEXT PRIMARY KEY, v TEXT)",
+            "CREATE TABLE x(id INTEGER PRIMARY KEY DESC, v TEXT)",
             "CREATE TABLE x(a INT, b INT, PRIMARY KEY(a, b))",
             "CREATE TABLE x(id INTEGER PRIMARY KEY, v TEXT) WITHOUT ROWID",
             "CREATE TABLE x(a INT, v TEXT)"

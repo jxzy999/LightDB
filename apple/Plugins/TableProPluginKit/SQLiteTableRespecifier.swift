@@ -136,8 +136,18 @@ public extension SQLiteTableDDL {
 
         let indent = "\n  "
         let body = (orderedColumns + constraintEntries).joined(separator: ",\(indent)")
+        var sql = "CREATE TABLE \(quote(tableName)) (\(indent)\(body)\n)\(options)"
+        if let wanted = respecification.primaryKeyColumns {
+            guard let rewritten = SQLitePrimaryKey.replacing(in: sql, with: wanted, addedColumns: respecification.addedColumns)
+            else { return nil }
+            sql = rewritten
+            if SQLitePrimaryKey.read(parsed)?.autoIncrement == true,
+               wanted.map(SQLitePrimaryKey.identifier) != rowidAlias.map({ [SQLitePrimaryKey.identifier($0)] }) {
+                caveats.append(String(localized: "Removing the AUTOINCREMENT primary key stops automatic numbering on its column."))
+            }
+        }
         return SQLiteRespecifiedTable(
-            createTableSQL: "CREATE TABLE \(quote(tableName)) (\(indent)\(body)\n)\(options)",
+            createTableSQL: sql,
             carriedColumns: orderedCarried,
             caveats: caveats
         )
@@ -145,47 +155,15 @@ public extension SQLiteTableDDL {
 
     // The key may be declared at table level: `CREATE TABLE t(id INTEGER, PRIMARY KEY(id))` makes `id` the rowid too.
     static func rowidAliasColumn(_ parsed: Parsed) -> String? {
-        guard isRowidTable(parsed) else { return nil }
-
-        var keyColumns: [String] = []
-        for entry in parsed.entries {
-            guard let declaration = SQLiteColumnDeclaration.parse(entry.text) else {
-                guard let tableLevel = tableLevelPrimaryKeyColumns(entry.text) else { continue }
-                keyColumns = tableLevel
-                continue
-            }
-            if declaration.constraints.contains(where: { $0.kind == .primaryKey }) {
-                keyColumns = [declaration.name]
-            }
-        }
-
-        guard keyColumns.count == 1, let name = keyColumns.first else { return nil }
+        guard isRowidTable(parsed), let key = SQLitePrimaryKey.read(parsed), key.parts.count == 1,
+              !key.inlineDescending, let part = key.parts.first else { return nil }
         guard let declaration = parsed.entries.lazy
             .compactMap({ SQLiteColumnDeclaration.parse($0.text) })
-            .first(where: { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }) else {
+            .first(where: { SQLitePrimaryKey.identifier($0.name) == SQLitePrimaryKey.identifier(part.name) }) else {
             return nil
         }
-        let type = declaration.declaredType ?? ""
-        return type.caseInsensitiveCompare("INTEGER") == .orderedSame ? declaration.name : nil
-    }
-
-    // Nil for any table constraint other than PRIMARY KEY.
-    private static func tableLevelPrimaryKeyColumns(_ text: String) -> [String]? {
-        let tokens = SQLiteTokenizer.tokenize(text)
-        var cursor = 0
-        if tokens.first?.keyword == "CONSTRAINT" { cursor = 2 }
-        guard cursor + 2 < tokens.count,
-              tokens[cursor].keyword == "PRIMARY", tokens[cursor + 1].keyword == "KEY" else { return nil }
-
-        var names: [String] = []
-        var index = cursor + 3
-        while index < tokens.count, tokens[index].text != ")" {
-            if !tokens[index].isPunctuation, !["ASC", "DESC", "COLLATE"].contains(tokens[index].keyword) {
-                if index == cursor + 3 || tokens[index - 1].text == "," { names.append(tokens[index].text) }
-            }
-            index += 1
-        }
-        return names.isEmpty ? nil : names
+        let type = SQLiteTokenizer.tokenize(declaration.declaredType ?? "")
+        return type.count == 1 && type[0].text.uppercased() == "INTEGER" ? declaration.name : nil
     }
 
     // The options the rebuild writes: SQLite stores a comment between them, `) /* WITHOUT ROWID */ STRICT`.

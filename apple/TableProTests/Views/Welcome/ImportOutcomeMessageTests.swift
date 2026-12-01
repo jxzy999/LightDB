@@ -74,7 +74,7 @@ struct ImportOutcomeMessageTests {
 
         #expect(message.title == String(localized: "Import Failed"))
         let expected = failure == .libraryUnreadable
-            ? String(localized: "TablePro could not read your connection library, so nothing was imported.")
+            ? String(localized: "LightDB could not read your connection library, so nothing was imported.")
             : String(localized: "The connections could not be saved.")
         #expect(message.message == expected)
     }

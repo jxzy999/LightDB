@@ -76,7 +76,7 @@ struct LinkedFolderWatcherTests {
         try bundleData(name: "Shared").write(to: root.appendingPathComponent("shared.tablepro"))
         let present = folder(root)
         let missing = folder(root.appendingPathComponent("gone", isDirectory: true))
-        let watcher = LinkedFolderWatcher(loadFolders: { [present, missing] }, isFeatureAvailable: { true })
+        let watcher = LinkedFolderWatcher(loadFolders: { [present, missing] })
         defer { watcher.stop() }
 
         watcher.start()
@@ -95,7 +95,6 @@ struct LinkedFolderWatcherTests {
         let gate = AsyncGate()
         let watcher = LinkedFolderWatcher(
             loadFolders: { state.folders },
-            isFeatureAvailable: { true },
             scan: { folders in
                 state.calls += 1
                 let isFirst = state.calls == 1

@@ -30,7 +30,6 @@ struct SyncCoordinatorPushTests {
             transport: transport,
             makeNetworkMonitor: { nil },
             columnLayouts: environment.columnLayouts,
-            licenseGate: { nil },
             activationClock: clock,
             pushRegistrar: registrar.registrar
         )

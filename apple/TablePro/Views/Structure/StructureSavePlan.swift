@@ -29,7 +29,8 @@ internal extension StructureEditingSession {
                     tableName: tableName,
                     objectKind: objectKind,
                     changes: changes,
-                    scope: scope
+                    scope: scope,
+                    primaryKeySource: changeManager.primaryKeySource
                 )
             )
         }

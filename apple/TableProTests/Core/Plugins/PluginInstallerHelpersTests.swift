@@ -267,13 +267,18 @@ struct PluginInstallerHelpersTests {
         #expect(error?.isOutdated == true)
     }
 
-    @Test("isCompatibleKit accepts the floor through the current kit and nothing outside it")
+    @Test("The fork accepts its own kit and the upstream ABIs it implements")
     func compatibleKitRange() {
         let minimumKit = PluginManager.minimumCompatiblePluginKitVersion
         let currentKit = PluginManager.currentPluginKitVersion
 
         #expect(PluginManager.isCompatibleKit(minimumKit))
         #expect(PluginManager.isCompatibleKit(currentKit))
+        #expect(PluginManager.isCompatibleKit(PluginManager.maximumUpstreamKit))
+        for unportedKit in (PluginManager.maximumUpstreamKit + 1)..<currentKit {
+            #expect(!PluginManager.isCompatibleKit(unportedKit))
+        }
+        #expect(!PluginManager.compatibleKits.contains(currentKit))
         #expect(!PluginManager.isCompatibleKit(minimumKit - 1))
         #expect(!PluginManager.isCompatibleKit(currentKit + 1))
     }

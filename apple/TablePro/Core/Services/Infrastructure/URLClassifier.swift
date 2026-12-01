@@ -8,7 +8,7 @@ import Foundation
 @MainActor
 internal enum URLClassifier {
     internal static func classify(_ url: URL) -> Result<LaunchIntent, DeeplinkError>? {
-        if url.scheme == "tablepro" {
+        if let scheme = url.scheme?.lowercased(), scheme == "lightdb" || scheme == "tablepro" {
             return DeeplinkParser.parse(url)
         }
         if url.isFileURL {
@@ -22,11 +22,14 @@ internal enum URLClassifier {
 
     private static func classifyFile(_ url: URL) -> Result<LaunchIntent, DeeplinkError>? {
         let ext = url.pathExtension.lowercased()
-        /// TablePro's own two are decided by name, and neither carries a signature to read.
+        /// These file formats are identified by extension.
         if ext == "tableplugin" {
             return .success(.installPlugin(url))
         }
-        if ext == "tablepro" {
+        if ext == "lightdbshare" {
+            return .success(.openSharedFile(url))
+        }
+        if ext == "lightdb" || ext == "tablepro" {
             return .success(.openConnectionShare(url))
         }
         /// Ahead of every other extension, so a database still reaches its driver when it is named
@@ -50,7 +53,10 @@ internal enum URLClassifier {
         if ext == "tableplugin" {
             return .success(.installPlugin(url))
         }
-        if ext == "tablepro" {
+        if ext == "lightdbshare" {
+            return .success(.openSharedFile(url))
+        }
+        if ext == "lightdb" || ext == "tablepro" {
             return .success(.openConnectionShare(url))
         }
         if SQLFileService.supportedExtensions.contains(ext) {

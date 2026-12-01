@@ -78,6 +78,7 @@ struct StructureSectionView: View {
     let hasData: Bool
     let notes: [StructureSectionNote]
     let onRetry: () -> Void
+    @State private var showsPrimaryKeyEditor = false
 
     private var adapter: StructureSectionAdapter { editor.adapter(for: section) }
     private var isExpanded: Bool { editor.isExpanded(section) }
@@ -185,18 +186,31 @@ struct StructureSectionView: View {
     private var footer: some View {
         let labels = StructureFooterPolicy.labels(for: section)
         let reason = editor.refusal(adding: section)
-        return AddRemoveControlGroup(
-            addLabel: labels.add,
-            removeLabel: labels.remove,
-            canAdd: editor.canAdd(section),
-            canRemove: editor.canRemoveSelection(in: section),
-            addHelp: reason,
-            removeHelp: reason,
-            addIdentifier: "structure-\(section.rawValue)-add",
-            removeIdentifier: "structure-\(section.rawValue)-remove",
-            onAdd: { editor.add(section) },
-            onRemove: { editor.removeSelection(in: section) }
-        )
+        return HStack {
+            AddRemoveControlGroup(
+                addLabel: labels.add,
+                removeLabel: labels.remove,
+                canAdd: editor.canAdd(section),
+                canRemove: editor.canRemoveSelection(in: section),
+                addHelp: reason,
+                removeHelp: reason,
+                addIdentifier: "structure-\(section.rawValue)-add",
+                removeIdentifier: "structure-\(section.rawValue)-remove",
+                onAdd: { editor.add(section) },
+                onRemove: { editor.removeSelection(in: section) }
+            )
+            if section == .columns, editor.offersPrimaryKeyEditor {
+                Button(String(localized: "Edit Primary Key…")) {
+                    editor.commitPendingEdits()
+                    showsPrimaryKeyEditor = true
+                }
+                .controlSize(.small)
+                .disabled(!editor.canEditPrimaryKey)
+                .accessibilityIdentifier("structure-primary-key-edit")
+                .sheet(isPresented: $showsPrimaryKeyEditor) { StructurePrimaryKeyEditor(editor: editor) }
+            }
+            Spacer()
+        }
         .padding(.horizontal, 10)
         .padding(.top, 6)
         .padding(.bottom, 10)

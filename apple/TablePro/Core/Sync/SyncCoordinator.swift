@@ -2,7 +2,7 @@
 //  SyncCoordinator.swift
 //  TablePro
 //
-//  Orchestrates sync: license gating, scheduling, push/pull coordination
+//  Coordinates folder sync, scheduling, and local changes
 //
 
 import CloudKit
@@ -11,7 +11,7 @@ import Foundation
 import os
 import TableProSyncTransport
 
-/// Central coordinator for iCloud sync
+/// Coordinates the user-selected sync store.
 @MainActor
 final class SyncCoordinator: ObservableObject {
     static let shared = SyncCoordinator()
@@ -22,7 +22,7 @@ final class SyncCoordinator: ObservableObject {
 
     let services: AppServices
     private let makeTransport: () -> any SyncTransport
-    /// Created on the first run, so no CloudKit container exists while sync stays off.
+    /// Open the chosen folder when the user enables sync.
     private lazy var transport: any SyncTransport = makeTransport()
     let changeTracker: SyncChangeTracker
     private var connectionsCleanedOnPull: Set<String> = []
@@ -31,11 +31,8 @@ final class SyncCoordinator: ObservableObject {
     let columnLayouts: () -> FileColumnLayoutPersister
     let themeCatalog: ThemeCatalog
     private let makeNetworkMonitor: () -> SyncNetworkMonitor?
-    /// Why the license keeps sync off, or nil while it allows sync.
-    private let licenseGate: @MainActor () -> DisableReason?
     let recordCreationDate: (CKRecord) -> Date?
     private var triggers: SyncTriggers?
-    private var licenseCancellable: AnyCancellable?
     private var debounceTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var hasStarted = false
@@ -78,11 +75,10 @@ final class SyncCoordinator: ObservableObject {
     init(
         services: AppServices = .live,
         recordCache: SyncRecordCache = SyncCoordinator.makeRecordCache(),
-        transport: @escaping @autoclosure () -> any SyncTransport = CloudKitSyncEngine(),
+        transport: @escaping @autoclosure () -> any SyncTransport = FolderSyncTransport.live(),
         makeNetworkMonitor: @escaping () -> SyncNetworkMonitor? = { SyncNetworkMonitor() },
         columnLayouts: @escaping @autoclosure () -> FileColumnLayoutPersister = .shared,
         themeCatalog: ThemeCatalog = .shared,
-        licenseGate: (@MainActor () -> DisableReason?)? = nil,
         recordCreationDate: @escaping (CKRecord) -> Date? = { $0.creationDate },
         activationClock: any Clock<Duration> = ContinuousClock(),
         pushRegistrar: SyncPushRegistrar = .live
@@ -98,10 +94,6 @@ final class SyncCoordinator: ObservableObject {
         self.recordCache = recordCache
         self.columnLayouts = columnLayouts
         self.themeCatalog = themeCatalog
-        let featureAccess = services.featureAccess
-        self.licenseGate = licenseGate ?? {
-            SyncCoordinator.licenseDisableReason(for: featureAccess.check(.iCloudSync))
-        }
         lastSyncDate = metadataStorage.lastSyncDate
     }
 
@@ -121,13 +113,18 @@ final class SyncCoordinator: ObservableObject {
 
     // MARK: - Lifecycle
 
-    /// Call from AppDelegate at launch. Only the license is observed while sync is off: it decides
-    /// whether sync can turn on, and the Welcome window shows a license that does not cover it.
+    /// Changing stores is allowed between sync sessions.
+    func selectFolder(_ folder: URL) throws {
+        guard !isRunning, !services.appSettingsStorage.loadSync().enabled else { throw CocoaError(.fileLocking) }
+        let selected = try FolderSyncTransport.prepare(folder)
+        AppStorageEnvironment.shared.defaults.set(selected.path, forKey: FolderSyncTransport.directoryKey)
+        transport = FolderSyncTransport.live()
+    }
+
     func start() {
         guard !hasStarted else { return }
         hasStarted = true
 
-        observeLicenseChanges()
         evaluateStatus()
         guard syncStatus.isEnabled else { return }
         Task { await sync(.launch) }
@@ -350,7 +347,7 @@ final class SyncCoordinator: ObservableObject {
     /// flight.
     ///
     /// A run reads `canSync()` once on entry and then suspends across the whole CloudKit round
-    /// trip, so turning sync off, or losing the license, used to be overwritten by the returning
+    /// trip, so turning sync off used to be overwritten by the returning
     /// run: the indicator went back to "Synced" for a sync that would now be refused. Whoever
     /// decided last wins, and a stale run reports nothing.
     private func finish(_ result: CycleResult, previousError: SyncError?, from generation: Int) {
@@ -504,8 +501,6 @@ final class SyncCoordinator: ObservableObject {
 
     // MARK: - Status
 
-    // The switch before the license: sync that was never turned on is off by choice, whatever the
-    // license says.
     private func evaluateStatus() {
         let syncSettings = services.appSettingsStorage.loadSync()
         guard syncSettings.enabled else {
@@ -513,13 +508,6 @@ final class SyncCoordinator: ObservableObject {
             return
         }
 
-        if let reason = licenseGate() {
-            decide(.disabled(reason))
-            return
-        }
-
-        /// Only a move out of disabled is decided here. An error stays until a run clears it: a
-        /// license or account notification is no evidence that storage was freed.
         if case .disabled = syncStatus {
             decide(metadataStorage.zoneState.initialStatus)
         }
@@ -548,26 +536,7 @@ final class SyncCoordinator: ObservableObject {
         activationHeldForCooldown = false
     }
 
-    // Exhaustive, so a paying customer the app could not reach the server about is never told to buy.
-    nonisolated static func licenseDisableReason(for access: ProFeatureAccess) -> DisableReason? {
-        switch access {
-        case .available:
-            return nil
-        case .expired:
-            return .licenseExpired
-        case .refreshFailed:
-            return .licenseUnverified
-        case .signedOut, .notIncluded:
-            return .licenseRequired
-        }
-    }
-
     private func canSync() -> Bool {
-        guard licenseGate() == nil else {
-            Self.logger.trace("Sync skipped: license not available")
-            return false
-        }
-
         let syncSettings = services.appSettingsStorage.loadSync()
         guard syncSettings.enabled else {
             Self.logger.trace("Sync skipped: disabled by user")
@@ -1277,7 +1246,7 @@ final class SyncCoordinator: ObservableObject {
     private func arm() {
         guard triggers == nil else { return }
         triggers = SyncTriggers(
-            accountObserver: observeAccountChanges(),
+            folderObserver: observeSyncFolder(),
             localChanges: observeLocalChanges(),
             networkMonitor: observeNetwork()
         )
@@ -1293,17 +1262,11 @@ final class SyncCoordinator: ObservableObject {
         scheduleThemeSeedIfNeeded()
     }
 
-    /// The run that follows reads the account and adopts its id, so a sign-out, a switch to another
-    /// account, and an account becoming ready are all handled where every other run handles them.
-    private func observeAccountChanges() -> any NSObjectProtocol {
-        NotificationCenter.default.addObserver(
-            forName: .CKAccountChanged,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.requestSync(.accountChange)
-            }
+    private func observeSyncFolder() -> FolderSyncObserver? {
+        guard transport is FolderSyncTransport,
+              let path = AppStorageEnvironment.shared.defaults.string(forKey: FolderSyncTransport.directoryKey) else { return nil }
+        return FolderSyncObserver(directory: URL(fileURLWithPath: path, isDirectory: true)) { [weak self] in
+            Task { @MainActor [weak self] in self?.requestSync(.remoteChange) }
         }
     }
 
@@ -1325,16 +1288,6 @@ final class SyncCoordinator: ObservableObject {
                     debounceTask = nil
                     await sync(.localChange)
                 }
-            }
-    }
-
-    private func observeLicenseChanges() {
-        licenseCancellable = services.appEvents.licenseStatusDidChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                evaluateStatus()
-                requestSync(.launch)
             }
     }
 
@@ -1391,17 +1344,18 @@ private final class RemoteConnectionBatch {
 /// What starts a run while sync is on. Releasing it detaches every observer; the network monitor
 /// stops in its own deinit.
 private final class SyncTriggers {
-    private let accountObserver: any NSObjectProtocol
+    private let folderObserver: FolderSyncObserver?
     private let localChanges: AnyCancellable
     private let networkMonitor: SyncNetworkMonitor?
 
-    init(accountObserver: any NSObjectProtocol, localChanges: AnyCancellable, networkMonitor: SyncNetworkMonitor?) {
-        self.accountObserver = accountObserver
+    init(folderObserver: FolderSyncObserver?, localChanges: AnyCancellable, networkMonitor: SyncNetworkMonitor?) {
+        self.folderObserver = folderObserver
+        if let folderObserver { NSFileCoordinator.addFilePresenter(folderObserver) }
         self.localChanges = localChanges
         self.networkMonitor = networkMonitor
     }
 
     deinit {
-        NotificationCenter.default.removeObserver(accountObserver)
+        if let folderObserver { NSFileCoordinator.removeFilePresenter(folderObserver) }
     }
 }

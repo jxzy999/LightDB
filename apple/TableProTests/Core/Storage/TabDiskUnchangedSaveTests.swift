@@ -4,7 +4,7 @@ import Testing
 
 struct TabDiskUnchangedSaveTests {
     private let tabStateDirectory = AppStorageEnvironment.shared.applicationSupportRoot
-        .appendingPathComponent("TablePro", isDirectory: true)
+        .appendingPathComponent("LightDB", isDirectory: true)
         .appendingPathComponent("TabState", isDirectory: true)
 
     private func stateURL(_ connectionId: UUID) -> URL {

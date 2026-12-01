@@ -129,7 +129,7 @@ internal enum TeamLibraryID {
 }
 
 internal enum TeamLibraryPayload {
-    // The server refuses a whole push when a key at any depth names a secret (api.md, Team library).
+    // Portable connection settings can contain nested provider fields.
     private static let secretSuffixes = ["password", "passphrase", "token", "privatekey", "secret", "securefields", "passwordsource"]
 
     static func data(from value: some Encodable) throws -> TeamLibraryData {
@@ -157,6 +157,10 @@ internal enum TeamLibraryPayload {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         return (try? encoder.encode(data).count) ?? .max
+    }
+
+    static func containsSecretFields(_ data: TeamLibraryData) -> Bool {
+        (try? withoutSecretKeys(data)) != data
     }
 
     static func isSecretKey(_ key: String) -> Bool {

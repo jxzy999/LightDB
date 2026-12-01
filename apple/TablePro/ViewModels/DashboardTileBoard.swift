@@ -30,7 +30,6 @@ final class DashboardTileBoard: ObservableObject {
         var gate: any ExecutionGate
         var forcesWrite: @MainActor (DatabaseType) -> Bool
         var safeModeLevel: @MainActor (UUID) -> SafeModeLevel
-        var chartsAvailable: @MainActor () -> Bool
         var nullDisplay: @MainActor () -> String
         var storage: ServerDashboardTileStorage
         var now: @MainActor () -> Date = Date.init
@@ -58,7 +57,6 @@ final class DashboardTileBoard: ObservableObject {
                 safeModeLevel: { connectionId in
                     ExecutionGateProvider.effectiveSafeModeLevel(for: connectionId, in: services.databaseManager)
                 },
-                chartsAvailable: { services.featureAccess.isAvailable(.resultCharts) },
                 nullDisplay: { services.appSettings.dataGrid.nullDisplay },
                 storage: ServerDashboardTileStorage(),
                 // A tile runs on the session itself, in the schema it is on when the tile is checked.
@@ -356,8 +354,7 @@ final class DashboardTileBoard: ObservableObject {
         let header = TableRows(columns: result.columns, columnTypes: result.columnTypes)
         let shape = DashboardTileShape.of(
             columns: ResultChartColumn.columns(in: header),
-            rowCount: result.rows.count,
-            chartsAvailable: environment.chartsAvailable()
+            rowCount: result.rows.count
         )
         let table = DashboardTileDisplay.table(
             DashboardTileTable(

@@ -4,10 +4,9 @@
 //
 
 import Foundation
-import os
 import TableProCloudAPI
 
-// A push the server refused because the item changed since this Mac last pulled it.
+// The shared item changed after this Mac last read it.
 internal struct TeamLibraryConflict: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let teamID: String
@@ -130,20 +129,15 @@ internal struct TeamLibraryTeamState: Codable, Equatable, Sendable {
     }
 }
 
-// One JSON file per team under Application Support, plus the cache the /v1 library left behind.
+// Changes not yet published stay in this Mac's Application Support directory.
 internal struct TeamLibraryStateStore {
-    private static let logger = Logger(subsystem: "com.TablePro", category: "TeamLibraryStateStore")
-    static let legacyPullKey = "com.TablePro.teamLibrary.lastPullAt"
-
     let directory: URL
-    let legacyFile: URL
     let defaults: UserDefaults
 
     static func live() -> TeamLibraryStateStore {
         let environment = AppStorageEnvironment.shared
         return TeamLibraryStateStore(
             directory: environment.supportDirectory.appendingPathComponent("TeamLibrary", isDirectory: true),
-            legacyFile: environment.supportDirectory.appendingPathComponent("team_library.json"),
             defaults: environment.defaults
         )
     }
@@ -169,173 +163,8 @@ internal struct TeamLibraryStateStore {
         try? teamFile(state.teamID).write(state)
     }
 
-    func remove(teamID: String) {
-        try? teamFile(teamID).remove()
-    }
-
-    func removeAll() {
-        try? FileManager.default.removeItem(at: directory)
-        removeLegacy()
-    }
-
-    // What the last /v1 pull cached, keyed by client ID like a /v2 snapshot, so the first one matches it item by item.
-    func loadLegacy(now: Date) -> TeamLibraryLegacyLibrary? {
-        guard let cache = legacyCache.read().value else { return nil }
-        do {
-            return try cache.library(at: now)
-        } catch {
-            Self.logger.error("The /v1 team library cache is unreadable: \(error.publicLogShape, privacy: .public)")
-            return nil
-        }
-    }
-
-    func removeLegacy() {
-        try? legacyCache.remove()
-        defaults.removeObject(forKey: Self.legacyPullKey)
-    }
-
-    private var legacyCache: JSONFileStore<TeamLibraryLegacyCache> {
-        JSONFileStore(url: legacyFile)
-    }
-
     private func teamFile(_ teamID: String) -> JSONFileStore<TeamLibraryTeamState> {
         let name = String(teamID.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "_" })
         return JSONFileStore(url: directory.appendingPathComponent("\(name).json"))
-    }
-}
-
-// The /v1 cache: what shows until the first /v2 snapshot, and the address that last published each item.
-internal struct TeamLibraryLegacyLibrary: Sendable {
-    let changes: [TeamLibraryChange]
-    let publishers: [TeamLibraryKey: String]
-
-    // The items of a first /v2 snapshot this account published over /v1, which become this Mac's to remove.
-    func published(by email: String, in snapshot: [TeamLibraryKey: TeamLibraryChange]) -> Set<TeamLibraryKey> {
-        let address = email.lowercased()
-        return Set(publishers.compactMap { key, publisher in
-            guard publisher.lowercased() == address, snapshot[key]?.deleted == false else { return nil }
-            return key
-        })
-    }
-}
-
-// team_library.json as the /v1 sync wrote it: the last pull, connections carrying their settings as the payload.
-private struct TeamLibraryLegacyCache: Decodable {
-    struct Connection: Decodable {
-        let id: String
-        let sourceConnectionID: String?
-        // /v1 answers an empty array for a connection published without settings.
-        let payload: TeamLibraryData?
-        let publishedBy: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id
-            case sourceConnectionID = "source_connection_id"
-            case payload
-            case publishedBy = "published_by"
-        }
-
-        init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            id = try container.decode(String.self, forKey: .id)
-            sourceConnectionID = try container.decodeIfPresent(String.self, forKey: .sourceConnectionID)
-            payload = try? container.decode(TeamLibraryData.self, forKey: .payload)
-            publishedBy = try container.decodeIfPresent(String.self, forKey: .publishedBy)
-        }
-    }
-
-    struct Folder: Decodable {
-        let clientID: String
-        let parentClientID: String?
-        let name: String
-        let sortOrder: Int?
-        let publishedBy: String?
-
-        enum CodingKeys: String, CodingKey {
-            case clientID = "client_id"
-            case parentClientID = "parent_client_id"
-            case name
-            case sortOrder = "sort_order"
-            case publishedBy = "published_by"
-        }
-    }
-
-    struct Query: Decodable {
-        let clientID: String
-        let folderClientID: String?
-        let connectionClientID: String?
-        let name: String
-        let query: String
-        let keyword: String?
-        let sortOrder: Int?
-        let publishedBy: String?
-
-        enum CodingKeys: String, CodingKey {
-            case clientID = "client_id"
-            case folderClientID = "folder_client_id"
-            case connectionClientID = "connection_client_id"
-            case name
-            case query
-            case keyword
-            case sortOrder = "sort_order"
-            case publishedBy = "published_by"
-        }
-    }
-
-    let connections: [Connection]
-    let folders: [Folder]
-    let queries: [Query]
-
-    enum CodingKeys: String, CodingKey {
-        case connections
-        case folders = "query_folders"
-        case queries
-    }
-
-    func library(at now: Date) throws -> TeamLibraryLegacyLibrary {
-        var changes: [TeamLibraryChange] = []
-        var publishers: [TeamLibraryKey: String] = [:]
-        func add(_ change: TeamLibraryChange, by publisher: String?) {
-            changes.append(change)
-            if let publisher, !publisher.isEmpty {
-                publishers[change.key] = publisher
-            }
-        }
-        for connection in connections {
-            guard let payload = connection.payload else { continue }
-            add(change(TeamLibraryKind.connection, connection.sourceConnectionID ?? connection.id, payload, now), by: connection.publishedBy)
-        }
-        for folder in folders {
-            let data = TeamLibraryFolderData(
-                name: folder.name,
-                parentClientID: folder.parentClientID,
-                sortOrder: folder.sortOrder ?? 0
-            )
-            add(change(TeamLibraryKind.folder, folder.clientID, try TeamLibraryPayload.data(from: data), now), by: folder.publishedBy)
-        }
-        for query in queries {
-            let data = TeamLibraryQueryData(
-                name: query.name,
-                query: query.query,
-                keyword: query.keyword,
-                folderClientID: query.folderClientID,
-                connectionClientID: query.connectionClientID,
-                sortOrder: query.sortOrder ?? 0
-            )
-            add(change(TeamLibraryKind.query, query.clientID, try TeamLibraryPayload.data(from: data), now), by: query.publishedBy)
-        }
-        return TeamLibraryLegacyLibrary(changes: changes, publishers: publishers)
-    }
-
-    // Version 0: the /v1 pull carried none, so the first /v2 snapshot supplies it before anything is pushed.
-    private func change(_ kind: String, _ clientID: String, _ data: TeamLibraryData, _ now: Date) -> TeamLibraryChange {
-        TeamLibraryChange(
-            clientId: clientID,
-            data: .init(additionalProperties: data),
-            deleted: false,
-            kind: kind,
-            updatedAt: now,
-            version: 0
-        )
     }
 }

@@ -52,7 +52,7 @@ internal enum DeeplinkParser {
     private static let logger = Logger(subsystem: "com.TablePro", category: "DeeplinkParser")
 
     internal static func parse(_ url: URL) -> Result<LaunchIntent, DeeplinkError> {
-        guard url.scheme == "tablepro" else {
+        guard let scheme = url.scheme?.lowercased(), scheme == "lightdb" || scheme == "tablepro" else {
             return .failure(.unknownScheme(url.scheme ?? ""))
         }
         let host = url.host(percentEncoded: false) ?? ""
@@ -65,22 +65,9 @@ internal enum DeeplinkParser {
             return parseIntegrations(url)
         case "settings":
             return parseSettings(url)
-        case "share":
-            return parseSharedLink(url)
         default:
             return .failure(.unknownHost(host))
         }
-    }
-
-    private static func parseSharedLink(_ url: URL) -> Result<LaunchIntent, DeeplinkError> {
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        guard let token = items.first(where: { $0.name == "token" })?.value, !token.isEmpty else {
-            return .failure(.missingRequiredParam("token"))
-        }
-        guard ShareToken.isValid(token) else {
-            return .failure(.invalidParameter("token"))
-        }
-        return .success(.openSharedLink(token: token))
     }
 
     /// Never fails: an unknown id or extra segments open the last-used pane, so a link to a pane

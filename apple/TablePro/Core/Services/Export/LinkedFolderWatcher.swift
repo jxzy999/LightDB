@@ -44,24 +44,20 @@ final class LinkedFolderWatcher: ObservableObject {
     private var hasStarted = false
 
     private let loadFolders: @MainActor () -> [LinkedFolder]
-    private let isFeatureAvailable: @MainActor () -> Bool
     private let scan: @MainActor ([LinkedFolder]) async -> LinkedFolderScan
 
     init(
         loadFolders: @escaping @MainActor () -> [LinkedFolder] = { LinkedFolderStorage.shared.loadFolders() },
-        isFeatureAvailable: @escaping @MainActor () -> Bool = { FeatureAccess.shared.isAvailable(.linkedFolders) },
         scan: @escaping @MainActor ([LinkedFolder]) async -> LinkedFolderScan = { folders in
             await Task.detached(priority: .utility) { LinkedFolderWatcher.scanFolders(folders) }.value
         }
     ) {
         self.loadFolders = loadFolders
-        self.isFeatureAvailable = isFeatureAvailable
         self.scan = scan
     }
 
     func start() {
         guard !hasStarted else { return }
-        guard isFeatureAvailable() else { return }
         hasStarted = true
         let folders = loadFolders()
         setupWatchers(for: folders)

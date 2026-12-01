@@ -21,7 +21,6 @@ internal extension SettingsPane {
         case .mcp: "mcp"
         case .plugins: "plugins"
         case .sync: "sync"
-        case .account: "license"
         }
     }
 
@@ -38,7 +37,6 @@ internal extension SettingsPane {
         case "mcp": self = .mcp
         case "plugins": self = .plugins
         case "sync": self = .sync
-        case "license": self = .account
         default: return nil
         }
     }

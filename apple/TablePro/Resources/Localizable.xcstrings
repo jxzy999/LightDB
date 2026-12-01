@@ -767,7 +767,14 @@
 
     },
     "“%@” changed since you last synced" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自上次同步以来，“%@”已更改"
+          }
+        }
+      }
     },
     "“%@” holds no file to import." : {
 
@@ -3337,6 +3344,12 @@
             "state" : "translated",
             "value" : "%@ n’autorise pas NULL, sa valeur par défaut ne peut donc pas être NULL"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 不允许 NULL，因此默认值不能为 NULL。"
+          }
         }
       }
     },
@@ -4340,6 +4353,26 @@
     },
     "%@ kept changing while TablePro wrote it. Try again." : {
 
+    },
+    "%@ LightDB will retry when the shared folder is available." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 共享文件夹恢复可用后，LightDB 会重试。"
+          }
+        }
+      }
+    },
+    "%@ LightDB will try again shortly." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ LightDB 稍后会重试。"
+          }
+        }
+      }
     },
     "%@ lines have unreadable characters" : {
       "localizations" : {
@@ -9211,10 +9244,24 @@
 
     },
     "%d Conflicts" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d 个冲突"
+          }
+        }
+      }
     },
     "%d conflicts left" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还剩 %d 个冲突"
+          }
+        }
+      }
     },
     "%d connected" : {
       "localizations" : {
@@ -10989,8 +11036,28 @@
     "%lld change could not be uploaded to iCloud. It stays on this Mac and goes again on the next sync. Everything else is up to date." : {
 
     },
+    "%lld change could not be written to the sync folder. It stays on this Mac and goes again on the next sync. Everything else is up to date." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %lld 项更改未能写入同步文件夹。更改已保存在此 Mac 上，下次同步时会重试。其他内容均已同步。"
+          }
+        }
+      }
+    },
     "%lld changes could not be uploaded to iCloud. They stay on this Mac and go again on the next sync. Everything else is up to date." : {
 
+    },
+    "%lld changes could not be written to the sync folder. They stay on this Mac and go again on the next sync. Everything else is up to date." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %lld 项更改未能写入同步文件夹。这些更改已保存在此 Mac 上，下次同步时会重试。其他内容均已同步。"
+          }
+        }
+      }
     },
     "%lld connection" : {
 
@@ -13664,7 +13731,14 @@
 
     },
     "1 Conflict" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个冲突"
+          }
+        }
+      }
     },
     "1 connection" : {
       "localizations" : {
@@ -16312,6 +16386,24 @@
             "state" : "translated",
             "value" : "Une clé étrangère nécessite autant de colonnes référencées que de colonnes."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外键列数必须与引用的列数一致。"
+          }
+        }
+      }
+    },
+    "A foreign key references this table without naming its parent columns. Set those columns before changing the primary key." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有外键引用了此表，但未指明引用哪几列。请先指定这些列，再更改主键。"
+          }
         }
       }
     },
@@ -16952,6 +17044,16 @@
         }
       }
     },
+    "A password can't be only whitespace." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码不能只包含空白字符。"
+          }
+        }
+      }
+    },
     "A password is sent only over TLS, and SSL Mode is Disabled. Set SSL Mode to Verify Identity, or clear the password if the cluster has no authentication." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -17160,6 +17262,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Une clé étrangère remplacée ne conserve pas sa clause MATCH ou DEFERRABLE."
+          }
+        }
+      }
+    },
+    "A row in a referencing table would lose its parent. The primary key change was rolled back." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此更改会导致引用表中的一行失去对应的父行。主键更改已回滚。"
           }
         }
       }
@@ -17885,6 +17999,18 @@
         }
       }
     },
+    "A temporary table shadows a table used by the rebuild" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存在同名临时表，遮蔽了重建所需的表。"
+          }
+        }
+      }
+    },
     "A test here has no connection to take the host, port and database from." : {
 
     },
@@ -18143,6 +18269,18 @@
         }
       }
     },
+    "A WITHOUT ROWID table must keep a primary key. Choose its replacement columns before saving." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WITHOUT ROWID 表必须保留主键。请先选好新的主键列，再保存。"
+          }
+        }
+      }
+    },
     "A write needs at least one cell. Bigtable does not store empty rows." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -18163,6 +18301,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "environ %@ lignes"
+          }
+        }
+      }
+    },
+    "About LightDB" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À propos de LightDB"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB에 관하여"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB Hakkında"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giới thiệu LightDB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关于 LightDB"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關於 LightDB"
           }
         }
       }
@@ -37057,7 +37235,14 @@
       }
     },
     "Changed By" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改者"
+          }
+        }
+      }
     },
     "Changed Files" : {
 
@@ -37195,6 +37380,16 @@
     },
     "Changes from iCloud could not be saved on this Mac. They download again on the next sync." : {
 
+    },
+    "Changes from the sync folder could not be saved on this Mac. LightDB will try again on the next sync." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将同步文件夹中的更改保存到此 Mac。LightDB 将在下次同步时重试。"
+          }
+        }
+      }
     },
     "changes kept" : {
 
@@ -37944,6 +38139,16 @@
         }
       }
     },
+    "Check access to the sync folder and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查同步文件夹的访问权限，然后重试。"
+          }
+        }
+      }
+    },
     "Check Again" : {
       "localizations" : {
         "fr" : {
@@ -38003,6 +38208,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La contrainte de vérification doit avoir un nom et une expression"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查约束必须包含名称和表达式。"
           }
         }
       }
@@ -38903,6 +39114,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "比較資料前請先選擇鍵欄位。"
+          }
+        }
+      }
+    },
+    "Choose a local, network or iCloud Drive folder. People with access can share saved queries and connection settings here." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择本机、网络或 iCloud 云盘中的文件夹。有访问权限的人可以在这里共享已保存的查询和连接设置。"
           }
         }
       }
@@ -39821,6 +40042,16 @@
         }
       }
     },
+    "Choose Folder…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选取文件夹…"
+          }
+        }
+      }
+    },
     "Choose other Debugger Ports, or DBMS_DEBUG as the protocol." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -39870,6 +40101,16 @@
     },
     "Choose Tags" : {
 
+    },
+    "Choose Team Library Folder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选取团队库文件夹"
+          }
+        }
+      }
     },
     "Choose the .proto file or descriptor set the values in this column were written with." : {
 
@@ -39955,6 +40196,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choisissez à nouveau le fichier ou saisissez un chemin commençant par / ou ~."
+          }
+        }
+      }
+    },
+    "Choose the same shared folder on each Mac. A folder in iCloud Drive also works." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在每台 Mac 上选取同一个共享文件夹，也可以使用 iCloud 云盘中的文件夹。"
           }
         }
       }
@@ -40135,7 +40386,14 @@
       }
     },
     "Choose which version the team library keeps" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择要在团队库中保留的版本"
+          }
+        }
+      }
     },
     "Choose your client and follow the steps to connect it to TablePro." : {
       "localizations" : {
@@ -41092,6 +41350,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Effacer les éléments récents…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除最近项目…"
           }
         }
       }
@@ -42785,6 +43049,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fermer la session"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭会话"
           }
         }
       }
@@ -45135,6 +45405,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La colonne doit avoir un nom et un type de données"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列必须包含名称和数据类型。"
           }
         }
       }
@@ -52638,6 +52914,46 @@
         }
       }
     },
+    "Copy LightDB Link" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier le lien LightDB"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 링크 복사"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB Bağlantısını Kopyala"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sao chép liên kết LightDB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制 LightDB 链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製 LightDB 連結"
+          }
+        }
+      }
+    },
     "Copy Link" : {
 
     },
@@ -53086,7 +53402,14 @@
       }
     },
     "Copy Relative Path" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制相对路径"
+          }
+        }
+      }
     },
     "Copy Rows" : {
       "localizations" : {
@@ -56053,6 +56376,26 @@
     "Couldn't Move the Theme to the Trash" : {
 
     },
+    "Couldn't open the library folder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开团队库文件夹"
+          }
+        }
+      }
+    },
+    "Couldn't open the shared file" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开共享文件"
+          }
+        }
+      }
+    },
     "Couldn't Optimize Table" : {
 
     },
@@ -57767,6 +58110,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Profils d’identifiants"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "凭据配置"
           }
         }
       }
@@ -62212,7 +62561,14 @@
       "generatesSymbol" : false
     },
     "Decide Later" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "稍后决定"
+          }
+        }
+      }
     },
     "Decimal" : {
       "extractionState" : "manual",
@@ -64501,6 +64857,12 @@
             "state" : "translated",
             "value" : "Supprimer la session…"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除会话…"
+          }
         }
       }
     },
@@ -64967,7 +65329,14 @@
       }
     },
     "Deleted from the team library" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已从团队库删除"
+          }
+        }
+      }
     },
     "Deleted Text" : {
       "extractionState" : "manual",
@@ -66683,6 +67052,12 @@
             "state" : "translated",
             "value" : "Abandonner les modifications…"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放弃更改…"
+          }
         }
       }
     },
@@ -66805,6 +67180,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要中斷用戶端連線嗎？"
+          }
+        }
+      }
+    },
+    "Disconnect Folder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断开文件夹连接"
           }
         }
       }
@@ -70326,6 +70711,12 @@
             "state" : "translated",
             "value" : "Nom de colonne en double : %@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列名重复：%@"
+          }
         }
       }
     },
@@ -70335,6 +70726,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nom de contrainte en double : %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "约束名称重复：%@"
           }
         }
       }
@@ -70405,6 +70802,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nom d’index en double : %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引名称重复：%@"
           }
         }
       }
@@ -71298,6 +71701,12 @@
             "state" : "translated",
             "value" : "Modifier le commentaire"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑注释"
+          }
         }
       }
     },
@@ -71686,6 +72095,26 @@
     "Edit mode runs only queries and data changes, such as SELECT, INSERT, UPDATE, DELETE and MERGE. A schema, privilege, session or transaction statement, or a change to the database's own tables, needs Agent mode, or run it yourself in a query tab." : {
 
     },
+    "Edit Primary Key" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑主键"
+          }
+        }
+      }
+    },
+    "Edit Primary Key…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑主键…"
+          }
+        }
+      }
+    },
     "Edit Profile…" : {
       "localizations" : {
         "en" : {
@@ -71745,7 +72174,14 @@
 
     },
     "Edit Table Options" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑表选项"
+          }
+        }
+      }
     },
     "Edit the connection and choose its database type." : {
       "localizations" : {
@@ -74507,6 +74943,16 @@
         }
       }
     },
+    "Enter the password for this shared file." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入此共享文件的密码。"
+          }
+        }
+      }
+    },
     "Enter the SAP HANA host name." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -76522,6 +76968,16 @@
         }
       }
     },
+    "Everyone with access to the shared folder can see the host, port, user, database and SSH settings. Publishing again updates the shared copy. Passwords are not included." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "能访问此共享文件夹的所有人都可以查看主机、端口、用户名、数据库和 SSH 设置。再次发布会更新共享副本。共享内容不包含密码。"
+          }
+        }
+      }
+    },
     "Everything" : {
       "localizations" : {
         "fr" : {
@@ -76941,6 +77397,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "排除所有資料表"
+          }
+        }
+      }
+    },
+    "Exclude from Folder Sync" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从文件夹同步中排除"
+          }
+        }
+      }
+    },
+    "Exclude from Folder Sync?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要从文件夹同步中排除此连接吗？"
           }
         }
       }
@@ -79264,7 +79740,14 @@
       }
     },
     "Export Data Dictionary…" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出数据字典…"
+          }
+        }
+      }
     },
     "EXPORT DATABASE writes the whole database. There is no table filter." : {
       "localizations" : {
@@ -83559,6 +84042,16 @@
         }
       }
     },
+    "File password (optional)" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件密码（可选）"
+          }
+        }
+      }
+    },
     "File Path" : {
       "localizations" : {
         "fr" : {
@@ -86161,6 +86654,16 @@
         }
       }
     },
+    "Folder Sync" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件夹同步"
+          }
+        }
+      }
+    },
     "Folders" : {
       "localizations" : {
         "fr" : {
@@ -86471,12 +86974,30 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Foreign key enforcement must be off before rebuilding the table" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重建表之前必须关闭外键约束检查。"
+          }
+        }
+      }
+    },
     "Foreign key must have at least one column, a referenced table, and a referenced column" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Une clé étrangère doit avoir au moins une colonne, une table référencée et une colonne référencée"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外键必须至少包含一列，并指定引用的表和列。"
           }
         }
       }
@@ -86491,6 +87012,12 @@
             "state" : "translated",
             "value" : "La clé étrangère pointe vers une colonne qui n’existe pas : %@"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外键指向的列不存在：%@"
+          }
         }
       }
     },
@@ -86500,6 +87027,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La clé étrangère référence une colonne qui n’existe pas : %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外键引用的列不存在：%@"
           }
         }
       }
@@ -90934,6 +91467,46 @@
         }
       }
     },
+    "Hide LightDB" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer LightDB"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 가리기"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB'yu Gizle"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ẩn LightDB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏 LightDB"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏 LightDB"
+          }
+        }
+      }
+    },
     "Hide Others" : {
       "localizations" : {
         "fr" : {
@@ -93951,6 +94524,12 @@
             "state" : "translated",
             "value" : "Importer des données depuis"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入数据来源"
+          }
         }
       }
     },
@@ -94225,6 +94804,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Importer depuis AWS…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 AWS 导入…"
           }
         }
       }
@@ -95585,6 +96170,16 @@
         }
       }
     },
+    "Include in Folder Sync" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入文件夹同步"
+          }
+        }
+      }
+    },
     "Include in iCloud Sync" : {
       "localizations" : {
         "fr" : {
@@ -96187,6 +96782,12 @@
             "state" : "translated",
             "value" : "Un index doit avoir un nom et au moins une colonne"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引必须有名称，且至少包含一列。"
+          }
         }
       }
     },
@@ -96281,6 +96882,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "L’index référence une colonne qui n’existe pas : %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "索引引用的列不存在：%@"
           }
         }
       }
@@ -100796,7 +101403,14 @@
       }
     },
     "Keep Mine" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留我的版本"
+          }
+        }
+      }
     },
     "Keep My Changes" : {
       "localizations" : {
@@ -101039,7 +101653,14 @@
       }
     },
     "Keep Theirs" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留对方的版本"
+          }
+        }
+      }
     },
     "Keep Theme" : {
 
@@ -103644,7 +104265,14 @@
       }
     },
     "Leaves the team's version as it is" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留团队库中的现有版本"
+          }
+        }
+      }
     },
     "Ledger" : {
       "extractionState" : "manual",
@@ -104924,6 +105552,156 @@
     },
     "Light theme" : {
 
+    },
+    "lightdb command" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commande lightdb"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lightdb 명령"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lightdb komutu"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lệnh lightdb"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lightdb 命令"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lightdb 指令"
+          }
+        }
+      }
+    },
+    "LightDB could not read or write the sync folder. Check that the folder is available and writable." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 无法读写同步文件夹。请检查该文件夹是否可用，以及你是否有写入权限。"
+          }
+        }
+      }
+    },
+    "LightDB could not read your connection library, so nothing was imported." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 无法读取你的连接库，未导入任何内容。"
+          }
+        }
+      }
+    },
+    "LightDB is a native macOS database client. This server exposes the connections the user has already configured, so you never handle credentials: name a connection by its id and LightDB opens, reuses and authorizes it for you.\n\nStart with list_connections, then list_databases, list_schemas and list_tables to find your way around, and describe_table before writing any query, because it returns the columns, indexes and foreign keys you need to get the SQL right the first time. Prefer the dedicated tools over hand-written SQL wherever one exists: they quote identifiers correctly for the engine in front of you, apply the user's row limits, and are allowed on connections where raw execution is not.\n\nEvery connection carries the user's own policy. A connection may be read-only for external clients, may be invisible to AI entirely, and may be in a safe mode that asks the user to confirm each write. A refusal is that policy speaking, not a transient error, so do not retry it and do not look for a way around it. Destructive statements need the user's consent, which LightDB collects itself." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB est un client de base de données natif pour macOS. Ce serveur expose les connexions que l’utilisateur a déjà configurées : vous ne manipulez donc jamais d’identifiants. Désignez une connexion par son identifiant, et LightDB l’ouvre, la réutilise et l’autorise pour vous.\n\nCommencez par list_connections, puis list_databases, list_schemas et list_tables pour vous repérer, et appelez describe_table avant d’écrire toute requête : cet outil renvoie les colonnes, les index et les clés étrangères dont vous avez besoin pour écrire un SQL correct du premier coup. Préférez les outils dédiés au SQL écrit à la main lorsqu’il en existe un : ils mettent correctement les identifiants entre guillemets pour le moteur concerné, appliquent les limites de lignes de l’utilisateur et sont autorisés sur les connexions où l’exécution directe ne l’est pas.\n\nChaque connexion porte la politique propre de l’utilisateur. Une connexion peut être en lecture seule pour les clients externes, entièrement invisible pour l’IA, ou en mode sécurisé, qui demande à l’utilisateur de confirmer chaque écriture. Un refus traduit cette politique, pas une erreur passagère : ne réessayez pas et ne cherchez pas à la contourner. Les instructions destructrices nécessitent le consentement de l’utilisateur, que LightDB recueille lui-même."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB는 네이티브 macOS 데이터베이스 클라이언트입니다. 이 서버는 사용자가 이미 구성해 둔 연결을 노출하므로 자격 증명을 직접 다룰 일이 없습니다. 연결을 id로 지정하면 LightDB가 대신 열고, 재사용하고, 권한을 부여합니다.\n\nlist_connections로 시작한 뒤 list_databases, list_schemas, list_tables로 구조를 파악하고, 쿼리를 작성하기 전에 describe_table을 호출하십시오. 첫 시도에 올바른 SQL을 쓰는 데 필요한 열, 인덱스, 외래 키를 돌려주기 때문입니다. 전용 도구가 있는 곳에서는 손으로 쓴 SQL보다 그 도구를 사용하십시오. 눈앞의 엔진에 맞게 식별자를 인용하고, 사용자의 행 제한을 적용하며, 원시 실행이 허용되지 않는 연결에서도 사용할 수 있습니다.\n\n모든 연결에는 사용자 고유의 정책이 따라붙습니다. 어떤 연결은 외부 클라이언트에 읽기 전용일 수 있고, AI에게 아예 보이지 않을 수도 있으며, 쓰기마다 사용자 확인을 요구하는 안전 모드일 수도 있습니다. 거부는 일시적인 오류가 아니라 그 정책이 말하는 것이므로, 다시 시도하지 말고 우회하려 하지 마십시오. 파괴적인 명령문에는 사용자의 동의가 필요하며, 이는 LightDB가 직접 받습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB, yerel bir macOS veritabanı istemcisidir. Bu sunucu, kullanıcının zaten yapılandırdığı bağlantıları sunar, bu yüzden hiçbir zaman kimlik bilgisi ile uğraşmazsınız: bir bağlantıyı kimliğiyle adlandırın, LightDB sizin için onu açar, yeniden kullanır ve yetkilendirir.\n\nlist_connections ile başlayın, sonra yolunuzu bulmak için list_databases, list_schemas ve list_tables kullanın; herhangi bir sorgu yazmadan önce describe_table çağırın, çünkü SQL'i ilk seferde doğru yazmak için gereken sütunları, indeksleri ve yabancı anahtarları döndürür. Özel bir araç varsa elle yazılmış SQL yerine onu tercih edin: önünüzdeki motora göre tanımlayıcıları doğru tırnaklar, kullanıcının satır sınırlarını uygular ve ham çalıştırmanın izinli olmadığı bağlantılarda da kullanılabilir.\n\nHer bağlantı kullanıcının kendi politikasını taşır. Bir bağlantı dış istemciler için salt okunur olabilir, yapay zekâya tamamen görünmez olabilir ve her yazmayı kullanıcıya onaylatan bir güvenli modda olabilir. Bir ret, geçici bir hata değil, o politikanın konuşmasıdır; bu yüzden yeniden denemeyin ve etrafından dolaşmanın yolunu aramayın. Yıkıcı ifadeler kullanıcının onayını gerektirir ve bunu LightDB kendisi toplar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB là một ứng dụng khách cơ sở dữ liệu gốc trên macOS. Máy chủ này để lộ ra những kết nối mà người dùng đã cấu hình sẵn, nên bạn không bao giờ phải xử lý thông tin đăng nhập: chỉ cần gọi tên một kết nối bằng id của nó và LightDB sẽ mở, tái sử dụng và cấp quyền thay bạn.\n\nHãy bắt đầu với list_connections, rồi dùng list_databases, list_schemas và list_tables để định hướng, và gọi describe_table trước khi viết bất kỳ truy vấn nào, vì nó trả về các cột, chỉ mục và khoá ngoại bạn cần để viết SQL đúng ngay từ lần đầu. Ở đâu có công cụ chuyên dụng thì hãy ưu tiên nó thay vì SQL viết tay: chúng trích dẫn định danh đúng theo engine trước mặt bạn, áp dụng giới hạn dòng của người dùng, và được phép dùng trên cả những kết nối không cho chạy lệnh thô.\n\nMỗi kết nối mang theo chính sách riêng của người dùng. Một kết nối có thể chỉ đọc với client bên ngoài, có thể hoàn toàn ẩn với AI, và có thể đang ở chế độ an toàn yêu cầu người dùng xác nhận từng thao tác ghi. Một lời từ chối là chính sách đó lên tiếng, không phải lỗi tạm thời, nên đừng thử lại và đừng tìm cách đi vòng. Các câu lệnh có tính phá huỷ cần sự đồng ý của người dùng, và LightDB tự thu thập sự đồng ý đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 是一款原生 macOS 数据库客户端。此服务器公开用户已经配置好的连接，因此你从不接触凭据：用 id 指名一个连接，LightDB 就会替你打开、复用并授权它。\n\n先从 list_connections 开始，再用 list_databases、list_schemas 和 list_tables 摸清结构，并在写任何查询之前调用 describe_table，因为它会返回你一次写对 SQL 所需的列、索引和外键。凡是有专用工具的地方，都优先用它而不是手写 SQL：它们会按你面前的引擎正确地为标识符加引号、应用用户的行数限制，并且在不允许原始执行的连接上也可以使用。\n\n每个连接都带着用户自己的策略。一个连接可能对外部客户端只读，可能对 AI 完全不可见，也可能处于要求用户逐条确认写入的安全模式。被拒绝是这条策略在说话，而不是临时故障，所以不要重试，也不要找绕过的办法。破坏性语句需要用户同意，而这份同意由 LightDB 自己收集。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 是一款原生 macOS 資料庫用戶端。此伺服器公開使用者已經設定好的連線，因此你從不接觸憑證：用 id 指名一個連線，LightDB 就會替你開啟、重複使用並授權它。\n\n先從 list_connections 開始，再用 list_databases、list_schemas 和 list_tables 摸清結構，並在寫任何查詢之前呼叫 describe_table，因為它會回傳你一次寫對 SQL 所需的欄位、索引和外鍵。凡是有專用工具的地方，都優先用它而不是手寫 SQL：它們會按你面前的引擎正確地為識別符號加引號、套用使用者的列數限制，並且在不允許原始執行的連線上也可以使用。\n\n每個連線都帶著使用者自己的政策。一個連線可能對外部用戶端唯讀，可能對 AI 完全不可見，也可能處於要求使用者逐條確認寫入的安全模式。被拒絕是這條政策在說話，而不是暫時故障，所以不要重試，也不要找繞過的辦法。破壞性陳述式需要使用者同意，而這份同意由 LightDB 自己收集。"
+          }
+        }
+      }
+    },
+    "LightDB is running from a disk image or a temporary location. Move it to the Applications folder first, then open it from there." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 正在从磁盘映像或临时位置运行。请先将它移到“应用程序”文件夹，再从那里打开。"
+          }
+        }
+      }
+    },
+    "LightDB masked columns that look sensitive. Check them before sharing." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB a masqué les colonnes qui semblent sensibles. Vérifiez-les avant de partager."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB가 민감해 보이는 열을 마스킹했습니다. 공유하기 전에 확인하세요."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB hassas görünen sütunları maskeledi. Paylaşmadan önce kontrol edin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB đã che các cột có vẻ nhạy cảm. Hãy kiểm tra trước khi chia sẻ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 已遮盖看似敏感的列。分享前请检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 已遮蓋看似敏感的欄。分享前請檢查。"
+          }
+        }
+      }
     },
     "Limit" : {
       "localizations" : {
@@ -109733,6 +110511,12 @@
             "state" : "translated",
             "value" : "Carte"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地图"
+          }
         }
       }
     },
@@ -109951,6 +110735,46 @@
     },
     "Masked %@: this connection has masking rules, and TablePro could not trace these columns to a table column." : {
 
+    },
+    "Masked because LightDB cannot tell which table column this comes from." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquée, car LightDB ne peut pas déterminer de quelle colonne de table elle provient."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB가 어떤 테이블 열에서 온 값인지 알 수 없어 마스킹되었습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB bunun hangi tablo sütunundan geldiğini anlayamadığı için maskelendi."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã che vì LightDB không xác định được cột này lấy từ cột nào của bảng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已遮盖，因为 LightDB 无法确定它来自哪一列。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已遮蓋，因為 LightDB 無法確定它來自哪一欄。"
+          }
+        }
+      }
     },
     "Masked because TablePro cannot tell which table column this comes from." : {
       "localizations" : {
@@ -114036,6 +114860,12 @@
             "state" : "translated",
             "value" : "Plusieurs contraintes de vérification sont nommées %@. Modifiez-les ou supprimez-les toutes dans le même enregistrement."
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多个检查约束都名为 %@。请在同一次保存中更改或删除所有同名约束。"
+          }
         }
       }
     },
@@ -117493,6 +118323,12 @@
             "state" : "translated",
             "value" : "Nouvelle session"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建会话"
+          }
         }
       }
     },
@@ -118064,10 +118900,24 @@
 
     },
     "Next Auto Increment must be between 1 and %@" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一个自增值必须介于 1 和 %@ 之间。"
+          }
+        }
+      }
     },
     "Next Auto Increment needs a column with AUTO_INCREMENT" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置下一个自增值需要有使用 AUTO_INCREMENT 的列。"
+          }
+        }
+      }
     },
     "Next cursor: %@. The scan has not finished." : {
       "extractionState" : "manual",
@@ -118948,7 +119798,14 @@
       }
     },
     "No Columns" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无列"
+          }
+        }
+      }
     },
     "No Columns Defined" : {
       "localizations" : {
@@ -120370,7 +121227,14 @@
 
     },
     "No Foreign Keys" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无外键"
+          }
+        }
+      }
     },
     "No Foreign Keys Yet" : {
       "localizations" : {
@@ -120574,7 +121438,14 @@
       }
     },
     "No Indexes" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无索引"
+          }
+        }
+      }
     },
     "No Indexes Defined" : {
       "localizations" : {
@@ -120907,7 +121778,14 @@
       }
     },
     "No longer in the team library" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队库中已无此项"
+          }
+        }
+      }
     },
     "No matches" : {
       "localizations" : {
@@ -120955,6 +121833,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucun résultat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配项"
           }
         }
       }
@@ -121842,6 +122726,16 @@
     "No port in the Debugger Ports range is free on this Mac." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "No Primary Key" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无主键"
+          }
+        }
+      }
     },
     "No primary key. Choose key columns to compare this table." : {
       "localizations" : {
@@ -125927,7 +126821,14 @@
       }
     },
     "Not published yet" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未发布"
+          }
+        }
+      }
     },
     "Not readable" : {
       "extractionState" : "manual",
@@ -128657,6 +129558,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ollama 正在執行但沒有模型。請執行 \"ollama pull <model>\" 下載一個。"
+          }
+        }
+      }
+    },
+    "Omits the SQL from the saved file." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存的文件不包含 SQL。"
           }
         }
       }
@@ -131604,6 +132515,32 @@
             "state" : "translated",
             "value" : "Ouvrir la session"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开会话"
+          }
+        }
+      }
+    },
+    "Open Shared Query or Result" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开共享查询或结果"
+          }
+        }
+      }
+    },
+    "Open Shared Query or Result…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开共享查询或结果…"
+          }
         }
       }
     },
@@ -131643,6 +132580,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開源程式庫"
+          }
+        }
+      }
+    },
+    "Open SQL in Editor" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在编辑器中打开 SQL"
           }
         }
       }
@@ -131911,7 +132858,14 @@
 
     },
     "Open Value Editor" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开值编辑器"
+          }
+        }
+      }
     },
     "Open Zed and click the Agent Panel icon in the right side of the title bar" : {
       "localizations" : {
@@ -132188,6 +133142,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ouvre une session de redirection de port AWS Systems Manager via une instance cible."
+          }
+        }
+      }
+    },
+    "Opens database URLs and files, runs queries and exports tables from the terminal. Run `lightdb help` to see every command." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过终端打开数据库 URL 和文件、运行查询或导出表。运行 `lightdb help` 可查看所有命令。"
           }
         }
       }
@@ -133546,6 +134510,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sortie"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出"
           }
         }
       }
@@ -137464,7 +138434,14 @@
       }
     },
     "Pin Tab" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "固定标签页"
+          }
+        }
+      }
     },
     "PING failed: %@" : {
       "extractionState" : "manual",
@@ -140873,6 +141850,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La clé primaire fait référence à une colonne qui n’existe pas : %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主键引用的列不存在：%@"
           }
         }
       }
@@ -145466,6 +146449,46 @@
         }
       }
     },
+    "Quit LightDB" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitter LightDB"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 종료"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB'dan Çık"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thoát LightDB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 LightDB"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束 LightDB"
+          }
+        }
+      }
+    },
     "Quit or disconnect the other app, or turn on Open the File Read-Only to join it as a reader." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -147992,6 +149015,12 @@
             "state" : "translated",
             "value" : "Sessions récentes"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近的会话"
+          }
         }
       }
     },
@@ -148423,6 +149452,16 @@
     "Records" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Recreating the table cannot include these edits:\n\n%@\n\nSave them separately." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重建表时无法同时应用以下编辑：\n\n%@\n\n请另行保存这些编辑。"
+          }
+        }
+      }
     },
     "Recurring" : {
       "extractionState" : "manual",
@@ -149571,7 +150610,14 @@
       }
     },
     "Relaunch" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新启动"
+          }
+        }
+      }
     },
     "Relaunch Anyway" : {
 
@@ -149612,6 +150658,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重新啟動失敗"
+          }
+        }
+      }
+    },
+    "Relaunch LightDB to finish switching languages." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请重新启动 LightDB 以完成语言切换。"
           }
         }
       }
@@ -151713,10 +152769,29 @@
       }
     },
     "Removed from the team library" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已从团队库移除"
+          }
+        }
+      }
     },
     "Removing" : {
 
+    },
+    "Removing the AUTOINCREMENT primary key stops automatic numbering on its column." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 AUTOINCREMENT 主键后，该列将停止自动编号。"
+          }
+        }
+      }
     },
     "Removing…" : {
 
@@ -151992,7 +153067,14 @@
 
     },
     "Rename Tab" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名标签页"
+          }
+        }
+      }
     },
     "Rename the selected label" : {
 
@@ -152641,7 +153723,14 @@
       }
     },
     "Replaces the team's version with yours" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用你的版本替换团队库中的版本"
+          }
+        }
+      }
     },
     "Replacing the whole database is not offered. Write its children one at a time." : {
       "extractionState" : "manual",
@@ -155779,7 +156868,14 @@
 
     },
     "Revert To" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复到"
+          }
+        }
+      }
     },
     "review" : {
       "extractionState" : "stale",
@@ -155938,6 +157034,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Examiner avec l’IA"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 AI 审阅"
           }
         }
       }
@@ -157732,6 +158834,16 @@
     },
     "Rows (JSON or CSV)" : {
 
+    },
+    "Rows %1$lld–%2$lld of %3$lld" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 至 %2$lld 行，共 %3$lld 行"
+          }
+        }
+      }
     },
     "Rows %lld-%lld" : {
       "localizations" : {
@@ -160620,7 +161732,14 @@
       }
     },
     "Save column and primary key changes before converting existing columns." : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "转换现有列之前，请先保存列和主键的更改。"
+          }
+        }
+      }
     },
     "Save Comparison…" : {
       "localizations" : {
@@ -161008,6 +162127,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enregistrer la sélection…"
+          }
+        }
+      }
+    },
+    "Save Shared File…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存共享文件…"
           }
         }
       }
@@ -161586,6 +162715,16 @@
         }
       }
     },
+    "Saved result rows" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的结果行"
+          }
+        }
+      }
+    },
     "Saved selections" : {
       "localizations" : {
         "fr" : {
@@ -161650,7 +162789,14 @@
 
     },
     "Saving your choice" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在保存你的选择"
+          }
+        }
+      }
     },
     "Scale" : {
       "extractionState" : "stale",
@@ -167602,6 +168748,12 @@
             "state" : "translated",
             "value" : "Session"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话"
+          }
         }
       }
     },
@@ -169051,6 +170203,26 @@
         }
       }
     },
+    "Shared Query" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享查询"
+          }
+        }
+      }
+    },
+    "Shared Result" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享结果"
+          }
+        }
+      }
+    },
     "Shares the first %1$lld of %2$lld rows." : {
       "localizations" : {
         "fr" : {
@@ -170132,6 +171304,16 @@
         }
       }
     },
+    "Show full value" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示完整值"
+          }
+        }
+      }
+    },
     "Show History" : {
       "localizations" : {
         "fr" : {
@@ -170609,6 +171791,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Afficher les partitions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示分区"
           }
         }
       }
@@ -171121,12 +172309,28 @@
     "Show Structure of %@" : {
 
     },
+    "Show Sync Folder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示同步文件夹"
+          }
+        }
+      }
+    },
     "Show system databases and schemas" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Afficher les bases de données et schémas système"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示系统数据库和模式"
           }
         }
       }
@@ -174788,6 +175992,16 @@
     "Some values were longer than 64 KB and were cut there; each one cut ends in a mark with its full length. Read such a value in parts with a narrower query." : {
 
     },
+    "Someone in %@ changed this item after LightDB last read the shared folder. Choose which version to keep." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 上次读取共享文件夹后，%@ 中的其他人修改了此项目。请选择要保留的版本。"
+          }
+        }
+      }
+    },
     "Someone in %@ changed this item after TablePro last downloaded the team library. Choose the version the team library keeps." : {
 
     },
@@ -176411,6 +177625,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SQLite n’a pas autorisé le chargement d’extensions sur cette connexion."
+          }
+        }
+      }
+    },
+    "SQLite did not report the requested primary key in the requested order. The rebuild was rolled back." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SQLite 返回的主键列或顺序与设置不符。重建已回滚。"
           }
         }
       }
@@ -182563,6 +183789,16 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Sync Folder" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步文件夹"
+          }
+        }
+      }
+    },
     "Sync Is Unavailable" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -182742,6 +183978,16 @@
         }
       }
     },
+    "Sync this Mac" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步此 Mac"
+          }
+        }
+      }
+    },
     "Sync this Mac with iCloud" : {
       "localizations" : {
         "fr" : {
@@ -182870,10 +184116,24 @@
       }
     },
     "Syncing the team library" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在同步团队库"
+          }
+        }
+      }
     },
     "Syncing the team library…" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在同步团队库…"
+          }
+        }
+      }
     },
     "Syncing with iCloud…" : {
       "extractionState" : "stale",
@@ -184032,6 +185292,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dossiers de tables"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表文件夹"
           }
         }
       }
@@ -187861,11 +189127,45 @@
         }
       }
     },
+    "Team Library Folders" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队库文件夹"
+          }
+        }
+      }
+    },
+    "Team Library Folders…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队库文件夹…"
+          }
+        }
+      }
+    },
     "Team library updated %@" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队库更新时间：%@"
+          }
+        }
+      }
     },
     "Team's Version" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队库版本"
+          }
+        }
+      }
     },
     "Teams" : {
 
@@ -192730,6 +194030,16 @@
     "The driver answered a statement in a way this version of TablePro cannot read." : {
 
     },
+    "The driver cannot apply these changes together with the primary key." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据库驱动无法同时应用这些更改和主键更改。"
+          }
+        }
+      }
+    },
     "The driver cannot delete %lld rows marked for deletion." : {
       "localizations" : {
         "fr" : {
@@ -193310,6 +194620,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le fichier ou sa version indexée a changé avant de pouvoir être écrit. Rien n’a été remplacé."
+          }
+        }
+      }
+    },
+    "The file provider has conflicting versions of the library. Resolve the conflict in the shared folder, then sync again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件提供程序中存在相互冲突的团队库版本。请先在共享文件夹中解决冲突，再重新同步。"
           }
         }
       }
@@ -193977,6 +195297,26 @@
     },
     "The length at byte %lld is negative." : {
 
+    },
+    "The library file could not be read. Check the file and its permissions." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取团队库文件。请检查该文件及其访问权限。"
+          }
+        }
+      }
+    },
+    "The library in this folder has changed. Choose the folder again to open its library." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文件夹中的团队库已更改。请重新选取文件夹以打开其中的团队库。"
+          }
+        }
+      }
     },
     "The license has been suspended." : {
       "localizations" : {
@@ -195286,6 +196626,16 @@
         }
       }
     },
+    "The password is incorrect or the encrypted file is damaged." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码不正确，或加密文件已损坏。"
+          }
+        }
+      }
+    },
     "The password is longer than the 128 bytes FreeTDS takes." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -195814,6 +197164,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Région du profil, ou us-east-1"
+          }
+        }
+      }
+    },
+    "The proposed primary key contains NULL values" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拟设为主键的列包含 NULL 值。"
           }
         }
       }
@@ -196356,6 +197718,16 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The remote sync data was removed. Upload this Mac’s copy or turn off sync." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远端同步数据已被移除。请上传此 Mac 上的副本，或关闭同步。"
+          }
+        }
+      }
+    },
     "the replica is not available on this broker" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -196589,6 +197961,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La clé primaire de la ligne n’est pas chargée : la ligne est donc introuvable."
+          }
+        }
+      }
+    },
+    "The rowid will use the values of the new INTEGER primary key, %@." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rowid 将采用新 INTEGER 主键列 %@ 的值。"
           }
         }
       }
@@ -196959,6 +198343,16 @@
     },
     "The saved queries could not be saved." : {
 
+    },
+    "The saved snapshot contains part of the result." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存的快照只包含部分查询结果。"
+          }
+        }
+      }
     },
     "The saved tags could not be read. Nothing was changed." : {
       "localizations" : {
@@ -197920,6 +199314,16 @@
     },
     "The settings it was created with could not be read, so it gets the target's own." : {
 
+    },
+    "The shared library folder is unavailable or busy." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享团队库文件夹不可用或正忙。"
+          }
+        }
+      }
     },
     "The shared link couldn't be opened. Try again." : {
       "localizations" : {
@@ -199132,6 +200536,36 @@
         }
       }
     },
+    "The sync folder is busy. LightDB will try again shortly." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步文件夹正忙。LightDB 稍后会重试。"
+          }
+        }
+      }
+    },
+    "The sync folder is full. Free up space before syncing again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步文件夹空间已满。请释放空间后再同步。"
+          }
+        }
+      }
+    },
+    "The sync folder is offline. Reconnect the drive or file provider to continue." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步文件夹已离线。请重新连接驱动器或文件提供程序以继续。"
+          }
+        }
+      }
+    },
     "The tab or its edits changed while the save waited for approval. Nothing was saved." : {
 
     },
@@ -199798,10 +201232,24 @@
 
     },
     "The team library refused “%@”. It may be too large or hold a field the library never stores." : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队库拒绝了“%@”。内容可能过大，或包含团队库不接收的字段。"
+          }
+        }
+      }
     },
     "The team library refused the change. It may be too large or hold a field the library never stores." : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队库拒绝了此更改。内容可能过大，或包含团队库不接收的字段。"
+          }
+        }
+      }
     },
     "The text at byte %lld is not valid UTF-8." : {
 
@@ -202057,6 +203505,16 @@
         }
       }
     },
+    "This connection is excluded from the shared sync folder." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此连接已从共享文件夹同步中排除。"
+          }
+        }
+      }
+    },
     "This connection is not available." : {
       "localizations" : {
         "fr" : {
@@ -204070,6 +205528,16 @@
     },
     "This file is not a socket." : {
 
+    },
+    "This file is not a supported shared query or result." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此文件不是受支持的共享查询或结果文件。"
+          }
+        }
+      }
     },
     "This file is not a TablePro offline file, or it is damaged." : {
 
@@ -206310,12 +207778,32 @@
         }
       }
     },
+    "This query is too long to share. A shared file holds up to %@ of SQL." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查询过长，无法共享。共享文件最多可保存 %@ 的 SQL 文本。"
+          }
+        }
+      }
+    },
     "This query language has no formatter." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ce langage de requête n’a pas d’outil de mise en forme."
+          }
+        }
+      }
+    },
+    "This query may contain a secret (%@). Anyone who opens the file can read it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此查询可能含有敏感凭据（%@）。任何能打开文件的人都能看到它。"
           }
         }
       }
@@ -207092,6 +208580,16 @@
         }
       }
     },
+    "This shared file has expired." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此共享文件已过期。"
+          }
+        }
+      }
+    },
     "This shared link is no longer available." : {
       "localizations" : {
         "fr" : {
@@ -207443,6 +208941,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此表格檢視沒有可分享的 SQL，因此連結只分享其中的列。"
+          }
+        }
+      }
+    },
+    "This table view has no SQL to share. The file includes its rows." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前表视图没有可共享的 SQL。文件将包含此表的数据行。"
           }
         }
       }
@@ -208200,7 +209708,14 @@
       }
     },
     "This will reset all settings across every section to their default values. AI providers, their API keys and Enable AI Features are kept." : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "各个部分的设置都将恢复为默认值。AI 提供商、对应的 API 密钥以及“启用 AI 功能”设置将被保留。"
+          }
+        }
+      }
     },
     "This workbook has no worksheets." : {
       "localizations" : {
@@ -212183,6 +213698,16 @@
         }
       }
     },
+    "Turn off Auto Increment to create this table without a primary key." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如需创建没有主键的表，请先关闭自动递增。"
+          }
+        }
+      }
+    },
     "Turn Off iCloud Sync" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -215352,6 +216877,16 @@
     },
     "Update in %@" : {
 
+    },
+    "Update LightDB to read this sync data." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请更新 LightDB 以读取这些同步数据。"
+          }
+        }
+      }
     },
     "Update Now" : {
       "localizations" : {
@@ -219864,6 +221399,16 @@
         }
       }
     },
+    "View Releases on GitHub" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 GitHub 查看版本"
+          }
+        }
+      }
+    },
     "View that was read" : {
       "localizations" : {
         "fr" : {
@@ -220593,6 +222138,46 @@
         }
       }
     },
+    "Welcome to LightDB" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bienvenue dans LightDB"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB에 오신 것을 환영합니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB'ya Hoş Geldiniz"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chào mừng đến với LightDB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欢迎使用 LightDB"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歡迎使用 LightDB"
+          }
+        }
+      }
+    },
     "Welcome to TablePro" : {
       "localizations" : {
         "fr" : {
@@ -221131,6 +222716,12 @@
             "state" : "translated",
             "value" : "Nouveautés"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新内容"
+          }
         }
       }
     },
@@ -221140,6 +222731,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nouveautés de %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的更新内容"
+          }
+        }
+      }
+    },
+    "When LightDB starts:" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Au démarrage de LightDB :"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 시작 시:"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB başlarken:"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khi LightDB khởi động:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 启动时："
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 啟動時："
           }
         }
       }
@@ -224185,6 +225822,16 @@
         }
       }
     },
+    "You need write access to the shared folder." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你需要拥有此共享文件夹的写入权限。"
+          }
+        }
+      }
+    },
     "You were signed out. Sign in again." : {
 
     },
@@ -224645,7 +226292,14 @@
       }
     },
     "your team" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的团队"
+          }
+        }
+      }
     },
     "Your team can now see %d shared connections. Passwords were not included." : {
       "localizations" : {
@@ -224731,7 +226385,14 @@
       }
     },
     "Your Version" : {
-
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的版本"
+          }
+        }
+      }
     },
     "Zoom" : {
       "localizations" : {

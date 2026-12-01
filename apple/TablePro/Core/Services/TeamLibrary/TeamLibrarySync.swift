@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import AppKit
 import Combine
 import Foundation
 import os
@@ -27,19 +28,17 @@ internal enum TeamLibraryPublishError: Error, Equatable {
     case failed(TeamLibraryFailure)
 }
 
-// Pulls each team's library from its persisted cursor on launch, every 15 minutes and after each push, and pushes
-// what this Mac publishes in batches. Who reads and who writes comes from GET /v2/me: a seat to read, owner or admin
-// to write.
+// Each selected folder carries one library. This Mac keeps its own cache, pending edits and conflict decisions.
 @MainActor
 internal final class TeamLibrarySync: ObservableObject {
-    static let shared = TeamLibrarySync(account: .shared, store: .live())
+    static let shared = TeamLibrarySync(store: .live())
 
     static let pullInterval: Duration = .seconds(15 * 60)
     static let firstRetryDelay: Duration = .seconds(30)
     static let maxBatchCount = 500
     // Under the 4 MiB request limit, with room for the envelope.
     static let maxBatchBytes = 3_800_000
-    static let maxItemBytes = 256 * 1_024
+    nonisolated static let maxItemBytes = 256 * 1_024
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "TeamLibrarySync")
 
@@ -48,53 +47,35 @@ internal final class TeamLibrarySync: ObservableObject {
     @Published private(set) var conflicts: [TeamLibraryConflict] = []
     @Published private(set) var writableTeams: [TeamLibraryTeam] = []
 
-    private let account: AccountServices
-    private let client: TeamLibraryClient
+    private static let foldersKey = "com.zw.lightDB.teamLibrary.folders"
+    private var folders: [TeamLibraryFolder] = []
     private let store: TeamLibraryStateStore
     private let clock: any Clock<Duration>
     private let now: @Sendable () -> Date
     private var teams: [String: TeamLibraryTeamState] = [:]
-    // The /v1 cache, shown until every team this account reads has a first /v2 snapshot.
-    private var legacy: TeamLibraryLegacyLibrary?
-    // GET /v2/me's address, the one the /v1 cache names publishers by.
-    private var accountEmail: String?
     private var tail: Task<Void, Never>?
     private var queuedSync: Task<TeamLibrarySyncOutcome, Never>?
     private var scheduleTask: Task<Void, Never>?
     private var sleepTask: Task<Void, Never>?
-    private var accessCancellable: AnyCancellable?
-    // Failures in a row that the network or the server may recover from; each one doubles the wait for the next sync.
+    // A transient filesystem failure doubles the delay before another attempt.
     private var retries = 0
     private var hasLoaded = false
-    private var wakeRequested = false
     // A failed publish shortened the wait the schedule is in.
     private var rescheduled = false
-    // Set by a 429's Retry-After: no pull or push goes out until it ends.
-    private var rateLimitHold: Task<Void, Never>?
-    // Bumped by sign-out, so a sync still out at that moment brings no team back.
-    private var generation = 0
-
     init(
-        account: AccountServices,
         store: TeamLibraryStateStore,
         clock: any Clock<Duration> = ContinuousClock(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
-        self.account = account
-        self.client = TeamLibraryClient(api: account.api)
         self.store = store
         self.clock = clock
         self.now = now
     }
 
-    var canPublish: Bool {
-        !writableTeams.isEmpty
-    }
-
     func start() {
         guard scheduleTask == nil else { return }
         loadIfNeeded()
-        observeAccount()
+        guard !folders.isEmpty else { return }
         scheduleTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -108,21 +89,109 @@ internal final class TeamLibrarySync: ObservableObject {
         scheduleTask?.cancel()
         scheduleTask = nil
         sleepTask?.cancel()
-        accessCancellable = nil
     }
 
     func loadIfNeeded() {
         guard !hasLoaded else { return }
         hasLoaded = true
-        teams = Dictionary(store.loadAll().map { ($0.teamID, $0) }, uniquingKeysWith: { first, _ in first })
-        legacy = store.loadLegacy(now: now())
+        if let data = store.defaults.data(forKey: Self.foldersKey) {
+            folders = (try? JSONDecoder().decode([TeamLibraryFolder].self, from: data)) ?? []
+        }
+        guard !folders.isEmpty else { return }
+        let ids = Set(folders.map(\.id))
+        teams = Dictionary(store.loadAll().filter { ids.contains($0.teamID) }.map { ($0.teamID, $0) },
+                           uniquingKeysWith: { first, _ in first })
         publishContent()
     }
 
-    // Ends the wait for the next scheduled pull, or skips it when the request lands during a sync.
-    func syncSoon() {
-        wakeRequested = true
-        sleepTask?.cancel()
+    func manageFolders() {
+        loadIfNeeded()
+        guard !folders.isEmpty else { return chooseFolder() }
+        let available = folders
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 26), pullsDown: false)
+        for folder in available {
+            let path = (try? folder.resolve().path) ?? folder.name
+            picker.addItem(withTitle: path)
+        }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Team Library Folders")
+        alert.accessoryView = picker
+        alert.addButton(withTitle: String(localized: "Add Folder…"))
+        alert.addButton(withTitle: String(localized: "Refresh"))
+        alert.addButton(withTitle: String(localized: "Disconnect Folder"))
+        AlertHelper.addCancelButton(to: alert, title: String(localized: "Close"))
+        Task {
+            let response = await AlertHelper.response(to: alert, in: NSApp.keyWindow)
+            switch response {
+            case .alertFirstButtonReturn: chooseFolder()
+            case .alertSecondButtonReturn:
+                if case .failed(let failure) = await sync() {
+                    TeamLibraryPublishing.present(TeamLibraryPublishing.message(for: .failed(failure)))
+                }
+            case .alertThirdButtonReturn:
+                guard available.indices.contains(picker.indexOfSelectedItem) else { return }
+                await disconnectFolder(available[picker.indexOfSelectedItem].id)
+            default: break
+            }
+        }
+    }
+
+    func disconnectFolder(_ id: String) async {
+        await serially {
+            let saved = self.folders.filter { $0.id != id }
+            guard let data = try? JSONEncoder().encode(saved) else { return }
+            self.store.defaults.set(data, forKey: Self.foldersKey)
+            self.folders = saved
+            // The shared file and any unpublished edits stay in place for a later reconnect.
+            self.teams[id] = nil
+            self.publishContent()
+            if saved.isEmpty {
+                self.stop()
+                self.status = .idle
+            }
+        }.value
+    }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Choose Team Library Folder")
+        panel.message = String(localized: "Choose a local, network or iCloud Drive folder. People with access can share saved queries and connection settings here.")
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { return }
+            Task {
+                do {
+                    try await self.addFolder(url)
+                    self.start()
+                } catch {
+                    let text = (error as? TeamLibraryFailure).map(TeamLibraryPublishing.failureText) ?? error.localizedDescription
+                    AlertHelper.showErrorSheet(title: String(localized: "Couldn't open the library folder"), message: text, window: NSApp.keyWindow)
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    func addFolder(_ url: URL) async throws -> String {
+        loadIfNeeded()
+        let location = try await TeamLibraryClient.register(url)
+        let path = url.standardizedFileURL
+        let replaced = folders.filter { $0.id != location.id && (try? $0.resolve().standardizedFileURL) == path }
+        let replacedIDs = Set(replaced.map(\.id))
+        let saved = folders.filter { $0.id != location.id && !replacedIDs.contains($0.id) } + [location]
+        store.defaults.set(try JSONEncoder().encode(saved), forKey: Self.foldersKey)
+        folders = saved
+        for id in replacedIDs { teams[id] = nil }
+        if teams[location.id] == nil {
+            let cached = store.loadAll().first { $0.teamID == location.id }
+            commit(cached ?? TeamLibraryTeamState(teamID: location.id, teamName: location.name, canWrite: false))
+        }
+        let outcome = await sync()
+        if case .failed(let failure) = outcome, teams[location.id]?.cursor == nil { throw failure }
+        return location.id
     }
 
     @discardableResult
@@ -196,64 +265,22 @@ internal final class TeamLibrarySync: ObservableObject {
         teams[teamID]?.teamName
     }
 
-    // Sign-out: the next account may belong to other teams.
-    func clear() {
-        generation += 1
-        rateLimitHold?.cancel()
-        rateLimitHold = nil
-        teams = [:]
-        legacy = nil
-        accountEmail = nil
-        store.removeAll()
-        status = .idle
-        publishContent()
-    }
-
     // MARK: - Sync
 
     private func performSync() async -> TeamLibrarySyncOutcome {
-        guard account.session.isSignedIn else { return .skipped }
-        guard account.access.isAvailable(.teamLibrary) else {
-            // A current entitlement without team_library: the seat or the plan is gone, and with it what this Mac read.
-            if account.access.currentEntitlement != nil, !teams.isEmpty || legacy != nil {
-                Self.logger.notice("The entitlement no longer includes the team library; dropping this Mac's copy")
-                clear()
-            }
-            return .skipped
-        }
-        guard rateLimitHold == nil else { return .failed(.rateLimited(retryAfter: nil)) }
+        loadIfNeeded()
+        guard !folders.isEmpty else { return .skipped }
         status = .syncing
-        let started = generation
-        let profile: AccountProfile
-        do throws(TeamLibraryFailure) {
-            profile = try await client.profile()
-        } catch {
-            guard started == generation else { return .skipped }
-            holdIfRateLimited(error)
-            return finish(.failed(error))
-        }
-        guard started == generation else { return .skipped }
-        accountEmail = profile.email
-        adopt(profile.memberships)
-
         var failure: TeamLibraryFailure?
-        for teamID in teams.keys.sorted() where started == generation {
-            do throws(TeamLibraryFailure) {
-                try await syncTeam(teamID)
-            } catch {
-                Self.logger.warning("Team library sync failed: \(error.logName, privacy: .public)")
-                holdIfRateLimited(error)
-                if error != .unreadable {
-                    failure = failure ?? error
-                }
-                if error.isRetryable { break }
+        for folder in folders {
+            if teams[folder.id] == nil {
+                commit(TeamLibraryTeamState(teamID: folder.id, teamName: folder.name, canWrite: false))
             }
-        }
-        // Signed out while a pull or a push was out: clear() already dropped everything it would bring back.
-        guard started == generation else { return .skipped }
-        if legacy != nil, teams.values.allSatisfy({ $0.cursor != nil }) {
-            legacy = nil
-            store.removeLegacy()
+            do throws(TeamLibraryFailure) {
+                try await syncTeam(folder.id)
+            } catch {
+                failure = failure ?? error
+            }
         }
         publishContent()
         return finish(failure.map { .failed($0) } ?? .synced)
@@ -271,30 +298,6 @@ internal final class TeamLibrarySync: ObservableObject {
         return outcome
     }
 
-    // A seat reads, an owner or admin with a seat writes; a team no longer listed is dropped with its edits.
-    private func adopt(_ memberships: [AccountMembership]) {
-        let seated = memberships.filter(\.hasSeat)
-        let listed = Set(seated.map(\.teamID))
-        for teamID in teams.keys where !listed.contains(teamID) {
-            teams[teamID] = nil
-            store.remove(teamID: teamID)
-        }
-        for membership in seated {
-            var state = teams[membership.teamID]
-                ?? TeamLibraryTeamState(teamID: membership.teamID, teamName: membership.teamName, canWrite: false)
-            state.teamName = membership.teamName
-            state.canWrite = membership.role == "owner" || membership.role == "admin"
-            if !state.canWrite, !state.pending.isEmpty || !state.conflicts.isEmpty {
-                Self.logger.notice(
-                    "Dropping \(state.pending.count) unpushed team library edits and \(state.conflicts.count) conflicts: this account only reads the team's library"
-                )
-                state.pending = []
-                state.conflicts = []
-            }
-            commit(state)
-        }
-    }
-
     private func syncTeam(_ teamID: String) async throws(TeamLibraryFailure) {
         var pulled = false
         if teams[teamID]?.cursor == nil {
@@ -310,79 +313,31 @@ internal final class TeamLibrarySync: ObservableObject {
     }
 
     private func pull(_ teamID: String) async throws(TeamLibraryFailure) {
-        guard let start = teams[teamID] else { return }
-        var cursor = start.cursor
-        // Without a cursor the answer is a snapshot, which replaces what this Mac holds once its last page is in.
-        var snapshot: [TeamLibraryKey: TeamLibraryChange]? = cursor == nil ? [:] : nil
-        while true {
-            let page: TeamLibraryPage
-            do throws(TeamLibraryFailure) {
-                page = try await client.pull(teamID: teamID, cursor: cursor)
-            } catch .cursorRefused where cursor != nil {
-                Self.logger.notice("The server refused the team library cursor; pulling a snapshot")
-                cursor = nil
-                snapshot = [:]
-                continue
-            } catch .unreadable {
-                teams[teamID] = nil
-                store.remove(teamID: teamID)
-                throw .unreadable
-            }
-            guard var state = teams[teamID] else { return }
-            if snapshot != nil {
-                for change in page.changes {
-                    snapshot?[change.key] = change
-                }
-            } else {
-                for change in page.changes {
-                    state.items[change.key] = change
-                }
-                state.cursor = page.cursor
-                commit(state)
-            }
-            cursor = page.cursor
-            guard page.hasMore else { break }
-        }
+        guard let folder = folders.first(where: { $0.id == teamID }) else { throw .folderChanged }
+        let snapshot = try await TeamLibraryClient.pull(folder)
         guard var state = teams[teamID] else { return }
-        if let snapshot {
-            state.items = snapshot
-            state.cursor = cursor
-            if let legacy, let accountEmail {
-                // The first snapshot after the update: what this account published over /v1 is this Mac's to remove.
-                state.published.formUnion(legacy.published(by: accountEmail, in: snapshot))
-            }
-        }
+        state.items = Dictionary(uniqueKeysWithValues: snapshot.items.map { ($0.key, $0) })
+        state.cursor = snapshot.revision
+        state.canWrite = snapshot.writable
+        state.teamName = folder.name
         state.syncedAt = now()
         commit(state)
     }
 
     private func push(_ teamID: String) async throws(TeamLibraryFailure) {
-        dropOversizedEdits(teamID)
+        guard let folder = folders.first(where: { $0.id == teamID }) else { throw .folderChanged }
         var refusal: TeamLibraryFailure?
         while let state = teams[teamID], state.canWrite, !state.pending.isEmpty {
             let batch = Self.batch(state.pending)
             let answer: TeamLibraryPushAnswer
             do throws(TeamLibraryFailure) {
-                answer = try await client.push(teamID: teamID, edits: batch)
+                answer = try await TeamLibraryClient.push(batch, to: folder)
             } catch .writeForbidden {
                 if var current = teams[teamID] {
                     current.canWrite = false
-                    current.pending = []
-                    current.conflicts = []
                     commit(current)
                 }
                 throw .writeForbidden
-            } catch .refused(_) {
-                Self.logger.error("The team library refused a push of \(batch.count) changes without naming one")
-                if var current = teams[teamID] {
-                    current.pending.removeFirst(min(batch.count, current.pending.count))
-                    commit(current)
-                }
-                throw .refused(nil)
-            } catch .unreadable {
-                teams[teamID] = nil
-                store.remove(teamID: teamID)
-                throw .unreadable
             }
             guard var current = teams[teamID] else { return }
             switch answer {
@@ -488,19 +443,6 @@ internal final class TeamLibrarySync: ObservableObject {
         return batch
     }
 
-    // The server refuses a whole push over one item past 256 KiB, so that item stays here.
-    private func dropOversizedEdits(_ teamID: String) {
-        guard var state = teams[teamID] else { return }
-        let kept = state.pending.filter { edit in
-            guard let data = edit.data?.additionalProperties else { return true }
-            return TeamLibraryPayload.byteCount(of: data) <= Self.maxItemBytes
-        }
-        guard kept.count != state.pending.count else { return }
-        Self.logger.error("Not publishing \(state.pending.count - kept.count) team library items larger than 256 KiB")
-        state.pending = kept
-        commit(state)
-    }
-
     // MARK: - Publish
 
     // `owns` tells this Mac's own items from someone else's that a publish only moves.
@@ -510,7 +452,7 @@ internal final class TeamLibrarySync: ObservableObject {
         plan: @escaping (TeamLibraryTeamState) throws -> [TeamLibraryEdit]
     ) async throws(TeamLibraryPublishError) -> TeamLibraryPublishResult {
         let result = await serially { [weak self] () -> Result<TeamLibraryPublishResult, TeamLibraryPublishError> in
-            guard let self else { return .failure(.failed(.signedOut)) }
+            guard let self else { return .failure(.failed(.folderChanged)) }
             return await self.performPublish(to: teamID, owns: owns, plan: plan)
         }.value
         return try result.get()
@@ -521,9 +463,8 @@ internal final class TeamLibrarySync: ObservableObject {
         owns: (TeamLibraryKey) -> Bool,
         plan: (TeamLibraryTeamState) throws -> [TeamLibraryEdit]
     ) async -> Result<TeamLibraryPublishResult, TeamLibraryPublishError> {
-        let started = generation
-        let outcome = await performSync()
-        guard started == generation else { return .failure(.failed(.signedOut)) }
+        // Keep the last observed versions while drafting. A concurrent edit must reach the conflict sheet.
+        let outcome: TeamLibrarySyncOutcome = teams[teamID]?.cursor == nil ? await performSync() : .skipped
         guard let state = teams[teamID], state.canWrite else {
             if case .failed(let failure) = outcome, teams[teamID] == nil {
                 return .failure(.failed(failure))
@@ -539,37 +480,64 @@ internal final class TeamLibrarySync: ObservableObject {
         }
         let edits: [TeamLibraryEdit]
         do {
-            edits = try plan(state)
+            edits = try plan(projected(state))
         } catch {
             Self.logger.error("Could not encode the items to publish: \(error.publicLogShape, privacy: .public)")
             return .failure(.failed(.refused(nil)))
         }
-        guard !edits.isEmpty else { return .success(.unchanged) }
-
         var queued = state
-        queued.pending += edits
-        queued.moves.formUnion(edits.compactMap { $0.op == .upsert && !owns(TeamLibraryKey($0)) ? TeamLibraryKey($0) : nil })
-        commit(queued)
-        // The schedule pushes them once the hold ends.
-        guard rateLimitHold == nil else { return .success(.queued(.rateLimited(retryAfter: nil))) }
+        for var edit in edits {
+            let key = TeamLibraryKey(edit)
+            if let index = queued.pending.firstIndex(where: { TeamLibraryKey($0) == key }) {
+                // Re-editing or undoing an offline draft still compares with the version from its first edit.
+                edit.baseVersion = queued.pending[index].baseVersion
+                if Self.holds(state.items[key], as: edit) {
+                    queued.pending.remove(at: index)
+                    continue
+                }
+                queued.pending[index] = edit
+            } else {
+                queued.pending.append(edit)
+            }
+            if edit.op == .upsert, !owns(key) { queued.moves.insert(key) }
+        }
+        if !edits.isEmpty { commit(queued) }
+        let keys = Set(queued.pending.map { TeamLibraryKey($0) })
+        guard !keys.isEmpty else { return .success(.unchanged) }
         do throws(TeamLibraryFailure) {
             try await push(teamID)
             try await pull(teamID)
         } catch {
-            guard started == generation else { return .failure(.failed(.signedOut)) }
-            holdIfRateLimited(error)
             publishContent()
             _ = finish(.failed(error))
             guard error.isRetryable else { return .failure(.failed(error)) }
             retryLater()
             return .success(.queued(error))
         }
-        guard started == generation else { return .failure(.failed(.signedOut)) }
         publishContent()
         _ = finish(.synced)
-        let keys = Set(edits.map { TeamLibraryKey($0) })
         let conflicted = teams[teamID]?.conflicts.filter { keys.contains($0.key) }.count ?? 0
-        return .success(conflicted > 0 ? .conflicts(conflicted) : .published(edits.count))
+        return .success(conflicted > 0 ? .conflicts(conflicted) : .published(keys.count))
+    }
+
+    // A second publish can revise a creation or cancel a deletion even while the folder stays offline.
+    private func projected(_ state: TeamLibraryTeamState) -> TeamLibraryTeamState {
+        var projected = state
+        for edit in state.pending {
+            let key = TeamLibraryKey(edit)
+            let deleted = edit.op == .delete
+            projected.items[key] = TeamLibraryChange(
+                clientId: edit.clientId, data: edit.data.map { .init(additionalProperties: $0.additionalProperties) },
+                deleted: deleted, kind: edit.kind.rawValue, updatedAt: state.syncedAt ?? now(),
+                version: edit.baseVersion ?? 0
+            )
+            if deleted {
+                projected.published.remove(key)
+            } else if !state.moves.contains(key) {
+                projected.published.insert(key)
+            }
+        }
+        return projected
     }
 
     // MARK: - Helpers
@@ -595,7 +563,7 @@ internal final class TeamLibrarySync: ObservableObject {
     }
 
     private func publishContent() {
-        var items = legacy?.changes ?? []
+        var items: [TeamLibraryChange] = []
         for state in teams.values.sorted(by: { $0.teamName < $1.teamName }) {
             items += state.liveItems
         }
@@ -630,17 +598,7 @@ internal final class TeamLibrarySync: ObservableObject {
         return min(Self.firstRetryDelay * (1 << min(retries - 1, 5)), Self.pullInterval)
     }
 
-    private func holdIfRateLimited(_ failure: TeamLibraryFailure) {
-        guard case .rateLimited(let retryAfter?) = failure else { return }
-        rateLimitHold?.cancel()
-        rateLimitHold = Task { [weak self, clock] in
-            _ = try? await clock.sleep(for: retryAfter)
-            guard !Task.isCancelled else { return }
-            self?.rateLimitHold = nil
-        }
-    }
-
-    // A publish the network or the server failed: its queued edits go out after the backoff, not the next pull.
+    // Retry queued edits when the shared volume is available again.
     private func retryLater() {
         retries += 1
         rescheduled = true
@@ -648,39 +606,15 @@ internal final class TeamLibrarySync: ObservableObject {
     }
 
     private func pause() async {
-        rescheduled = false
-        while !wakeRequested {
+        repeat {
+            rescheduled = false
             let delay = nextDelay
             let task = Task { [clock] in
                 _ = try? await clock.sleep(for: delay)
             }
             sleepTask = task
             await task.value
-            if sleepTask == task {
-                sleepTask = nil
-            }
-            guard rescheduled else { break }
-            rescheduled = false
-        }
-        // Neither a wake nor a backoff shorter than a 429's Retry-After cuts it short.
-        await rateLimitHold?.value
-        wakeRequested = false
-    }
-
-    // Signing out, signing in or a new entitlement syncs at once; signing out also drops what the old account read.
-    private func observeAccount() {
-        var previous = account.access.state
-        accessCancellable = account.access.$state
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] state in
-                guard let self else { return }
-                let hadAccount = previous.isSignedIn || previous.legacy != nil
-                previous = state
-                if hadAccount, !state.isSignedIn, state.legacy == nil {
-                    self.clear()
-                }
-                self.syncSoon()
-            }
+            if sleepTask == task { sleepTask = nil }
+        } while rescheduled && !Task.isCancelled
     }
 }

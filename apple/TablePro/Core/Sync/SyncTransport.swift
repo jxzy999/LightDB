@@ -12,5 +12,3 @@ protocol SyncTransport: Sendable {
     func pull(since token: CKServerChangeToken?) async throws -> PullResult
     func fetch(recordIDs: [CKRecord.ID]) async throws -> [CKRecord.ID: CKRecord]
 }
-
-extension CloudKitSyncEngine: SyncTransport {}

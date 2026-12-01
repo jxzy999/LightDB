@@ -3,43 +3,26 @@
 //  TablePro
 //
 
+import AppKit
 import Combine
 import Foundation
 
 @MainActor
 internal final class ShareSheetModel: ObservableObject {
     enum Phase: Equatable {
-        case signedOut
         case loading
-        case loadFailed(String)
-        case emailUnverified
-        case sharingDisabled
-        case atCap
         case form
         case created(URL)
     }
 
-    // The server's field caps (api/v2.json, CreateShareBody), counted as the server counts them: Unicode scalars, and
-    // UTF-8 bytes for the SQL.
-    static let titleLimit = 200
-    static let noteLimit = 2_000
-    static let passwordLimit = 128
-    static let sqlLimit = 262_144
     static let previewRowCount = 5
 
     let request: ShareRequest
 
     @Published private(set) var phase: Phase = .loading
-    @Published private(set) var limits: ShareLimits?
     @Published private(set) var source: ShareResultSource?
     @Published private(set) var snapshot: ShareSnapshotOutcome?
-    @Published private(set) var liveLinks: [ShareLink] = []
-    @Published private(set) var isLoadingLinks = false
-    @Published private(set) var linksFailure: String?
-    @Published private(set) var revokingLinkIDs: Set<String> = []
     @Published private(set) var isCreating = false
-    // Set when the created link holds only the first columns.
-    @Published private(set) var createdColumnCapNote: String?
     @Published private(set) var failureMessage: String?
     @Published private(set) var sqlSecretKinds: [SecretKind] = []
     @Published private(set) var sqlPersonalData: [SensitiveValueKind] = []
@@ -51,25 +34,14 @@ internal final class ShareSheetModel: ObservableObject {
 
     @Published var title: String
     @Published var note = ""
-    @Published var expiry: ShareExpiry = .thirtyDays
+    @Published var expiry: ShareExpiry = .never
     @Published var hidesSQL = false
     @Published var password = ""
-    @Published var allowsDownload = true
-    @Published var target: ShareTarget = .personal {
-        didSet {
-            guard target != oldValue else { return }
-            settlePhase()
-        }
-    }
-
-    private let service: any ShareService
-    private let isSignedIn: @MainActor () -> Bool
-    private let copyToClipboard: @MainActor (String) -> Void
-    private var signInObservation: AnyCancellable?
+    private let destination: @MainActor (String) async -> URL?
+    private let writer: @Sendable (ShareDraft, URL) async throws -> Void
     private var sourceObservation: AnyCancellable?
-    private var appliedDefaults = false
     private var sourceMaxRows: Int?
-    // The row limit of the latest read asked for, done or still in flight, as during a reload as Free.
+    // The row limit of the latest read asked for, done or still in flight, while a reload is in flight.
     private var requestedMaxRows: Int?
     // Moves on every read of the rows, so a read another one overtook is dropped.
     private var sourceGeneration = 0
@@ -85,23 +57,13 @@ internal final class ShareSheetModel: ObservableObject {
 
     init(
         request: ShareRequest,
-        service: any ShareService,
-        isSignedIn: @escaping @MainActor () -> Bool,
-        signInChanges: AnyPublisher<Bool, Never>,
-        copyToClipboard: @escaping @MainActor (String) -> Void
+        destination: @escaping @MainActor (String) async -> URL?,
+        writer: @escaping @Sendable (ShareDraft, URL) async throws -> Void = { try await SharedSnapshotFile.write($0, to: $1) }
     ) {
         self.request = request
-        self.service = service
-        self.isSignedIn = isSignedIn
-        self.copyToClipboard = copyToClipboard
-        self.title = String(String.UnicodeScalarView(request.title.unicodeScalars.prefix(Self.titleLimit)))
-        signInObservation = signInChanges
-            .removeDuplicates()
-            .filter { $0 }
-            .sink { [weak self] _ in
-                guard let self, self.phase == .signedOut else { return }
-                self.track(Task { await self.load() })
-            }
+        self.destination = destination
+        self.writer = writer
+        self.title = Self.clipped(request.title, to: ShareDraft.titleLimit)
         sourceObservation = request.sourceChanges?.sink { [weak self] in
             self?.sourceChanged()
         }
@@ -123,66 +85,9 @@ internal final class ShareSheetModel: ObservableObject {
     // MARK: - Loading
 
     func load() async {
-        guard isSignedIn() else {
-            phase = .signedOut
-            return
-        }
-        if limits == nil {
-            phase = .loading
-        }
-        do throws(ShareFailure) {
-            let limits = try await service.limits()
-            await loadSource(maxRows: limits.maxRows)
-            guard !isClosed else { return }
-            apply(limits)
-        } catch .signedOut {
-            phase = .signedOut
-        } catch .canceled {
-            return
-        } catch {
-            if limits == nil {
-                phase = .loadFailed(Self.loadMessage(error))
-            } else {
-                failureMessage = error.message
-            }
-        }
-    }
-
-    static func loadMessage(_ failure: ShareFailure) -> String {
-        if failure == .offline, let message = failure.message {
-            return message
-        }
-        return String(localized: "Sharing isn't available right now. Try again.")
-    }
-
-    private func apply(_ limits: ShareLimits) {
-        self.limits = limits
-        if !appliedDefaults {
-            appliedDefaults = true
-            expiry = limits.allows(limits.defaultExpiry) ? limits.defaultExpiry : (limits.expiries.first ?? .thirtyDays)
-        }
-        if let teamID = target.teamID, limits.team(teamID)?.allowsPublicLinks != true {
-            // Settles the phase through didSet.
-            target = .personal
-            return
-        }
-        settlePhase()
-    }
-
-    private func settlePhase() {
-        guard let limits else { return }
-        if !limits.emailVerified {
-            phase = .emailUnverified
-        } else if limits.sharingDisabled {
-            phase = .sharingDisabled
-        } else if isTargetAtCap {
-            phase = .atCap
-            liveLinks = []
-            linksFailure = nil
-            track(Task { await loadLiveLinks() })
-        } else if phase != .form {
-            phase = .form
-        }
+        await loadSource(maxRows: SharedSnapshotFile.maxRows)
+        guard !isClosed else { return }
+        phase = .form
     }
 
     // Up to 10,000 rows of 100 columns: read, scanned and built off the main actor, once per row limit unless forced.
@@ -291,82 +196,6 @@ internal final class ShareSheetModel: ObservableObject {
         track(task)
     }
 
-    func loadLiveLinks() async {
-        guard !isLoadingLinks else { return }
-        isLoadingLinks = true
-        defer { isLoadingLinks = false }
-        let teamID = target.teamID
-        do throws(ShareFailure) {
-            let links = try await service.liveLinks(teamID: teamID)
-            guard target.teamID == teamID else { return }
-            liveLinks = links.sorted { $0.createdAt < $1.createdAt }
-            linksFailure = nil
-        } catch .canceled {
-            return
-        } catch {
-            linksFailure = Self.loadMessage(error)
-        }
-    }
-
-    // MARK: - At the cap
-
-    var isTargetAtCap: Bool {
-        switch target {
-        case .personal: limits?.isAtCap ?? false
-        case .team(let id): limits?.team(id)?.isAtCap ?? false
-        }
-    }
-
-    func revoke(_ link: ShareLink) async {
-        guard !revokingLinkIDs.contains(link.id) else { return }
-        revokingLinkIDs.insert(link.id)
-        defer { revokingLinkIDs.remove(link.id) }
-        do throws(ShareFailure) {
-            try await service.revoke(id: link.id)
-        } catch .notFound, .revoked, .removed {
-            // Already gone elsewhere: its slot is free either way.
-        } catch .canceled {
-            return
-        } catch {
-            linksFailure = Self.loadMessage(error)
-            return
-        }
-        linksFailure = nil
-        liveLinks.removeAll { $0.id == link.id }
-        adjustLive(by: -1)
-        if !isTargetAtCap, phase == .atCap {
-            phase = .form
-        }
-    }
-
-    private func adjustLive(by delta: Int) {
-        guard let current = limits else { return }
-        var updated = current
-        switch target {
-        case .personal:
-            updated = ShareLimits(
-                plan: current.plan,
-                live: max(0, current.live + delta),
-                liveLimit: current.liveLimit,
-                maxRows: current.maxRows,
-                expiries: current.expiries,
-                defaultExpiry: current.defaultExpiry,
-                allowsPassword: current.allowsPassword,
-                allowsDisablingDownload: current.allowsDisablingDownload,
-                allowsTeamLinks: current.allowsTeamLinks,
-                emailVerified: current.emailVerified,
-                sharingDisabled: current.sharingDisabled,
-                teams: current.teams
-            )
-        case .team(let id):
-            guard let index = current.teams.firstIndex(where: { $0.id == id }) else { return }
-            updated.teams[index].live = max(0, current.teams[index].live + delta)
-        }
-        limits = updated
-    }
-
-    // MARK: - Creating
-
     var isSnapshotTooLarge: Bool {
         snapshot == .tooLarge
     }
@@ -396,92 +225,51 @@ internal final class ShareSheetModel: ObservableObject {
     }
 
     var sqlTooLongMessage: String? {
-        guard sharedSQL.utf8.count > Self.sqlLimit else { return nil }
+        guard !(isResult && hidesSQL), sharedSQL.utf8.count > ShareDraft.sqlLimit else { return nil }
         return String(
-            format: String(localized: "This query is too long to share. A link holds up to %@ of SQL."),
-            ByteCountFormatter.string(fromByteCount: Int64(Self.sqlLimit), countStyle: .memory)
+            format: String(localized: "This query is too long to share. A shared file holds up to %@ of SQL."),
+            ByteCountFormatter.string(fromByteCount: Int64(ShareDraft.sqlLimit), countStyle: .memory)
         )
     }
 
-    // Readers send the password in a header, where HTTP drops leading and trailing spaces and tabs.
-    static func sentPassword(_ typed: String) -> String {
-        typed.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
-    }
-
-    // A password the plan no longer allows, as after a reload as Free, is never dropped silently.
     var passwordMessage: String? {
         guard !password.isEmpty else { return nil }
-        if let limits, !limits.allowsPassword {
-            return Self.sentences(Self.proRequired, String(localized: "Clear the password to create the link."))
+        if password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return String(localized: "A password can't be only whitespace.")
         }
-        let sent = Self.sentPassword(password)
-        if sent.isEmpty {
-            return String(localized: "A password can't be only spaces or tabs.")
-        }
-        guard sent.unicodeScalars.count > Self.passwordLimit else { return nil }
+        let sent = password
+        guard sent.unicodeScalars.count > ShareDraft.passwordLimit else { return nil }
         return String(
             format: String(localized: "A password can be up to %lld characters."),
             locale: .current,
-            Int64(Self.passwordLimit)
+            Int64(ShareDraft.passwordLimit)
         )
-    }
-
-    var expiryMessage: String? {
-        guard let limits, !limits.allows(expiry) else { return nil }
-        return Self.sentences(Self.proRequired, String(localized: "Choose another expiry to create the link."))
-    }
-
-    var downloadMessage: String? {
-        guard !allowsDownload, let limits, !limits.allowsDisablingDownload else { return nil }
-        return Self.sentences(Self.proRequired, String(localized: "Turn downloads back on to create the link."))
-    }
-
-    private static var proRequired: String {
-        String(localized: "This option needs TablePro Pro.")
     }
 
     var canCreate: Bool {
         phase == .form && !isCreating && !isSnapshotTooLarge && !isEveryColumnRemoved && !isPreparingRows
-            && !isResultGone && sqlTooLongMessage == nil && passwordMessage == nil && expiryMessage == nil
-            && downloadMessage == nil
+            && !isResultGone && sqlTooLongMessage == nil && passwordMessage == nil && (isResult || hasSharedSQL)
     }
 
     func create() async {
-        guard canCreate, let draft = makeDraft() else { return }
+        guard canCreate else { return }
         isCreating = true
         failureMessage = nil
         defer { isCreating = false }
-        let capNote = isColumnCapped
-            ? String(
-                format: String(localized: "The link shares the first %lld columns."),
-                locale: .current,
-                Int64(ShareSnapshotBuilder.maxColumns)
-            )
-            : nil
-        do throws(ShareFailure) {
-            let created = try await service.create(draft)
+        guard let url = await destination(title), !isClosed else { return }
+        // The save panel may remain open while another window changes a masking rule.
+        guard let draft = makeDraft() else { return }
+        do {
+            try await writer(draft, url)
             guard !isClosed else { return }
-            copyToClipboard(created.url.absoluteString)
-            adjustLive(by: 1)
-            createdColumnCapNote = capNote
-            phase = .created(created.url)
-        } catch .limitReached {
-            await load()
-        } catch .signedOut {
-            phase = .signedOut
-        } catch .emailUnverified {
-            phase = .emailUnverified
-        } catch .sharingDisabled {
-            phase = .sharingDisabled
+            phase = .created(url)
         } catch {
-            failureMessage = error.message
+            failureMessage = error.localizedDescription
         }
     }
 
     func makeDraft() -> ShareDraft? {
-        guard limits != nil, !isSourceStale, !isResultGone, passwordMessage == nil, expiryMessage == nil,
-              downloadMessage == nil
-        else { return nil }
+        guard phase == .form, !isSourceStale, !isResultGone, passwordMessage == nil, sqlTooLongMessage == nil else { return nil }
         let snapshotValue: ShareSnapshot?
         switch (request.kind, snapshot) {
         case (.result, .snapshot(let built)) where builtColumns == columns:
@@ -492,18 +280,15 @@ internal final class ShareSheetModel: ObservableObject {
             snapshotValue = nil
         }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sentPassword = Self.sentPassword(password)
         return ShareDraft(
             kind: request.kind,
             sql: sharedSQL,
-            title: Self.clipped(title.trimmingCharacters(in: .whitespacesAndNewlines), to: Self.titleLimit),
-            note: trimmedNote.isEmpty ? nil : Self.clipped(trimmedNote, to: Self.noteLimit),
+            title: Self.clipped(title.trimmingCharacters(in: .whitespacesAndNewlines), to: ShareDraft.titleLimit),
+            note: trimmedNote.isEmpty ? nil : Self.clipped(trimmedNote, to: ShareDraft.noteLimit),
             dialect: request.dialect,
             expiry: expiry,
             hidesSQL: request.kind == .result && hasSharedSQL ? hidesSQL : nil,
-            allowsDownload: allowsDownload ? nil : false,
-            password: sentPassword.isEmpty ? nil : sentPassword,
-            teamID: target.teamID,
+            password: password.isEmpty ? nil : password,
             snapshot: snapshotValue
         )
     }
@@ -512,27 +297,8 @@ internal final class ShareSheetModel: ObservableObject {
         String(String.UnicodeScalarView(text.unicodeScalars.prefix(limit)))
     }
 
-    func copyLink() {
-        guard case .created(let url) = phase else { return }
-        copyToClipboard(url.absoluteString)
-    }
-
-    // MARK: - What the sheet shows
-
     var isResult: Bool {
         request.kind == .result
-    }
-
-    var isPro: Bool {
-        limits?.plan == .pro
-    }
-
-    var teams: [ShareTeam] {
-        limits?.teams ?? []
-    }
-
-    func isAvailable(_ expiry: ShareExpiry) -> Bool {
-        limits?.allows(expiry) ?? false
     }
 
     var previewColumns: [ShareSnapshot.Column] {
@@ -562,65 +328,11 @@ internal final class ShareSheetModel: ObservableObject {
         )
     }
 
-    var footer: String? {
-        guard let limits else { return nil }
-        if let teamID = target.teamID, let team = limits.team(teamID) {
-            return String(
-                format: String(localized: "%1$@ · %2$lld of %3$lld links"),
-                locale: .current,
-                team.name,
-                Int64(team.live),
-                Int64(team.liveLimit)
-            )
-        }
-        switch limits.plan {
-        case .free:
-            return String(
-                format: String(localized: "Free · %1$lld of %2$lld links · first %3$lld rows"),
-                locale: .current,
-                Int64(limits.live),
-                Int64(limits.liveLimit),
-                Int64(limits.maxRows)
-            )
-        case .pro:
-            return String(format: String(localized: "Pro · %lld links"), locale: .current, Int64(limits.live))
-        }
-    }
-
-    var atCapMessage: String? {
-        guard let limits else { return nil }
-        if let teamID = target.teamID, let team = limits.team(teamID) {
-            return Self.sentences(
-                String(format: String(localized: "This team has %lld live links."), locale: .current, Int64(team.live)),
-                String(
-                    format: String(localized: "Teams allow %lld. Revoke one to share another."),
-                    locale: .current,
-                    Int64(team.liveLimit)
-                )
-            )
-        }
-        let live = String(format: String(localized: "You have %lld live links."), locale: .current, Int64(limits.live))
-        let allowance = switch limits.plan {
-        case .free: String(localized: "Free allows %lld. Revoke one to share another.")
-        case .pro: String(localized: "Pro allows %lld. Revoke one to share another.")
-        }
-        return Self.sentences(live, String(format: allowance, locale: .current, Int64(limits.liveLimit)))
-    }
-
-    var showsProUpsell: Bool {
-        target == .personal && limits?.plan == .free
-    }
-
-    private static func sentences(_ first: String, _ second: String) -> String {
-        first + " " + second
-    }
-
-    // A query share always shows its SQL; a result share shows it unless Hide SQL is on.
     var secretWarnings: [String] {
         guard request.kind == .query || !hidesSQL else { return [] }
         return sqlSecretKinds.map { kind in
             String(
-                format: String(localized: "This query may contain a secret (%@). Anyone with the link can read it."),
+                format: String(localized: "This query may contain a secret (%@). Anyone who opens the file can read it."),
                 kind.displayName
             )
         }
@@ -636,7 +348,7 @@ internal final class ShareSheetModel: ObservableObject {
         )
     }
 
-    // The first kept columns up to the server's cap; the rest are not sent.
+    // The first kept columns up to the snapshot's cap; the rest are not sent.
     private var sentColumns: ArraySlice<ShareColumnChoice> {
         columns.filter { $0.action != .remove }.prefix(ShareSnapshotBuilder.maxColumns)
     }
@@ -681,12 +393,14 @@ internal final class ShareSheetModel: ObservableObject {
 
 extension ShareSheetModel {
     static func live(_ request: ShareRequest) -> ShareSheetModel {
-        ShareSheetModel(
-            request: request,
-            service: AccountServices.shared.shares,
-            isSignedIn: { FeatureAccess.shared.state.isSignedIn },
-            signInChanges: FeatureAccess.shared.$state.map(\.isSignedIn).eraseToAnyPublisher(),
-            copyToClipboard: { ClipboardService.shared.writeText($0) }
-        )
+        ShareSheetModel(request: request, destination: { title in
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [SharedSnapshotFile.contentType]
+            panel.canCreateDirectories = true
+            let fileName = title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            panel.nameFieldStringValue = (fileName.isEmpty ? String(localized: "Shared Query") : fileName)
+                + "." + SharedSnapshotFile.fileExtension
+            return await panel.begin() == .OK ? panel.url : nil
+        })
     }
 }

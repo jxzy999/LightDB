@@ -1,9 +1,6 @@
-import AppKit
 import TableProSyncTransport
 
 extension SyncPushRegistrar {
-    static let live = SyncPushRegistrar(
-        register: { NSApplication.shared.registerForRemoteNotifications() },
-        unregister: { NSApplication.shared.unregisterForRemoteNotifications() }
-    )
+    // Folder synchronization uses file coordination and refreshes on activation.
+    static let live = SyncPushRegistrar(register: {}, unregister: {})
 }

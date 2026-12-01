@@ -47,7 +47,6 @@ private func services(applyingChangesWith catalogChanges: CatalogChangeService) 
         tagStorage: live.tagStorage,
         sshProfileStorage: live.sshProfileStorage,
         credentialProfileStorage: live.credentialProfileStorage,
-        featureAccess: live.featureAccess,
         syncMetadataStorage: live.syncMetadataStorage,
         favoritesExpansionState: live.favoritesExpansionState,
         linkedFolderWatcher: live.linkedFolderWatcher,
@@ -56,8 +55,7 @@ private func services(applyingChangesWith catalogChanges: CatalogChangeService) 
         copilotService: live.copilotService,
         mcpServerManager: live.mcpServerManager,
         syncTracker: live.syncTracker,
-        welcomeRouter: live.welcomeRouter,
-        telemetry: live.telemetry
+        welcomeRouter: live.welcomeRouter
     )
 }
 

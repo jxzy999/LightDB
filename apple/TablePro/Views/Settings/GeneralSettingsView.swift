@@ -4,7 +4,6 @@ import SwiftUI
 struct GeneralSettingsView: View {
     @Binding var settings: GeneralSettings
     @Binding var tabSettings: TabSettings
-    @ObservedObject var updater: SoftwareUpdater
     var onResetAll: () -> Void
 
     @State private var initialLanguage: AppLanguage?
@@ -36,13 +35,13 @@ struct GeneralSettingsView: View {
                     }
                     .accessibilityIdentifier("language-relaunch-button")
                 } label: {
-                    Text("Relaunch TablePro to finish switching languages.")
+                    Text("Relaunch LightDB to finish switching languages.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
 
-            Picker("When TablePro starts:", selection: $settings.startupBehavior) {
+            Picker("When LightDB starts:", selection: $settings.startupBehavior) {
                 ForEach(StartupBehavior.allCases) { behavior in
                     Text(behavior.displayName).tag(behavior)
                 }
@@ -115,21 +114,7 @@ struct GeneralSettingsView: View {
 
             TrustedExternalConnectionsSection()
 
-            SoftwareUpdateSection(updater: updater, updates: .shared)
-
-            Section {
-                Toggle("Share usage data", isOn: $settings.shareAnalytics)
-            } header: {
-                Text("Privacy")
-            } footer: {
-                Text(
-                    """
-                    Sent to PostHog: app and macOS versions, Mac model, screen size, architecture, language, time zone, \
-                    database types, connection count, first connection and query, plan prompts, sign-in and sign-out, \
-                    and your account ID once you sign in. Never hostnames, credentials, queries, or rows.
-                    """
-                )
-            }
+            SoftwareUpdateSection(updates: .shared)
 
             Section {
                 Button(String(localized: "Reset All Settings to Defaults"), role: .destructive) {
@@ -154,7 +139,6 @@ struct GeneralSettingsView: View {
     GeneralSettingsView(
         settings: .constant(.default),
         tabSettings: .constant(.default),
-        updater: SoftwareUpdater.shared,
         onResetAll: {}
     )
     .frame(width: 450, height: 500)

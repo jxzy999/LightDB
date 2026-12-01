@@ -381,7 +381,6 @@ struct LocalCredentialConsentTests {
                 defaults: envSuite.defaults,
                 savedConnections: { [] }
             ),
-            isFeatureAvailable: { true },
             ask: { _ in .approved }
         )
         let signInSuite = try EphemeralDefaults()

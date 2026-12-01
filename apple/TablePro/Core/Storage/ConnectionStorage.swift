@@ -75,7 +75,7 @@ final class ConnectionStorage {
 
     nonisolated static func defaultFileURL() -> URL {
         let appSupport = AppStorageEnvironment.shared.applicationSupportRoot
-        let dir = appSupport.appendingPathComponent("TablePro", isDirectory: true)
+        let dir = appSupport.appendingPathComponent("LightDB", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("connections.json")
     }

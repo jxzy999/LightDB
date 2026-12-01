@@ -31,7 +31,7 @@ internal enum ShareSnapshotOutcome: Equatable, Sendable {
 internal enum ShareSnapshotBuilder {
     static let maxColumns = 100
     static let maxCellBytes = 256 * 1_024
-    // Under the server's 5 MiB, so a size it counts differently never refuses a share the sheet offered.
+    // Leave room in the file for the statement, metadata and encryption header.
     static let maxBodyBytes = 4_500_000
 
     // One column of the snapshot, read from a column of the source.
@@ -48,7 +48,7 @@ internal enum ShareSnapshotBuilder {
         source.columns.indices.map { SharedColumn(source: $0, applying: nil, masked: source.masks.styles[$0]) }
     }
 
-    // Nil once the caller's task is cancelled. Past the server's column cap the first columns go, as from every app.
+    // A canceled build returns nil. The preview and the file share the same column order and limit.
     static func build(_ source: ShareResultSource, maxRows: Int, columns shared: [SharedColumn]? = nil) -> ShareSnapshotOutcome? {
         guard !source.columns.isEmpty else { return .tooLarge }
         let kept = (shared ?? sharedColumns(of: source)).filter { source.columns.indices.contains($0.source) }

@@ -124,9 +124,8 @@ struct ConnectionStoreIntegrity: Sendable {
 /// Holds the key in the keychain under the app's own access control, device local so a tag
 /// written on one Mac is never compared against a file on another.
 struct KeychainIntegrityKeySource: IntegrityKeySource {
-    private static let service = "com.TablePro"
-    private static let account = "com.TablePro.connectionStoreIntegrityKey"
-    private static let stampAccountPrefix = "com.TablePro.connectionStoreStamped."
+    private static let account = "connectionStoreIntegrityKey"
+    private static let stampAccountPrefix = "connectionStoreStamped."
     private static let byteCount = 32
 
     private static let lock = NSLock()
@@ -196,12 +195,7 @@ struct KeychainIntegrityKeySource: IntegrityKeySource {
     }
 
     private static func baseQuery(account: String = Self.account) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecUseDataProtectionKeychain as String: true,
-        ]
+        KeychainHelper.passwordQuery(account: account)
     }
 
     /// A sandboxed run keeps its key inside the sandbox. The production query is left exactly as it

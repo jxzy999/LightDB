@@ -5,21 +5,12 @@ struct QueryInsightsView: View {
     @ObservedObject var viewModel: QueryInsightsViewModel
     @ObservedObject var coordinator: MainContentCoordinator
 
-    // `requiresPro` only draws the scrim; activation needs the same answer, and observed, so a sign-in repaints.
-    @ObservedObject private var featureAccess = FeatureAccess.shared
-
-    private var isUnlocked: Bool {
-        featureAccess.isAvailable(.queryInsights)
-    }
-
     var body: some View {
         content
             .safeAreaInset(edge: .top, spacing: 0) {
                 QueryInsightsToolbar(viewModel: viewModel)
             }
-            .requiresPro(.queryInsights)
-            .task(id: isUnlocked) {
-                guard isUnlocked else { return }
+            .task {
                 await viewModel.activate()
             }
             .onDisappear {
@@ -29,10 +20,7 @@ struct QueryInsightsView: View {
 
     @ViewBuilder
     private var content: some View {
-        if !isUnlocked {
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if !viewModel.hasLoadedContent {
+        if !viewModel.hasLoadedContent {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if viewModel.isStoreUnavailable {

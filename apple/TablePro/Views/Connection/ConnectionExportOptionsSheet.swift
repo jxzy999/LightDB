@@ -8,7 +8,6 @@ import TableProImport
 import UniformTypeIdentifiers
 
 struct ConnectionExportOptionsSheet: View {
-    @ObservedObject private var featureAccess = FeatureAccess.shared
     let connections: [DatabaseConnection]
 
     @Environment(\.dismiss) private var dismiss
@@ -23,10 +22,6 @@ struct ConnectionExportOptionsSheet: View {
     @State private var hasLoadedSavedQueryCounts = false
     @State private var includeSavedQueries = true
     @State private var includeGlobalSavedQueries = false
-
-    private var isProAvailable: Bool {
-        featureAccess.isAvailable(.encryptedExport)
-    }
 
     private var passphraseState: ConnectionExportPassphraseState {
         ConnectionExportPassphraseState.evaluate(passphrase: passphrase, confirmation: confirmPassphrase)
@@ -67,7 +62,7 @@ struct ConnectionExportOptionsSheet: View {
         .fileExporter(
             isPresented: $isExporting,
             document: exportDocument,
-            contentType: .tableproConnectionShare,
+            contentType: .lightDBConnectionShare,
             defaultFilename: defaultFilename
         ) { result in
             if case .failure(let error) = result, (error as NSError).code != NSUserCancelledError {
@@ -114,14 +109,9 @@ struct ConnectionExportOptionsSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle("Include Credentials", isOn: $includeCredentials)
                     .toggleStyle(.checkbox)
-                    .disabled(!isProAvailable)
                 Text("Off by default. Turn it on to encrypt saved passwords with a passphrase.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-
-            if !isProAvailable {
-                LicenseGateRow(feature: .encryptedExport)
             }
 
             if includeCredentials {
@@ -256,7 +246,7 @@ struct ConnectionExportOptionsSheet: View {
         let hasSavedQueries = savedQueryCounts.map { $0.connectionScoped + $0.global > 0 } ?? true
         let includesSavedQueries = hasSavedQueries && includeSavedQueries
         return BundleExportOptions(
-            includesCredentials: includeCredentials && isProAvailable,
+            includesCredentials: includeCredentials,
             includesSavedQueries: includesSavedQueries,
             includesGlobalSavedQueries: includesSavedQueries && includeGlobalSavedQueries
         )

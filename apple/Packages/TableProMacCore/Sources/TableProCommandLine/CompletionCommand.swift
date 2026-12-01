@@ -6,9 +6,9 @@ struct CompletionCommand: ParsableCommand, CLIRunnable {
         commandName: "completion",
         abstract: "Print a shell completion script.",
         discussion: """
-        zsh:  tablepro completion zsh > "${fpath[1]}/_tablepro"
-        bash: tablepro completion bash > /usr/local/etc/bash_completion.d/tablepro
-        fish: tablepro completion fish > ~/.config/fish/completions/tablepro.fish
+        zsh:  lightdb completion zsh > "${fpath[1]}/_lightdb"
+        bash: lightdb completion bash > /usr/local/etc/bash_completion.d/lightdb
+        fish: lightdb completion fish > ~/.config/fish/completions/lightdb.fish
         """
     )
 

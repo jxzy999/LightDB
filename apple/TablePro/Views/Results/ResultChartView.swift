@@ -10,30 +10,26 @@ struct ResultChartProjectionKey: ResultPaneProjectionKey {
     let resultSetId: UUID
     let dataRevision: Int
     let columns: ResultChartConfiguration.ColumnIDs?
-    let isUnlocked: Bool
 
     init(
         tabId: UUID,
         resultSetId: UUID,
         dataRevision: Int,
-        resolved: ResultChartConfiguration.Resolved?,
-        isUnlocked: Bool
+        resolved: ResultChartConfiguration.Resolved?
     ) {
         self.tabId = tabId
         self.resultSetId = resultSetId
         self.dataRevision = dataRevision
         columns = resolved?.columnIDs
-        self.isUnlocked = isUnlocked
     }
 
     struct Subject: Hashable {
         let tabId: UUID
         let columns: ResultChartConfiguration.ColumnIDs?
-        let isUnlocked: Bool
     }
 
     var subject: Subject {
-        Subject(tabId: tabId, columns: columns, isUnlocked: isUnlocked)
+        Subject(tabId: tabId, columns: columns)
     }
 }
 
@@ -44,7 +40,6 @@ struct ResultChartView: View {
     let tabId: UUID
     let resultSetId: UUID
     let dataRevision: Int
-    let isUnlocked: Bool
 
     @State private var state = ResultPaneProjectionState<ResultChartProjection, ResultChartProjectionKey>()
 
@@ -61,8 +56,7 @@ struct ResultChartView: View {
             tabId: tabId,
             resultSetId: resultSetId,
             dataRevision: dataRevision,
-            resolved: resolved,
-            isUnlocked: isUnlocked
+            resolved: resolved
         )
     }
 
@@ -74,24 +68,17 @@ struct ResultChartView: View {
     }
 
     var body: some View {
-        Group {
-            if isUnlocked {
-                VStack(spacing: 0) {
-                    ResultChartToolbar(
-                        configuration: $configuration,
-                        columns: columns,
-                        resolved: resolved,
-                        projection: shownProjection
-                    )
-                    Divider()
-                    content
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                Color.clear
-            }
+        VStack(spacing: 0) {
+            ResultChartToolbar(
+                configuration: $configuration,
+                columns: columns,
+                resolved: resolved,
+                projection: shownProjection
+            )
+            Divider()
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .requiresPro(.resultCharts)
         .task(id: projectionKey) {
             await rebuild(for: projectionKey)
         }
@@ -151,7 +138,7 @@ struct ResultChartView: View {
     /// cancels the previous task when the key changes, and a cancelled projection commits nothing.
     private func rebuild(for expectedKey: ResultChartProjectionKey) async {
         if state.isCurrent(for: expectedKey) { return }
-        guard expectedKey.isUnlocked, let configuration = resolved else { return }
+        guard let configuration = resolved else { return }
         guard let output = try? await ResultChartProjector.shared.project(
             tableRows: tableRows,
             configuration: configuration

@@ -135,8 +135,12 @@ enum FileMenuBuilder {
                 action: #selector(MainSplitViewController.shareQueryResult(_:))
             ),
             MenuItemFactory.item(
-                String(localized: "Manage Shared Links…"),
-                action: #selector(AppDelegate.manageSharedLinks(_:))
+                String(localized: "Open Shared Query or Result…"),
+                action: #selector(AppDelegate.openSharedFile(_:))
+            ),
+            MenuItemFactory.item(
+                String(localized: "Team Library Folders…"),
+                action: #selector(AppDelegate.manageTeamLibraryFolders(_:))
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(

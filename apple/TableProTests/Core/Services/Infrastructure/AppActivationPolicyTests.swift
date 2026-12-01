@@ -32,7 +32,7 @@ struct AppActivationPolicyTests {
         #expect(LaunchIntent.openQuery(connectionId: UUID(), sql: "SELECT 1").impliesUserInterface)
         #expect(LaunchIntent.openSQLFile(URL(fileURLWithPath: "/tmp/q.sql")).impliesUserInterface)
         #expect(LaunchIntent.openDataFile(URL(fileURLWithPath: "/tmp/rows.csv")).impliesUserInterface)
-        #expect(LaunchIntent.openConnectionShare(URL(string: "tablepro://share")!).impliesUserInterface)
+        #expect(LaunchIntent.openConnectionShare(URL(fileURLWithPath: "/tmp/connection.tablepro")).impliesUserInterface)
         #expect(LaunchIntent.installPlugin(URL(string: "tablepro://plugin")!).impliesUserInterface)
         #expect(LaunchIntent.openSettings(.mcp).impliesUserInterface)
         #expect(LaunchIntent.openSettings(nil).impliesUserInterface)

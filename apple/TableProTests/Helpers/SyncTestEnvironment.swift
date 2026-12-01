@@ -78,12 +78,10 @@ final class SyncTestEnvironment {
         )
     }
 
-    // Licensed for sync by default, so no test depends on the license of the Mac running it.
     func makeCoordinator(
         transport: ScriptedSyncTransport,
         favorites: SQLFavoriteManager? = nil,
         makeNetworkMonitor: @escaping () -> SyncNetworkMonitor? = { nil },
-        licenseGate: @escaping @MainActor () -> DisableReason? = { nil },
         activationClock: any Clock<Duration> = ContinuousClock(),
         pushRegistrar: SyncPushRegistrar = .inert
     ) -> SyncCoordinator {
@@ -121,7 +119,6 @@ final class SyncTestEnvironment {
                 connectionStorage: self.connections,
                 integrity: ConnectionStoreIntegrity(keySource: StoredIntegrityKeySource(store: keychain))
             ),
-            featureAccess: live.featureAccess,
             syncMetadataStorage: metadata,
             favoritesExpansionState: live.favoritesExpansionState,
             linkedFolderWatcher: live.linkedFolderWatcher,
@@ -130,8 +127,7 @@ final class SyncTestEnvironment {
             copilotService: live.copilotService,
             mcpServerManager: live.mcpServerManager,
             syncTracker: tracker,
-            welcomeRouter: live.welcomeRouter,
-            telemetry: live.telemetry
+            welcomeRouter: live.welcomeRouter
         )
         return SyncCoordinator(
             services: services,
@@ -139,7 +135,6 @@ final class SyncTestEnvironment {
             transport: transport,
             makeNetworkMonitor: makeNetworkMonitor,
             columnLayouts: self.columnLayouts,
-            licenseGate: licenseGate,
             activationClock: activationClock,
             pushRegistrar: pushRegistrar
         )

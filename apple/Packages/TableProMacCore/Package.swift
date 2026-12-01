@@ -31,7 +31,6 @@ let package = Package(
         // Exact: the versions clients.md (macOS, Dependencies) names.
         .package(url: "https://github.com/apple/swift-openapi-generator", exact: "1.14.1"),
         .package(url: "https://github.com/apple/swift-openapi-runtime", exact: "1.13.0"),
-        .package(url: "https://github.com/apple/swift-openapi-urlsession", exact: "1.4.0"),
         // Exact: the pin swift-openapi-generator already resolves, and licenses.yml names this version.
         .package(url: "https://github.com/apple/swift-argument-parser", exact: "1.8.2")
     ],
@@ -83,12 +82,11 @@ let package = Package(
             path: "Sources/TableProCommandLine",
             swiftSettings: appModuleSettings
         ),
-        // openapi.json is a copy of tablepro-cloud's api/v2.json; scripts/update-cloud-api.sh refreshes it.
+        // Local file schema shared by the macOS app and its tests.
         .target(
             name: "TableProCloudAPI",
             dependencies: [
-                .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime"),
-                .product(name: "OpenAPIURLSession", package: "swift-openapi-urlsession")
+                .product(name: "OpenAPIRuntime", package: "swift-openapi-runtime")
             ],
             path: "Sources/TableProCloudAPI",
             swiftSettings: appModuleSettings,

@@ -53,7 +53,6 @@ struct AppSettingsValueColorsTests {
                 makeNetworkMonitor: { nil },
                 columnLayouts: columnLayouts,
                 themeCatalog: catalog,
-                licenseGate: { nil },
                 pushRegistrar: .inert
             )
             subscription = events.valueColorSettingsChanged.sink { [weak self] in self?.sentEvents += 1 }
@@ -154,7 +153,6 @@ private extension AppServices {
             tagStorage: tagStorage,
             sshProfileStorage: sshProfileStorage,
             credentialProfileStorage: credentialProfileStorage,
-            featureAccess: featureAccess,
             syncMetadataStorage: syncMetadataStorage,
             favoritesExpansionState: favoritesExpansionState,
             linkedFolderWatcher: linkedFolderWatcher,
@@ -163,8 +161,7 @@ private extension AppServices {
             copilotService: copilotService,
             mcpServerManager: mcpServerManager,
             syncTracker: syncTracker,
-            welcomeRouter: welcomeRouter,
-            telemetry: telemetry
+            welcomeRouter: welcomeRouter
         )
     }
 }

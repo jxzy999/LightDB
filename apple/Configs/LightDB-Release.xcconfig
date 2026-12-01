@@ -1,0 +1,6 @@
+#include "Release.xcconfig"
+
+CODE_SIGN_STYLE = Manual
+DEVELOPMENT_TEAM = 2YWTP3P62D
+CODE_SIGN_IDENTITY = Developer ID Application: Nanjing Zhijian Technology Co.,Ltd. (2YWTP3P62D)
+ENABLE_HARDENED_RUNTIME = YES

@@ -67,9 +67,9 @@ internal enum TeamLibrarySyncDescription {
 
     static func failure(_ failure: TeamLibraryFailure) -> String {
         switch failure {
-        case .offline, .rateLimited, .server:
-            return String(format: String(localized: "%@ TablePro tries again shortly."), TeamLibraryPublishing.failureText(failure))
-        case .signedOut, .unreadable, .writeForbidden, .cursorRefused, .refused:
+        case .offline:
+            return String(format: String(localized: "%@ LightDB will try again shortly."), TeamLibraryPublishing.failureText(failure))
+        case .unreadable, .writeForbidden, .folderChanged, .fileConflict, .refused:
             return TeamLibraryPublishing.failureText(failure)
         }
     }

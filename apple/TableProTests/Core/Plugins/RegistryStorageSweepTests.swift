@@ -26,7 +26,7 @@ struct RegistryStorageSweepTests {
     func cacheOpensAtTheFileSystemPath() throws {
         try withBase { base in
             let directory = RegistryClient.cacheDirectory(
-                in: base.appendingPathComponent("Application Support/TablePro", isDirectory: true)
+                in: base.appendingPathComponent("Application Support/LightDB", isDirectory: true)
             )
             let cache = RegistryClient.makeCache(at: directory)
             _ = cache.currentDiskUsage
@@ -40,12 +40,12 @@ struct RegistryStorageSweepTests {
     func removesTheMisplacedCacheAndItsEmptyParents() throws {
         try withBase { base in
             let directory = RegistryClient.cacheDirectory(
-                in: base.appendingPathComponent("Application Support/TablePro", isDirectory: true)
+                in: base.appendingPathComponent("Application Support/LightDB", isDirectory: true)
             )
             try touch(directory.appendingPathComponent("Cache.db"))
             let encodedRoot = base.appendingPathComponent("Application%20Support", isDirectory: true)
-            try touch(encodedRoot.appendingPathComponent("TablePro/Registry/URLCache/Cache.db"))
-            try touch(encodedRoot.appendingPathComponent("TablePro/.DS_Store"))
+            try touch(encodedRoot.appendingPathComponent("LightDB/Registry/URLCache/Cache.db"))
+            try touch(encodedRoot.appendingPathComponent("LightDB/.DS_Store"))
 
             RegistryStorageSweep.removeMisplacedCache(for: directory)
 
@@ -59,15 +59,15 @@ struct RegistryStorageSweepTests {
     func keepsAnEncodedParentThatHoldsOtherFiles() throws {
         try withBase { base in
             let directory = RegistryClient.cacheDirectory(
-                in: base.appendingPathComponent("Application Support/TablePro", isDirectory: true)
+                in: base.appendingPathComponent("Application Support/LightDB", isDirectory: true)
             )
             let encodedRoot = base.appendingPathComponent("Application%20Support", isDirectory: true)
-            try touch(encodedRoot.appendingPathComponent("TablePro/Registry/URLCache/Cache.db"))
+            try touch(encodedRoot.appendingPathComponent("LightDB/Registry/URLCache/Cache.db"))
             try touch(encodedRoot.appendingPathComponent("OtherApp/Cache.db"))
 
             RegistryStorageSweep.removeMisplacedCache(for: directory)
 
-            #expect(!exists(encodedRoot.appendingPathComponent("TablePro")))
+            #expect(!exists(encodedRoot.appendingPathComponent("LightDB")))
             #expect(exists(encodedRoot.appendingPathComponent("OtherApp/Cache.db")))
         }
     }

@@ -76,11 +76,11 @@ final class WelcomeWindowUITests: UITestCase {
         // The Form builds every row, so the row reads without scrolling to it.
         let action = settings.descendants(matching: .any).matching(identifier: "software-update-action").firstMatch
         XCTAssertTrue(action.waitToExist(timeout: 10), "General must show the Software Update row")
-        XCTAssertEqual(action.label, "Check Now")
+        XCTAssertEqual(action.label, "View Releases on GitHub")
 
         let headline = settings.descendants(matching: .any).matching(identifier: "software-update-headline").firstMatch
         let headlineText = (headline.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? headline.label
-        XCTAssertTrue(headlineText.hasPrefix("TablePro "), "The row names the running version, it reads '\(headlineText)'")
+        XCTAssertTrue(headlineText.hasPrefix("LightDB "), "The row names the running version, it reads '\(headlineText)'")
 
         let retiredToggle = settings.descendants(matching: .any).matching(identifier: "welcome-version-info-toggle").firstMatch
         XCTAssertFalse(retiredToggle.exists, "The Welcome version switch is gone")

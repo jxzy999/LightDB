@@ -246,7 +246,7 @@ internal actor TabDiskActor {
 
     nonisolated private static func resolvedTabStateDirectory() -> URL {
         let appSupport = AppStorageEnvironment.shared.applicationSupportRoot
-        let baseDirectory = appSupport.appendingPathComponent("TablePro", isDirectory: true)
+        let baseDirectory = appSupport.appendingPathComponent("LightDB", isDirectory: true)
         return baseDirectory.appendingPathComponent("TabState", isDirectory: true)
     }
 

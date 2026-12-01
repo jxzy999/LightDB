@@ -46,7 +46,6 @@ struct DashboardTileSessionTurnTests {
                 gate: AlwaysAllowGate(),
                 forcesWrite: { _ in false },
                 safeModeLevel: { _ in .silent },
-                chartsAvailable: { false },
                 nullDisplay: { "NULL" },
                 storage: storage,
                 runsIn: { _ in checked }

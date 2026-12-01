@@ -107,6 +107,7 @@ struct KeychainItemScopeTests {
         KeychainHelper(
             service: "com.TablePro.tests.scope",
             followsPasswordSync: followsPasswordSync,
+            usesDataProtectionKeychain: true,
             passwordSyncSetting: { passwordSync },
             items: store
         )

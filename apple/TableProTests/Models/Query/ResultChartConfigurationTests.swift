@@ -141,8 +141,7 @@ struct ResultChartConfigurationTests {
                 tabId: tabId,
                 resultSetId: resultSetId,
                 dataRevision: 7,
-                resolved: configuration.resolved(in: columns),
-                isUnlocked: true
+                resolved: configuration.resolved(in: columns)
             )
         }
 

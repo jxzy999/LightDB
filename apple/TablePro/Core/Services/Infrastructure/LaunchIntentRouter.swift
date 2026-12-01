@@ -33,8 +33,8 @@ internal final class LaunchIntentRouter {
             case .openConnectionShare(let url):
                 WelcomeRouter.shared.routeShare(url)
 
-            case .openSharedLink(let token):
-                await SharedLinkOpener.shared.open(token: token)
+            case .openSharedFile(let url):
+                await SharedLinkOpener.shared.open(file: url)
 
             case .pairIntegration(let request):
                 try await MCPPairingService.shared.startPairing(request)
@@ -164,9 +164,9 @@ internal final class LaunchIntentRouter {
         case .openConnection, .openTable, .openQuery, .openAgentSession, .openDatabaseURL,
              .openDatabaseFile, .reopenClosedTab:
             title = String(localized: "Connection Failed")
-        case .openSQLFile, .openDataFile:
+        case .openSQLFile, .openDataFile, .openSharedFile:
             title = String(localized: "Could Not Open File")
-        case .importConnection, .openConnectionShare, .openSharedLink, .startMCPServer, .openSettings:
+        case .importConnection, .openConnectionShare, .startMCPServer, .openSettings:
             title = String(localized: "Action Failed")
         }
         if presentRecoverableError(error, for: intent, title: title) { return }

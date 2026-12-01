@@ -63,7 +63,7 @@ struct MainMenuBuildPurityTests {
     @Test("The menus to register are the bar's own Services, Window and Help menus")
     func registeredMenusBelongToTheBar() throws {
         let built = MainMenuBuilder.build(keyboard: KeyboardSettings())
-        let app = try #require(submenu(titled: "TablePro", in: built.bar))
+        let app = try #require(submenu(titled: "LightDB", in: built.bar))
         let services = try #require(app.items.first { $0.title == String(localized: "Services") }?.submenu)
 
         #expect(built.servicesMenu === services)
@@ -74,7 +74,7 @@ struct MainMenuBuildPurityTests {
     @Test("The installed bar registers its own Window, Help and Services menus with NSApp")
     func installRegistersTheBarsMenus() throws {
         let bar = try #require(NSApp.mainMenu)
-        let app = try #require(submenu(titled: "TablePro", in: bar))
+        let app = try #require(submenu(titled: "LightDB", in: bar))
         let services = try #require(app.items.first { $0.title == String(localized: "Services") }?.submenu)
 
         #expect(NSApp.servicesMenu === services)

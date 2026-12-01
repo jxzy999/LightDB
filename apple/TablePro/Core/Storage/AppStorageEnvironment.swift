@@ -12,7 +12,7 @@ import TableProPluginKit
 internal final class AppStorageEnvironment: @unchecked Sendable {
     internal static let shared = AppStorageEnvironment.resolve()
 
-    /// Every store appends its own `TablePro/...` subpath, so moving the root moves all of them.
+    /// Every store appends its own `LightDB/...` subpath, so moving the root moves all of them.
     internal let applicationSupportRoot: URL
     internal let defaults: UserDefaults
     internal let keychain: any KeychainStoring
@@ -22,7 +22,7 @@ internal final class AppStorageEnvironment: @unchecked Sendable {
     internal let defaultsSuiteName: String?
 
     internal var supportDirectory: URL {
-        applicationSupportRoot.appendingPathComponent("TablePro", isDirectory: true)
+        applicationSupportRoot.appendingPathComponent("LightDB", isDirectory: true)
     }
 
     // Nil means the user's Trash. A sandboxed run keeps what it trashes inside the sandbox, so a
@@ -113,7 +113,7 @@ internal final class AppStorageEnvironment: @unchecked Sendable {
 
     /// Fatal rather than a fallback, which would turn a broken test setup into a polluted real store.
     private static func isolated(at root: URL, isUnitTestHost: Bool) -> AppStorageEnvironment {
-        let supportDirectory = root.appendingPathComponent("TablePro", isDirectory: true)
+        let supportDirectory = root.appendingPathComponent("LightDB", isDirectory: true)
         do {
             // The Unit plan reuses one sandbox path per checkout, so every host launch starts empty.
             if isUnitTestHost, FileManager.default.fileExists(atPath: supportDirectory.path) {

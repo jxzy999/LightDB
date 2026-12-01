@@ -48,7 +48,7 @@ struct AppLanguageTests {
             guard parent != directory else { throw CocoaError(.fileNoSuchFile) }
             directory = parent
         }
-        let data = try Data(contentsOf: directory.appendingPathComponent("TablePro/Resources/Localizable.xcstrings"))
+        let data = try Data(contentsOf: directory.appendingPathComponent("LightDB/Resources/Localizable.xcstrings"))
         let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         return try #require(root["strings"] as? [String: [String: Any]])
     }
@@ -63,7 +63,6 @@ struct GeneralSettingsBoolSettingTests {
     }
 
     static let settings = [
-        BoolSetting(key: "shareAnalytics", defaultValue: true),
         BoolSetting(key: "showRecentTables", defaultValue: false),
         BoolSetting(key: "showObjectComments", defaultValue: true),
         BoolSetting(key: "showObjectIcons", defaultValue: true),

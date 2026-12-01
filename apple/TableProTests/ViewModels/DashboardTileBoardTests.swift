@@ -40,7 +40,7 @@ struct DashboardTileBoardTests {
             return ServerDashboardTileStorage(defaults: { defaults })
         }
 
-        func makeBoard(databaseType: DatabaseType = .postgresql, chartsAvailable: Bool = true) -> DashboardTileBoard {
+        func makeBoard(databaseType: DatabaseType = .postgresql) -> DashboardTileBoard {
             let environment = DashboardTileBoard.Environment(
                 loadCatalog: { _ in
                     self.loads += 1
@@ -50,7 +50,6 @@ struct DashboardTileBoardTests {
                 gate: gate,
                 forcesWrite: { _ in false },
                 safeModeLevel: { _ in self.safeModeLevel },
-                chartsAvailable: { chartsAvailable },
                 nullDisplay: { "NULL" },
                 storage: storage,
                 now: { self.clock },
@@ -434,31 +433,24 @@ struct DashboardTileBoardTests {
         #expect(table.totalRowCount == DashboardTileTable.rowCap)
     }
 
-    @Test("A series over time draws a line, and without the chart license shows a table")
-    func lineChartFollowsTheLicense() async throws {
+    @Test("A series over time draws a line chart")
+    func seriesOverTimeShowsChart() async throws {
         let saved = favorite("SELECT date_trunc('hour', created_at) AS hour, count(*) FROM jobs GROUP BY 1")
         let rows: [[PluginCellValue]] = [["2026-10-21 10:00:00", "4"], ["2026-10-21 11:00:00", "9"]]
         let types: [ColumnType] = [.timestamp(rawType: "timestamp"), .integer(rawType: "bigint")]
 
-        for chartsAvailable in [true, false] {
-            let fixture = try Fixture(favorites: [saved])
-            fixture.answer = { _ in Fixture.result(columns: ["hour", "count"], types: types, rows: rows) }
-            let board = fixture.makeBoard(chartsAvailable: chartsAvailable)
-            board.add(favoriteId: saved.id)
-            let tile = try #require(board.tiles.first)
-            try await waitUntil { board.state(for: tile.id).display != nil }
+        let fixture = try Fixture(favorites: [saved])
+        fixture.answer = { _ in Fixture.result(columns: ["hour", "count"], types: types, rows: rows) }
+        let board = fixture.makeBoard()
+        board.add(favoriteId: saved.id)
+        let tile = try #require(board.tiles.first)
+        try await waitUntil { board.state(for: tile.id).display != nil }
 
-            switch board.state(for: tile.id).display {
-            case .lineChart(let projection, let isTruncated):
-                #expect(chartsAvailable)
-                #expect(!isTruncated)
-                #expect(projection.points.count == 2)
-            case .table(let table):
-                #expect(!chartsAvailable)
-                #expect(table.rows.count == 2)
-            default:
-                Issue.record("Expected a chart or a table")
-            }
+        guard case .lineChart(let projection, let isTruncated) = board.state(for: tile.id).display else {
+            Issue.record("Expected a line chart")
+            return
         }
+        #expect(!isTruncated)
+        #expect(projection.points.count == 2)
     }
 }

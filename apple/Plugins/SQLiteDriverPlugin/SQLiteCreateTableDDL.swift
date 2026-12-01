@@ -78,9 +78,16 @@ nonisolated internal func sqliteIndexRefusal(_ index: PluginIndexDefinition) -> 
 nonisolated internal func sqliteCreateTableSQL(definition: PluginCreateTableDefinition) -> String? {
     guard !definition.columns.isEmpty, definition.columns.allSatisfy({ sqliteColumnRefusal($0) == nil }) else { return nil }
 
-    let declaredKey = Set(definition.primaryKeyColumns)
-    let keyColumns = definition.columns.filter { $0.isPrimaryKey || declaredKey.contains($0.name) }
+    let declaredKey = definition.primaryKeyColumns
+    let members = Set(declaredKey)
+    let ordered = declaredKey.compactMap { name in definition.columns.first { $0.name == name } }
+    guard ordered.count == declaredKey.count, members.count == declaredKey.count else { return nil }
+    let keyColumns = ordered + definition.columns.filter { $0.isPrimaryKey && !members.contains($0.name) }
     let inlineKeyColumn = keyColumns.count == 1 ? keyColumns.first?.name : nil
+    guard keyColumns.allSatisfy({ $0.generationExpression?.nilIfEmpty == nil }),
+          definition.columns.filter(\.autoIncrement).allSatisfy({
+              $0.name == inlineKeyColumn && $0.dataType.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("INTEGER") == .orderedSame
+          }) else { return nil }
 
     var parts = definition.columns.map {
         sqliteColumnDefinitionSQL($0, isInlinePrimaryKey: $0.name == inlineKeyColumn)

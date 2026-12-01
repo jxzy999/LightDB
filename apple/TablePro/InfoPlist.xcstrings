@@ -58,7 +58,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "TablePro"
+            "value" : "LightDB"
           }
         }
       },
@@ -71,7 +71,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "TablePro"
+            "value" : "LightDB"
           }
         }
       },
@@ -137,6 +137,86 @@
         }
       }
     },
+    "LightDB Connection" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion LightDB"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 연결"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB Bağlantısı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kết nối LightDB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 連線"
+          }
+        }
+      }
+    },
+    "LightDB Filter Row" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligne de filtre LightDB"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 필터 행"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB Filtre Satırı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hàng lọc LightDB"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 筛选行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LightDB 篩選列"
+          }
+        }
+      }
+    },
     "NSDesktopFolderUsageDescription" : {
       "comment" : "Privacy - Desktop Folder Usage Description",
       "extractionState" : "manual",
@@ -144,43 +224,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro reads database settings from the project folder you choose."
+            "value" : "LightDB reads database settings from the project folder you choose."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro lit les réglages de base de données dans le dossier de projet que vous choisissez."
+            "value" : "LightDB lit les réglages de base de données dans le dossier de projet que vous choisissez."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro는 선택한 프로젝트 폴더에서 데이터베이스 설정을 읽습니다."
+            "value" : "LightDB는 선택한 프로젝트 폴더에서 데이터베이스 설정을 읽습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro, seçtiğiniz proje klasöründen veritabanı ayarlarını okur."
+            "value" : "LightDB, seçtiğiniz proje klasöründen veritabanı ayarlarını okur."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro đọc cài đặt cơ sở dữ liệu từ thư mục dự án bạn chọn."
+            "value" : "LightDB đọc cài đặt cơ sở dữ liệu từ thư mục dự án bạn chọn."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 会从你选择的项目文件夹中读取数据库设置。"
+            "value" : "LightDB 会从你选择的项目文件夹中读取数据库设置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 會從你選擇的專案資料夾中讀取資料庫設定。"
+            "value" : "LightDB 會從你選擇的專案資料夾中讀取資料庫設定。"
           }
         }
       }
@@ -192,43 +272,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro reads database settings from the project folder you choose."
+            "value" : "LightDB reads database settings from the project folder you choose."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro lit les réglages de base de données dans le dossier de projet que vous choisissez."
+            "value" : "LightDB lit les réglages de base de données dans le dossier de projet que vous choisissez."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro는 선택한 프로젝트 폴더에서 데이터베이스 설정을 읽습니다."
+            "value" : "LightDB는 선택한 프로젝트 폴더에서 데이터베이스 설정을 읽습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro, seçtiğiniz proje klasöründen veritabanı ayarlarını okur."
+            "value" : "LightDB, seçtiğiniz proje klasöründen veritabanı ayarlarını okur."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro đọc cài đặt cơ sở dữ liệu từ thư mục dự án bạn chọn."
+            "value" : "LightDB đọc cài đặt cơ sở dữ liệu từ thư mục dự án bạn chọn."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 会从你选择的项目文件夹中读取数据库设置。"
+            "value" : "LightDB 会从你选择的项目文件夹中读取数据库设置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 會從你選擇的專案資料夾中讀取資料庫設定。"
+            "value" : "LightDB 會從你選擇的專案資料夾中讀取資料庫設定。"
           }
         }
       }
@@ -240,43 +320,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro reads database settings from the project folder you choose."
+            "value" : "LightDB reads database settings from the project folder you choose."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro lit les réglages de base de données dans le dossier de projet que vous choisissez."
+            "value" : "LightDB lit les réglages de base de données dans le dossier de projet que vous choisissez."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro는 선택한 프로젝트 폴더에서 데이터베이스 설정을 읽습니다."
+            "value" : "LightDB는 선택한 프로젝트 폴더에서 데이터베이스 설정을 읽습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro, seçtiğiniz proje klasöründen veritabanı ayarlarını okur."
+            "value" : "LightDB, seçtiğiniz proje klasöründen veritabanı ayarlarını okur."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro đọc cài đặt cơ sở dữ liệu từ thư mục dự án bạn chọn."
+            "value" : "LightDB đọc cài đặt cơ sở dữ liệu từ thư mục dự án bạn chọn."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 会从你选择的项目文件夹中读取数据库设置。"
+            "value" : "LightDB 会从你选择的项目文件夹中读取数据库设置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 會從你選擇的專案資料夾中讀取資料庫設定。"
+            "value" : "LightDB 會從你選擇的專案資料夾中讀取資料庫設定。"
           }
         }
       }
@@ -288,43 +368,43 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro connects to database servers and SSH tunnels running on your local network, including Bonjour (.local) hostnames."
+            "value" : "LightDB connects to database servers and SSH tunnels running on your local network, including Bonjour (.local) hostnames."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro se connecte aux serveurs de bases de données et aux tunnels SSH de votre réseau local, y compris les noms d’hôte Bonjour (.local)."
+            "value" : "LightDB se connecte aux serveurs de bases de données et aux tunnels SSH de votre réseau local, y compris les noms d’hôte Bonjour (.local)."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro는 Bonjour(.local) 호스트 이름을 포함하여 로컬 네트워크에서 실행되는 데이터베이스 서버 및 SSH 터널에 연결합니다."
+            "value" : "LightDB는 Bonjour(.local) 호스트 이름을 포함하여 로컬 네트워크에서 실행되는 데이터베이스 서버 및 SSH 터널에 연결합니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro, Bonjour (.local) sunucu adları dahil olmak üzere yerel ağınızda çalışan veritabanı sunucularına ve SSH tünellerine bağlanır."
+            "value" : "LightDB, Bonjour (.local) sunucu adları dahil olmak üzere yerel ağınızda çalışan veritabanı sunucularına ve SSH tünellerine bağlanır."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro kết nối tới các máy chủ cơ sở dữ liệu và SSH tunnel chạy trên mạng cục bộ của bạn, bao gồm cả tên máy Bonjour (.local)."
+            "value" : "LightDB kết nối tới các máy chủ cơ sở dữ liệu và SSH tunnel chạy trên mạng cục bộ của bạn, bao gồm cả tên máy Bonjour (.local)."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 会连接到运行在你本地网络上的数据库服务器和 SSH 隧道，包括 Bonjour（.local）主机名。"
+            "value" : "LightDB 会连接到运行在你本地网络上的数据库服务器和 SSH 隧道，包括 Bonjour（.local）主机名。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TablePro 會連線到執行在你區域網路上的資料庫伺服器和 SSH 通道，包括 Bonjour（.local）主機名稱。"
+            "value" : "LightDB 會連線到執行在你區域網路上的資料庫伺服器和 SSH 通道，包括 Bonjour（.local）主機名稱。"
           }
         }
       }
@@ -455,46 +535,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TablePro 連線"
-          }
-        }
-      }
-    },
-    "TablePro Filter Row" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ligne de filtre TablePro"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TablePro 필터 행"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TablePro Filtre Satırı"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hàng lọc TablePro"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TablePro 筛选行"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TablePro 篩選列"
           }
         }
       }

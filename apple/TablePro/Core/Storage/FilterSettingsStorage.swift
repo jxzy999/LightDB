@@ -616,7 +616,7 @@ final class FilterSettingsStorage: TableScopedSettingsStore {
     private static func resolvedFilterStateDirectory() -> URL {
         let appSupport = AppStorageEnvironment.shared.applicationSupportRoot
         return appSupport
-            .appendingPathComponent("TablePro", isDirectory: true)
+            .appendingPathComponent("LightDB", isDirectory: true)
             .appendingPathComponent("FilterState", isDirectory: true)
     }
 

@@ -10,7 +10,7 @@ import os
 import TableProMySQLCore
 import TableProPluginKit
 
-final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
+final class MySQLPluginDriver: PluginAtomicPrimaryKeyAlter, @unchecked Sendable {
     private let config: DriverConnectionConfig
     private var mariadbConnection: MariaDBPluginConnection?
     private var _serverVersion: String?
@@ -1356,16 +1356,39 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func generateModifyPrimaryKeySQL(table: String, oldColumns: [String], newColumns: [String], constraintName: String?) -> [String]? {
         guard !flavor.isDatabend else { return nil }
-        let tableName = quoteIdentifier(table)
-        var stmts: [String] = []
+        var clauses: [String] = []
         if !oldColumns.isEmpty {
-            stmts.append("ALTER TABLE \(tableName) DROP PRIMARY KEY")
+            clauses.append("DROP PRIMARY KEY")
         }
         if !newColumns.isEmpty {
-            let cols = newColumns.map { quoteIdentifier($0) }.joined(separator: ", ")
-            stmts.append("ALTER TABLE \(tableName) ADD PRIMARY KEY (\(cols))")
+            let columns = newColumns.map(quoteIdentifier).joined(separator: ", ")
+            clauses.append("ADD PRIMARY KEY (\(columns))")
         }
-        return stmts.isEmpty ? nil : stmts
+        guard !clauses.isEmpty else { return nil }
+        return ["ALTER TABLE \(quoteIdentifier(table)) \(clauses.joined(separator: ", "))"]
+    }
+
+    func replacePrimaryKey(table: String, schema: String?, columns: [String], source: PluginPrimaryKeySource) -> String? {
+        guard !flavor.isDatabend, !columns.isEmpty, let key = mysqlReplacementPrimaryKeyClause(columns: columns, source: source) else { return nil }
+        return "ALTER TABLE \(qualifiedIdentifier(schema: schema, name: table)) DROP PRIMARY KEY, ADD PRIMARY KEY \(key)"
+    }
+
+    func combinePrimaryKeyAlter(table: String, schema: String?, statements: [String], protectsNullableKeyColumns: Bool) -> String? {
+        guard !flavor.isDatabend, !statements.isEmpty else { return nil }
+        let qualified = "ALTER TABLE \(qualifiedIdentifier(schema: schema, name: table)) "
+        let unqualified = "ALTER TABLE \(quoteIdentifier(table)) "
+        var clauses: [Substring] = []
+        for statement in statements {
+            let prefix = statement.hasPrefix(qualified) ? qualified : unqualified
+            guard statement.hasPrefix(prefix) else { return nil }
+            var clause = statement.dropFirst(prefix.count)
+            if clause.last == ";" { clause = clause.dropLast() }
+            guard !clause.isEmpty else { return nil }
+            clauses.append(clause)
+        }
+        // The COPY algorithm can silently replace existing NULL key values with type defaults.
+        if protectsNullableKeyColumns { clauses.append("ALGORITHM=INPLACE") }
+        return qualified + clauses.joined(separator: ", ")
     }
 
     // MARK: - Column Reorder DDL

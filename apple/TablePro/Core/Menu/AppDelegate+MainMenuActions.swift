@@ -1,5 +1,4 @@
 import AppKit
-import TableProHTTP
 
 /// Commands that belong to the app rather than to any one window. They sit on the
 /// app delegate because it is the last link in the responder chain, so they stay
@@ -13,10 +12,6 @@ extension AppDelegate: NSMenuItemValidation {
         AcknowledgementsWindowController.present()
     }
 
-    @objc func showSupport(_ sender: Any?) {
-        SupportWindowController.present()
-    }
-
     @objc func showWelcomeSheet(_ sender: Any?) {
         WelcomeRouter.shared.route(.showWelcomeSheet)
     }
@@ -25,8 +20,12 @@ extension AppDelegate: NSMenuItemValidation {
         UpdateCenter.shared.performPrimaryAction()
     }
 
-    @objc func manageSharedLinks(_ sender: Any?) {
-        _ = WebPageOpener.open(AccountServices.shared.configuration.portalSharedLinks, scope: .httpsOrLoopbackHTTP)
+    @objc func openSharedFile(_ sender: Any?) {
+        SharedLinkOpener.shared.chooseFile()
+    }
+
+    @objc func manageTeamLibraryFolders(_ sender: Any?) {
+        TeamLibrarySync.shared.manageFolders()
     }
 
     @objc func openMCPActivity(_ sender: Any?) {
@@ -58,7 +57,7 @@ extension AppDelegate: NSMenuItemValidation {
     }
 
     @objc func compareAndSyncDatabases(_ sender: Any?) {
-        CompareSyncLauncher.open()
+        WindowOpener.shared.openCompareSync()
     }
 
     @objc func reopenClosedTab(_ sender: Any?) {
@@ -97,10 +96,6 @@ extension AppDelegate: NSMenuItemValidation {
         SampleDatabaseLauncher.reset()
     }
 
-    @objc func openWebsite(_ sender: Any?) {
-        open(MainMenuLink.website)
-    }
-
     @objc func openDocumentation(_ sender: Any?) {
         open(MainMenuLink.documentation)
     }
@@ -110,7 +105,7 @@ extension AppDelegate: NSMenuItemValidation {
     }
 
     @objc func openChangelog(_ sender: Any?) {
-        WhatsNewWindowController.present()
+        open(MainMenuLink.changelog)
     }
 
     @objc func openGitHubRepository(_ sender: Any?) {
@@ -154,12 +149,11 @@ extension AppDelegate: NSMenuItemValidation {
 }
 
 enum MainMenuLink {
-    static let changelog = "https://docs.tablepro.app/changelog"
-    static let website = "https://tablepro.app"
+    static let changelog = "https://github.com/jxzy999/LightDB/releases"
     static let documentation = "https://docs.tablepro.app"
     static let integrations = "https://tablepro.app/integrations"
-    static let repository = "https://github.com/TableProApp/TablePro"
-    static let issues = "https://github.com/TableProApp/TablePro/issues"
+    static let repository = "https://github.com/jxzy999/LightDB"
+    static let issues = "https://github.com/jxzy999/LightDB/issues"
 }
 
 /// The About panel's credits line, kept out of the delegate so the menu action stays
@@ -172,10 +166,9 @@ enum AboutPanelCredits {
         ]
         let credits = NSMutableAttributedString()
         let links: [(String, String)] = [
-            ("Website", MainMenuLink.website),
             ("GitHub", MainMenuLink.repository),
-            (String(localized: "Documentation"), MainMenuLink.documentation),
-            (String(localized: "Sponsor"), SupportLinks.sponsors(.aboutPanel).absoluteString)
+            ("AGPL-3.0-or-later", MainMenuLink.repository + "/blob/lightdb/LICENSE"),
+            (String(localized: "Documentation"), MainMenuLink.documentation)
         ]
         for (index, link) in links.enumerated() {
             if index > 0 {

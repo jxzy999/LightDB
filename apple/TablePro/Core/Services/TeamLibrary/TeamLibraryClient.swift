@@ -1,185 +1,187 @@
-//
-//  TeamLibraryClient.swift
-//  TablePro
-//
-
+import Darwin
 import Foundation
 import TableProCloudAPI
 
 internal enum TeamLibraryFailure: Error, Equatable, Sendable {
     case offline
-    // The 429's Retry-After, when it carried one.
-    case rateLimited(retryAfter: Duration?)
-    case server
-    case signedOut
-    // No seat, the team's plan lacks team_library, or the team is gone: the library is not this account's to read.
     case unreadable
     case writeForbidden
-    // The pull's 422: the server cannot decode the cursor.
-    case cursorRefused
-    // The server refused the push as sent (422, 413); sending it again changes nothing. Names the refused item when
-    // the server points at one.
+    case fileConflict
+    case folderChanged
     case refused(String?)
 
-    // The case alone: a refusal carries the name of someone's saved item.
-    var logName: String {
-        switch self {
-        case .offline: "offline"
-        case .rateLimited: "rateLimited"
-        case .server: "server"
-        case .signedOut: "signedOut"
-        case .unreadable: "unreadable"
-        case .writeForbidden: "writeForbidden"
-        case .cursorRefused: "cursorRefused"
-        case .refused: "refused"
-        }
-    }
-
-    var isRetryable: Bool {
-        switch self {
-        case .offline, .rateLimited, .server:
-            return true
-        case .signedOut, .unreadable, .writeForbidden, .cursorRefused, .refused:
-            return false
-        }
-    }
-
-    static func from(_ error: AccountError) -> TeamLibraryFailure {
-        switch error {
-        case .signedOut:
-            return .signedOut
-        case .server(let status, _) where status == 401:
-            return .signedOut
-        case .server(let status, _) where status == 429:
-            return .rateLimited(retryAfter: nil)
-        case .server(let status, _) where status >= 500:
-            return .server
-        case .server:
-            return .refused(nil)
-        default:
-            return .offline
-        }
-    }
+    var isRetryable: Bool { self == .offline }
 }
 
-internal struct TeamLibraryPage: Sendable {
-    let changes: [TeamLibraryChange]
-    let cursor: String
-    let hasMore: Bool
+internal struct TeamLibraryFolder: Codable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let bookmark: Data
+
+    func resolve() throws -> URL {
+        var stale = false
+        return try URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+                       relativeTo: nil, bookmarkDataIsStale: &stale)
+    }
 }
 
 internal enum TeamLibraryPushAnswer: Sendable {
     case results([Components.Schemas.LibraryResult])
-    // A 422 naming one change by its place in the batch: the server applied none of the batch.
     case refusedChange(Int)
 }
 
-// The /v2 team library calls through the generated client, which carries the session's access token.
-internal struct TeamLibraryClient: Sendable {
-    static let pageSize: Int64 = 500
+internal enum TeamLibraryClient {
+    static let fileName = "LightDB Library.json"
+    private static let maxFileBytes = 32 * 1_024 * 1_024
 
-    let api: any APIProtocol
-
-    // GET /v2/me starts every sync and counts against the same limit as the library calls, so its 429 keeps Retry-After.
-    func profile() async throws(TeamLibraryFailure) -> AccountProfile {
-        do {
-            let output = try await api.getMe()
-            if case .tooManyRequests(let answer) = output {
-                throw TeamLibraryFailure.rateLimited(retryAfter: Self.delay(seconds: answer.headers.retryAfter))
-            }
-            return try AccountProfile.read(output)
-        } catch let failure as TeamLibraryFailure {
-            throw failure
-        } catch {
-            throw TeamLibraryFailure.from(AccountError.from(error))
-        }
+    private struct Document: Codable {
+        let format: Int
+        let id: UUID
+        var revision: Int64
+        var items: [TeamLibraryChange]
     }
 
-    func pull(teamID: String, cursor: String?) async throws(TeamLibraryFailure) -> TeamLibraryPage {
-        do {
-            switch try await api.listLibraryChanges(
-                path: .init(teamId: teamID),
-                query: .init(cursor: cursor, limit: Self.pageSize)
-            ) {
-            case .ok(let answer):
-                let body = try answer.body.json
-                return TeamLibraryPage(changes: body.changes, cursor: body.cursor, hasMore: body.hasMore)
-            case .unauthorized:
-                throw TeamLibraryFailure.signedOut
-            case .forbidden, .notFound:
-                throw TeamLibraryFailure.unreadable
-            case .unprocessableContent:
-                throw TeamLibraryFailure.cursorRefused
-            case .tooManyRequests(let answer):
-                throw TeamLibraryFailure.rateLimited(retryAfter: Self.delay(seconds: answer.headers.retryAfter))
-            case .internalServerError:
-                throw TeamLibraryFailure.server
-            case .undocumented(let status, _):
-                throw Self.undocumented(status)
-            }
-        } catch let failure as TeamLibraryFailure {
-            throw failure
-        } catch {
-            throw TeamLibraryFailure.from(AccountError.from(error))
-        }
-    }
-
-    func push(teamID: String, edits: [TeamLibraryEdit]) async throws(TeamLibraryFailure) -> TeamLibraryPushAnswer {
-        do {
-            switch try await api.pushLibraryChanges(
-                path: .init(teamId: teamID),
-                body: .json(.init(changes: edits))
-            ) {
-            case .ok(let answer):
-                // The answer's cursor is never adopted: it covers other writers' commits too.
-                return .results(try answer.body.json.results)
-            case .unauthorized:
-                throw TeamLibraryFailure.signedOut
-            case .forbidden(let answer):
-                let problem = try answer.body.applicationProblemJson
-                throw problem.code == "library_write_forbidden" ? TeamLibraryFailure.writeForbidden : .unreadable
-            case .notFound:
-                throw TeamLibraryFailure.unreadable
-            case .contentTooLarge:
-                throw TeamLibraryFailure.refused(nil)
-            case .unprocessableContent(let answer):
-                let problem = try answer.body.applicationProblemJson
-                guard let index = Self.changeIndex(in: problem.errors?.first?.location) else {
-                    throw TeamLibraryFailure.refused(nil)
+    @concurrent
+    static func register(_ directory: URL) async throws -> TeamLibraryFolder {
+        let accessed = directory.startAccessingSecurityScopedResource()
+        defer { if accessed { directory.stopAccessingSecurityScopedResource() } }
+        let target = directory.appendingPathComponent(fileName)
+        let document: Document
+        if FileManager.default.fileExists(atPath: target.path) {
+            document = try LightDBFileIO.coordinate(target, writing: false) { try read($0) }
+        } else {
+            document = try LightDBFileIO.coordinate(target, writing: true) { url in
+                try locked(url) {
+                    if FileManager.default.fileExists(atPath: url.path) { return try read(url) }
+                    let created = Document(format: 1, id: UUID(), revision: 0, items: [])
+                    // Another app may have placed a file here since the directory was chosen.
+                    try JSONEncoder().encode(created).write(to: url, options: .withoutOverwriting)
+                    return created
                 }
-                return .refusedChange(index)
-            case .tooManyRequests(let answer):
-                throw TeamLibraryFailure.rateLimited(retryAfter: Self.delay(seconds: answer.headers.retryAfter))
-            case .internalServerError:
-                throw TeamLibraryFailure.server
-            case .undocumented(let status, _):
-                throw Self.undocumented(status)
             }
-        } catch let failure as TeamLibraryFailure {
-            throw failure
+        }
+        return TeamLibraryFolder(
+            id: document.id.uuidString, name: directory.lastPathComponent,
+            bookmark: try directory.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        )
+    }
+
+    struct Snapshot: Sendable {
+        let items: [TeamLibraryChange]
+        let revision: String
+        let writable: Bool
+    }
+
+    @concurrent
+    static func pull(_ folder: TeamLibraryFolder) async throws(TeamLibraryFailure) -> Snapshot {
+        do {
+            let directory = try folder.resolve()
+            let url = directory.appendingPathComponent(fileName)
+            return try LightDBFileIO.coordinate(url, writing: false) { file in
+                let doc = try read(file)
+                guard doc.id.uuidString == folder.id else { throw TeamLibraryFailure.folderChanged }
+                return Snapshot(items: doc.items, revision: String(doc.revision),
+                                writable: FileManager.default.isWritableFile(atPath: directory.path)
+                                    && FileManager.default.isWritableFile(atPath: file.path))
+            }
         } catch {
-            throw TeamLibraryFailure.from(AccountError.from(error))
+            throw mapped(error)
         }
     }
 
-    // "body.changes[3].data.password" names change 3.
-    static func changeIndex(in location: String?) -> Int? {
-        guard let location, location.hasPrefix("body.changes["),
-              let close = location.firstIndex(of: "]")
-        else { return nil }
-        return Int(location[location.index(location.startIndex, offsetBy: "body.changes[".count)..<close])
-    }
-
-    private static func delay(seconds: Int?) -> Duration? {
-        guard let seconds, seconds > 0 else { return nil }
-        return .seconds(seconds)
-    }
-
-    private static func undocumented(_ status: Int) -> TeamLibraryFailure {
-        switch status {
-        case 429: .rateLimited(retryAfter: nil)
-        case 500...: .server
-        default: .refused(nil)
+    @concurrent
+    static func push(_ edits: [TeamLibraryEdit], to folder: TeamLibraryFolder) async throws(TeamLibraryFailure) -> TeamLibraryPushAnswer {
+        do {
+            let url = try folder.resolve().appendingPathComponent(fileName)
+            return try LightDBFileIO.coordinate(url, writing: true) { file in
+                try locked(file) {
+                    var document = try read(file)
+                    guard document.id.uuidString == folder.id else { throw TeamLibraryFailure.folderChanged }
+                    var items = Dictionary(document.items.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+                    var results: [Components.Schemas.LibraryResult] = []
+                    let previous = document.revision
+                    for (index, edit) in edits.enumerated() {
+                        if let values = edit.data?.additionalProperties,
+                           TeamLibraryPayload.byteCount(of: values) > TeamLibrarySync.maxItemBytes || TeamLibraryPayload.containsSecretFields(values) {
+                            return .refusedChange(index)
+                        }
+                        let key = TeamLibraryKey(edit)
+                        let existing = items[key]
+                        guard existing?.version == edit.baseVersion else {
+                            results.append(.init(clientId: edit.clientId, current: existing, kind: key.kind,
+                                                 status: "conflict", version: existing?.version ?? 0))
+                            continue
+                        }
+                        guard document.revision < Int64.max else { throw TeamLibraryFailure.unreadable }
+                        document.revision += 1
+                        let change = TeamLibraryChange(
+                            clientId: edit.clientId, data: edit.data.map { .init(additionalProperties: $0.additionalProperties) },
+                            deleted: edit.op == .delete, kind: key.kind, updatedAt: Date(), version: document.revision
+                        )
+                        items[key] = change
+                        results.append(.init(clientId: edit.clientId, kind: key.kind, status: "applied", version: change.version))
+                    }
+                    if document.revision != previous {
+                        document.items = items.values.sorted { ($0.kind, $0.clientId) < ($1.kind, $1.clientId) }
+                        try save(document, to: file)
+                    }
+                    return .results(results)
+                }
+            }
+        } catch {
+            throw mapped(error)
         }
+    }
+
+    private static func read(_ url: URL) throws -> Document {
+        if NSFileVersion.unresolvedConflictVersionsOfItem(at: url)?.isEmpty == false {
+            throw TeamLibraryFailure.fileConflict
+        }
+        let data = try LightDBFileIO.read(url, limit: maxFileBytes)
+        let document = try JSONDecoder().decode(Document.self, from: data)
+        guard document.format == 1, document.revision >= 0,
+              document.items.allSatisfy({ $0.version >= 0 && $0.version <= document.revision }),
+              Set(document.items.map(\.key)).count == document.items.count else { throw TeamLibraryFailure.unreadable }
+        for item in document.items {
+            if let values = item.dataValues, TeamLibraryPayload.containsSecretFields(values) {
+                throw TeamLibraryFailure.unreadable
+            }
+        }
+        return document
+    }
+
+    private static func save(_ document: Document, to url: URL) throws {
+        let data = try JSONEncoder().encode(document)
+        guard data.count <= maxFileBytes else { throw TeamLibraryFailure.refused(nil) }
+        try data.write(to: url, options: .atomic)
+    }
+
+    // Coordination serializes local file providers. A stable, separate lock also serializes
+    // different Macs writing an SMB folder while the JSON inode is replaced atomically.
+    private static func locked<T>(_ url: URL, _ operation: () throws -> T) throws -> T {
+        let lockURL = url.deletingLastPathComponent().appendingPathComponent(".lightdb-library.lock")
+        let flags = O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
+        var fd = open(lockURL.path, O_RDWR | O_CREAT | flags, 0o666)
+        if fd < 0, errno == EACCES {
+            fd = open(lockURL.path, O_RDONLY | flags)
+        }
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw TeamLibraryFailure.unreadable }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw TeamLibraryFailure.offline }
+        return try operation()
+    }
+
+    private static func mapped(_ error: Error) -> TeamLibraryFailure {
+        if let error = error as? TeamLibraryFailure { return error }
+        if error is DecodingError { return .unreadable }
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain,
+           nsError.code == NSFileWriteNoPermissionError { return .writeForbidden }
+        if nsError.domain == NSPOSIXErrorDomain,
+           [Int(EACCES), Int(EPERM), Int(EROFS)].contains(nsError.code) { return .writeForbidden }
+        if nsError.domain == NSCocoaErrorDomain, nsError.code == NSFileReadTooLargeError { return .unreadable }
+        return .offline
     }
 }

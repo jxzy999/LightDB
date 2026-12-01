@@ -170,7 +170,6 @@ struct SyncCoordinatorSQLFavoritePullTests {
             tagStorage: live.tagStorage,
             sshProfileStorage: live.sshProfileStorage,
             credentialProfileStorage: live.credentialProfileStorage,
-            featureAccess: live.featureAccess,
             syncMetadataStorage: metadata,
             favoritesExpansionState: live.favoritesExpansionState,
             linkedFolderWatcher: live.linkedFolderWatcher,
@@ -179,8 +178,7 @@ struct SyncCoordinatorSQLFavoritePullTests {
             copilotService: live.copilotService,
             mcpServerManager: live.mcpServerManager,
             syncTracker: tracker,
-            welcomeRouter: live.welcomeRouter,
-            telemetry: live.telemetry
+            welcomeRouter: live.welcomeRouter
         )
         return SyncCoordinator(services: services, recordCache: recordCache, pushRegistrar: .inert)
     }

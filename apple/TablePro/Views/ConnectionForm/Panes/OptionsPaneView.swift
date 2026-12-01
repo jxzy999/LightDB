@@ -465,10 +465,10 @@ struct OptionsPaneView: View {
         Section {
             Toggle(String(localized: "Local only"), isOn: $coordinator.advanced.localOnly)
         } header: {
-            Text(String(localized: "iCloud Sync"))
+            Text(String(localized: "Folder Sync"))
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                Text("This connection won't sync to other devices via iCloud.")
+                Text("This connection is excluded from the shared sync folder.")
                 if coordinator.removesSyncedSecretsOnSave {
                     Text("Saving removes its passwords from iCloud Keychain. Your other devices will need them entered again.")
                 }

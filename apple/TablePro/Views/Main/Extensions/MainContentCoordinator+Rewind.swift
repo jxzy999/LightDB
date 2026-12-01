@@ -14,8 +14,6 @@ extension MainContentCoordinator {
         Logger(subsystem: "com.TablePro", category: "Rewind")
     }
 
-    // Not gated on the license: someone who just saved the wrong thing must find this. The gate
-    // is at the point of use, where it can say what the license is for.
     var canRewindSelectedTab: Bool {
         guard let target = selectedRewindTarget else { return false }
         return services.queryHistoryManager.rewindAvailability.hasSnapshot(for: target)
@@ -44,12 +42,8 @@ extension MainContentCoordinator {
         )
     }
 
-    private var isDataRewindLicensed: Bool {
-        services.featureAccess.isAvailable(.dataRewind)
-    }
-
     func rewindLastSave() {
-        guard admitsSheetCommand(), presentUpsellUnlessLicensed() else { return }
+        guard admitsSheetCommand() else { return }
         guard canRewindSelectedTab, let target = selectedRewindTarget else { return }
 
         Task { [weak self] in
@@ -81,7 +75,7 @@ extension MainContentCoordinator {
     // The record's own target decides where it runs: a rewind planned against the window's scope
     // would write a same-named table in the wrong database.
     func rewindSave(historyId: UUID) {
-        guard admitsSheetCommand(), presentUpsellUnlessLicensed(), canRestoreSave(historyId: historyId) else { return }
+        guard admitsSheetCommand(), canRestoreSave(historyId: historyId) else { return }
         Task { [weak self] in
             guard let self else { return }
             let manager = services.queryHistoryManager
@@ -104,13 +98,6 @@ extension MainContentCoordinator {
             }
             await presentRewind(for: record, scope: scope(for: record))
         }
-    }
-
-    // The control is reachable without a license on purpose, so this is where the gate explains itself.
-    private func presentUpsellUnlessLicensed() -> Bool {
-        guard !isDataRewindLicensed else { return true }
-        LicenseGateAlert.present(for: .dataRewind, in: contentWindow, access: services.featureAccess)
-        return false
     }
 
     // Where the record's own rows live, not necessarily where the window points.
