@@ -15,9 +15,6 @@ futures.workspace = true
 # The per-process key of a masked value's Stable Hash.
 getrandom = "0.3"
 hmac.workspace = true
-icu_decimal = { version = "2.3", features = ["alloc"] }
-icu_locale_core = { version = "2.3", features = ["alloc"] }
-indexmap = "2.14"
 num-bigint.workspace = true
 percent-encoding.workspace = true
 regex.workspace = true
@@ -27,12 +24,10 @@ secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-sqlformat.workspace = true
 sqlparser.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "rt"] }
 tokio-util.workspace = true
-unicode-normalization.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
 url.workspace = true
@@ -46,7 +41,6 @@ winapi-util.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-tablepro-test-support.workspace = true
 zip.workspace = true
 tokio = { workspace = true, features = ["rt", "test-util"] }
 

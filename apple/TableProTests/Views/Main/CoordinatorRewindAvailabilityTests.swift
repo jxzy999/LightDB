@@ -112,16 +112,15 @@ private extension AppServices {
             tagStorage: tagStorage,
             sshProfileStorage: sshProfileStorage,
             credentialProfileStorage: credentialProfileStorage,
-            featureAccess: featureAccess,
+            syncMetadataStorage: syncMetadataStorage,
             favoritesExpansionState: favoritesExpansionState,
             linkedFolderWatcher: linkedFolderWatcher,
             queryHistoryManager: manager,
             dateFormattingService: dateFormattingService,
             copilotService: copilotService,
             mcpServerManager: mcpServerManager,
-            syncJournal: syncJournal,
-            welcomeRouter: welcomeRouter,
-            telemetry: telemetry
+            syncTracker: syncTracker,
+            welcomeRouter: welcomeRouter
         )
     }
 }

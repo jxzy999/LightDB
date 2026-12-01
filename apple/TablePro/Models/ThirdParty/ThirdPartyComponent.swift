@@ -7,7 +7,6 @@ import Foundation
 
 /// One open source library TablePro links and redistributes.
 ///
-/// Distinct from the `License*` types, which model the commercial licence a user buys.
 struct ThirdPartyComponent: Codable, Identifiable, Hashable {
     /// Where the shipped version is pinned, so a bump cannot pass unnoticed.
     ///

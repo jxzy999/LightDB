@@ -22,8 +22,6 @@ internal struct TextValueEditor: NSViewRepresentable {
     var textContainerInset = NSSize(width: 4, height: 6)
     var style: Style = .plain
     var marksInvisibleCharacters = false
-    // nil leaves the scroll and text views as AppKit made them; the other callers rely on that.
-    var drawsBackground: Bool?
     // A new one is another document: the view shows it from the top, with no undo left from the one before.
     var documentID: AnyHashable?
 
@@ -105,14 +103,6 @@ internal struct TextValueEditor: NSViewRepresentable {
         coordinator.movesFocusOnTab = movesFocusOnTab
         if scrollView.borderType != borderType {
             scrollView.borderType = borderType
-        }
-        if let drawsBackground {
-            if scrollView.drawsBackground != drawsBackground {
-                scrollView.drawsBackground = drawsBackground
-            }
-            if textView.drawsBackground != drawsBackground {
-                textView.drawsBackground = drawsBackground
-            }
         }
         if textView.font != font {
             textView.font = font

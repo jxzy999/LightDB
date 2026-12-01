@@ -10,12 +10,8 @@ struct TagPersistence {
 
     var unreadableIds: Set<UUID> { file.unreadableIds }
 
-    func save(
-        _ tags: [ConnectionTag],
-        removingUnreadable removedIds: Set<UUID> = [],
-        willWrite: (Data) -> Void = { _ in }
-    ) throws {
-        try file.save(tags, removingUnreadable: removedIds, willWrite: willWrite)
+    func save(_ tags: [ConnectionTag], removingUnreadable removedIds: Set<UUID> = []) throws {
+        try file.save(tags, removingUnreadable: removedIds)
     }
 
     func load() throws -> [ConnectionTag] {

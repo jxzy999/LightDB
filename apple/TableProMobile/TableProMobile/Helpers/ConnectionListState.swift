@@ -12,7 +12,6 @@ nonisolated enum ConnectionListState: Equatable, Sendable {
     static func resolve(
         loadStatus: LoadStatus,
         hasLibraryItems: Bool,
-        hasActiveProject: Bool,
         isSyncEnabled: Bool,
         syncStatus: SyncStatus,
         hasCompletedFirstSync: Bool
@@ -26,8 +25,7 @@ nonisolated enum ConnectionListState: Equatable, Sendable {
             break
         }
         let syncError = isSyncEnabled ? syncStatus.error : nil
-        // The first run offers the sample database, which lands in no project, so a project shows its own empty list.
-        if hasLibraryItems || hasActiveProject {
+        if hasLibraryItems {
             return .content(syncProblem: syncError)
         }
         guard isSyncEnabled, !hasCompletedFirstSync else {

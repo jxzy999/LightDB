@@ -8,7 +8,8 @@ import Testing
 struct SyncDirtyMarkingTests {
     private let unique = UUID().uuidString
     private let pool = EphemeralDefaultsPool()
-    private let tracker: SyncJournalRecorder
+    private let metadata: SyncMetadataStorage
+    private let tracker: SyncChangeTracker
     private let keychain = InMemoryKeychain()
     private let directory: URL
     private let connections: ConnectionStorage
@@ -18,11 +19,12 @@ struct SyncDirtyMarkingTests {
             .appendingPathComponent("tablepro-tests")
             .appendingPathComponent("dirty-marking-\(unique)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        tracker = SyncJournalRecorder()
+        metadata = SyncMetadataStorage(userDefaults: try pool.make().defaults)
+        tracker = SyncChangeTracker(metadataStorage: metadata)
         connections = ConnectionStorage(
             fileURL: directory.appendingPathComponent("connections.json"),
             userDefaults: try pool.make().defaults,
-            syncJournal: tracker.journal,
+            syncTracker: tracker,
             keychain: keychain,
             integrity: ConnectionStoreIntegrity(keySource: StoredIntegrityKeySource(store: keychain))
         )
@@ -34,12 +36,12 @@ struct SyncDirtyMarkingTests {
 
     @Test("Saving the tag library marks the tag that changed and no other")
     func tagSaveMarksOnlyTheChangedTag() throws {
-        let storage = TagStorage(syncJournal: tracker.journal, connectionStorage: connections, appEvents: AppEvents())
+        let storage = TagStorage(userDefaults: try defaults("tags"), syncTracker: tracker, appEvents: AppEvents())
         let renamed = ConnectionTag(name: "staging")
         let untouched = ConnectionTag(name: "qa")
         try storage.addTag(renamed)
         try storage.addTag(untouched)
-        tracker.clearDirty(type: .tag)
+        metadata.clearDirty(type: .tag)
 
         let edited = storage.loadTags().map { tag -> ConnectionTag in
             guard tag.id == renamed.id else { return tag }
@@ -49,56 +51,58 @@ struct SyncDirtyMarkingTests {
         }
         #expect(storage.saveTags(edited))
 
-        #expect(tracker.dirtyIds(for: .tag) == [renamed.id.uuidString])
+        #expect(metadata.dirtyIds(for: .tag) == [renamed.id.uuidString])
     }
 
     @Test("Adding a tag marks the new tag alone")
     func addingATagMarksOnlyTheNewTag() throws {
-        let storage = TagStorage(syncJournal: tracker.journal, connectionStorage: connections, appEvents: AppEvents())
+        let storage = TagStorage(userDefaults: try defaults("tags-add"), syncTracker: tracker, appEvents: AppEvents())
         try storage.addTag(ConnectionTag(name: "staging"))
-        tracker.clearDirty(type: .tag)
+        metadata.clearDirty(type: .tag)
         let added = ConnectionTag(name: "qa")
 
         try storage.addTag(added)
 
-        #expect(tracker.dirtyIds(for: .tag) == [added.id.uuidString])
+        #expect(metadata.dirtyIds(for: .tag) == [added.id.uuidString])
     }
 
     @Test("Deleting a tag tombstones it and marks none of the others")
     func deletingATagMarksNothingElse() throws {
-        let storage = TagStorage(syncJournal: tracker.journal, connectionStorage: connections, appEvents: AppEvents())
+        let storage = TagStorage(userDefaults: try defaults("tags-delete"), syncTracker: tracker, appEvents: AppEvents())
         let doomed = ConnectionTag(name: "staging")
         try storage.addTag(doomed)
         try storage.addTag(ConnectionTag(name: "qa"))
-        tracker.clearDirty(type: .tag)
+        metadata.clearDirty(type: .tag)
 
         storage.deleteTag(doomed)
 
-        #expect(tracker.dirtyIds(for: .tag).isEmpty)
-        #expect(tracker.tombstones(for: .tag).map(\.id) == [doomed.id.uuidString])
+        #expect(metadata.dirtyIds(for: .tag).isEmpty)
+        #expect(metadata.tombstones(for: .tag).map(\.id) == [doomed.id.uuidString])
     }
 
     @Test("Renaming a group marks that group alone")
     func groupRenameMarksOnlyThatGroup() throws {
         let storage = GroupStorage(
-            syncJournal: tracker.journal,
+            userDefaults: try defaults("groups"),
+            syncTracker: tracker,
             connectionStorage: connections,
             appEvents: AppEvents()
         )
         let renamed = ConnectionGroup(name: "Production")
         try storage.addGroup(renamed)
         try storage.addGroup(ConnectionGroup(name: "Staging"))
-        tracker.clearDirty(type: .group)
+        metadata.clearDirty(type: .group)
 
         try storage.mutateGroup(id: renamed.id) { $0.name = "Prod" }
 
-        #expect(tracker.dirtyIds(for: .group) == [renamed.id.uuidString])
+        #expect(metadata.dirtyIds(for: .group) == [renamed.id.uuidString])
     }
 
     @Test("Moving a group marks it for its new parent without marking its old siblings")
     func groupMoveMarksTheMovedGroup() throws {
         let storage = GroupStorage(
-            syncJournal: tracker.journal,
+            userDefaults: try defaults("groups-move"),
+            syncTracker: tracker,
             connectionStorage: connections,
             appEvents: AppEvents()
         )
@@ -108,46 +112,60 @@ struct SyncDirtyMarkingTests {
         try storage.addGroup(parent)
         try storage.addGroup(moved)
         try storage.addGroup(sibling)
-        tracker.clearDirty(type: .group)
+        metadata.clearDirty(type: .group)
 
         try storage.moveGroups([moved.id], toParent: parent.id, before: nil)
 
-        #expect(tracker.dirtyIds(for: .group) == [moved.id.uuidString])
+        #expect(metadata.dirtyIds(for: .group) == [moved.id.uuidString])
     }
 
     @Test("Editing one SSH profile marks that profile alone")
     func sshProfileUpdateMarksOnlyThatProfile() throws {
         let storage = SSHProfileStorage(
+            userDefaults: try defaults("ssh"),
             keychain: keychain,
-            syncJournal: tracker.journal,
+            syncTracker: tracker,
             connectionStorage: connections
         )
         var edited = SSHProfile(name: "Bastion", host: "bastion.example.com", username: "deploy")
         #expect(storage.addProfile(edited))
         #expect(storage.addProfile(SSHProfile(name: "Jump", host: "jump.example.com", username: "deploy")))
-        tracker.clearDirty(type: .sshProfile)
+        metadata.clearDirty(type: .sshProfile)
 
         edited.host = "bastion2.example.com"
         #expect(storage.updateProfile(edited))
 
-        #expect(tracker.dirtyIds(for: .sshProfile) == [edited.id.uuidString])
+        #expect(metadata.dirtyIds(for: .sshProfile) == [edited.id.uuidString])
+    }
+
+    @Test("A remote removal of a table favorite this Mac no longer holds still drops its mark")
+    func remoteRemovalOfAMissingFavoriteDropsTheMark() throws {
+        let tables = FavoriteTablesStorage(userDefaults: try defaults("tables"), syncTracker: tracker)
+        let tableId = String(repeating: "a", count: 64)
+        tracker.markDirty(.tableFavorite, id: tableId)
+
+        tables.applyRemote(saved: [], deletedIds: [tableId])
+
+        #expect(metadata.dirtyIds(for: .tableFavorite).isEmpty)
     }
 
     @Test("Editing one credential profile marks that profile alone")
     func credentialProfileUpdateMarksOnlyThatProfile() throws {
         let storage = CredentialProfileStorage(
+            fileURL: directory.appendingPathComponent("credentialProfiles.json"),
             keychain: keychain,
-            syncJournal: tracker.journal,
-            connectionStorage: connections
+            syncTracker: tracker,
+            connectionStorage: connections,
+            integrity: ConnectionStoreIntegrity(keySource: StoredIntegrityKeySource(store: keychain))
         )
         #expect(storage.addProfile(CredentialProfile(name: "Reader", username: "reader")))
         #expect(storage.addProfile(CredentialProfile(name: "Writer", username: "writer")))
-        tracker.clearDirty(type: .credentialProfile)
+        metadata.clearDirty(type: .credentialProfile)
         var edited = try #require(storage.loadProfiles().first { $0.name == "Reader" })
 
         edited.username = "reporting"
         #expect(storage.updateProfile(edited))
 
-        #expect(tracker.dirtyIds(for: .credentialProfile) == [edited.id.uuidString])
+        #expect(metadata.dirtyIds(for: .credentialProfile) == [edited.id.uuidString])
     }
 }

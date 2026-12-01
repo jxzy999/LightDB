@@ -20,15 +20,12 @@ nonisolated final class ClickHousePlugin: NSObject, TableProPlugin, DriverPlugin
     static let databaseDisplayName = "ClickHouse"
     static let iconName = "clickhouse-icon"
     static let defaultPort = 8123
-    // Each HTTP request names its own database and keeps no session, so no statement moves it. The connect names one.
-    static let statementsCanSwitchDatabase = false
     // The trust delegate evaluates the pre-tunnel host through a forward.
     static let sslModesThroughTunnel: [SSLMode] = SSLMode.allCases
 
     // MARK: - UI/Capability Metadata
 
     static let isDownloadable = true
-    static let urlSchemes: [String] = ["clickhouse", "ch"]
     static let explainVariants: [ExplainVariant] = [
         ExplainVariant(id: "plan", label: "Plan", sqlPrefix: "EXPLAIN", format: .indentedText),
         ExplainVariant(id: "pipeline", label: "Pipeline", sqlPrefix: "EXPLAIN PIPELINE", format: .indentedText),
@@ -142,11 +139,11 @@ nonisolated struct ClickHouseError: Error, PluginDriverError {
 
     static let notConnected = ClickHouseError(message: String(localized: "Not connected to database"))
     static let verifyCaNeedsCertificate = ClickHouseError(message: String(localized: """
-        Verify CA needs a CA certificate. In the connection's SSL/TLS settings, choose the CA certificate that signed \
+        Verify CA needs a CA certificate. On the connection's Network tab, choose the CA certificate that signed \
         the server's certificate, or set SSL Mode to Verify Identity.
         """))
     static let clientCertificateNeedsKey = ClickHouseError(message: String(localized: """
-        A client certificate needs its client key. In the connection's SSL/TLS settings, choose the client key, or \
+        A client certificate needs its client key. On the connection's Network tab, choose the client key, or \
         clear the client certificate.
         """))
 
@@ -169,38 +166,6 @@ nonisolated struct ClickHouseError: Error, PluginDriverError {
 }
 
 // MARK: - Internal Query Result
-
-// Where a streamed read's elements go: a capped read's own stream, which never holds more than its cap, or an
-// export's spill, which `deliverSuspending` makes wait without blocking a thread of the cooperative pool.
-nonisolated private enum ClickHouseRowSink {
-    case stream(AsyncThrowingStream<PluginStreamElement, Error>.Continuation)
-    case spill(PluginRowSpill)
-
-    func yield(_ header: PluginStreamHeader) {
-        switch self {
-        case .stream(let continuation): continuation.yield(.header(header))
-        case .spill(let spill): spill.yield(header)
-        }
-    }
-
-    // False once the reader has gone.
-    func deliver(_ rows: [PluginRow]) async -> Bool {
-        switch self {
-        case .stream(let continuation):
-            if case .terminated = continuation.yield(.rows(rows)) { return false }
-            return true
-        case .spill(let spill):
-            return await spill.deliverSuspending(rows)
-        }
-    }
-
-    func finish() {
-        switch self {
-        case .stream(let continuation): continuation.finish()
-        case .spill(let spill): spill.finish()
-        }
-    }
-}
 
 nonisolated struct CHQueryResult {
     let columns: [String]
@@ -312,16 +277,10 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
             session = URLSession(configuration: urlConfig, delegate: delegate, delegateQueue: nil)
         }
 
-        // The first request opens the connection and reads where a request naming no database lands, so the start
-        // costs one request fewer. Parallel requests would not save it: each opens its own HTTP/1.1 connection.
         let versionText: String?
-        let reportedDatabase: String?
         do {
-            let result = try await executeRaw(
-                ClickHouseServerProfile.openingQuery, requestTimeout: deadline.remainingSeconds()
-            )
+            let result = try await executeRaw("SELECT version()", requestTimeout: deadline.remainingSeconds())
             versionText = result.rows.first?.first?.asText
-            reportedDatabase = result.rows.first?[safe: 1]?.asText
         } catch {
             lock.withLock {
                 session?.invalidateAndCancel()
@@ -345,14 +304,9 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
             disconnect()
             throw error
         }
-        // A request naming no database runs in the user's default, which `ALTER USER ... DEFAULT DATABASE` moves,
-        // so the connect names the one it starts in on every request after it. Unread, nothing is reported.
         lock.withLock {
             _serverVersion = versionText
             _serverProfile = profile
-            if let reportedDatabase, !reportedDatabase.isEmpty, _currentDatabase.isEmpty {
-                _currentDatabase = reportedDatabase
-            }
         }
 
         Self.logger.debug("Connected to ClickHouse at \(self.config.host):\(self.config.port)")
@@ -575,11 +529,6 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
 
     // MARK: - Database Switching
 
-    var currentDatabase: String? {
-        let database = lock.withLock { _currentDatabase }
-        return database.isEmpty ? nil : database
-    }
-
     func switchDatabase(to database: String) async throws {
         lock.withLock { _currentDatabase = database }
     }
@@ -664,35 +613,26 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         readOnly: ClickHouseReadOnlyReason?,
         byteLimit: Int?
     ) async throws -> PluginQueryResult {
-        // The read runs in a task of its own, which this one's cancellation reaches only once the stream is abandoned,
-        // so a Stop reaches its request through the box instead, whether or not the request exists yet.
-        try Task.checkCancellation()
         let started = Date()
         let isOutputCut = OSAllocatedUnfairLock(initialState: false)
-        let requestBox = PluginURLSessionTaskBox()
-        let result = try await withTaskCancellationHandler {
-            let stream = PluginRowStream.make { continuation, abort in
-                let streamTask = Task {
-                    do {
-                        try await self.performBoundedStreamRows(
-                            query: query,
-                            rowCap: rowCap,
-                            readOnly: readOnly,
-                            byteLimit: byteLimit,
-                            isOutputCut: isOutputCut,
-                            requestBox: requestBox,
-                            continuation: continuation
-                        )
-                    } catch {
-                        continuation.finish(throwing: error)
-                    }
+        let stream = PluginRowStream.make { continuation, abort in
+            let streamTask = Task {
+                do {
+                    try await self.performBoundedStreamRows(
+                        query: query,
+                        rowCap: rowCap,
+                        readOnly: readOnly,
+                        byteLimit: byteLimit,
+                        isOutputCut: isOutputCut,
+                        continuation: continuation
+                    )
+                } catch {
+                    continuation.finish(throwing: error)
                 }
-                abort.onAbort { streamTask.cancel() }
             }
-            return try await PluginBoundedStream.collect(stream, rowCap: rowCap, startedAt: started)
-        } onCancel: {
-            requestBox.cancel()
+            abort.onAbort { streamTask.cancel() }
         }
+        let result = try await PluginBoundedStream.collect(stream, rowCap: rowCap, startedAt: started)
         guard isOutputCut.withLock({ $0 }) else { return result }
         return PluginQueryResult(
             columns: result.columns,
@@ -710,7 +650,6 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         readOnly: ClickHouseReadOnlyReason?,
         byteLimit: Int?,
         isOutputCut: OSAllocatedUnfairLock<Bool>,
-        requestBox: PluginURLSessionTaskBox,
         continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
     ) async throws {
         let queryId = UUID().uuidString
@@ -729,11 +668,10 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
                 try await streamTabSeparatedRows(
                     request: request,
                     session: session,
-                    rowLimit: min(PluginRowBatcher.defaultRowLimit, rowCap + 1),
+                    batchSize: min(5_000, rowCap + 1),
                     boundedOutputCut: isOutputCut,
                     byteLimit: byteLimit,
-                    requestBox: requestBox,
-                    sink: .stream(continuation)
+                    continuation: continuation
                 )
             } catch {
                 throw Self.readOnlyRefusal(error, reason: readOnly)
@@ -753,50 +691,44 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
     private func streamTabSeparatedRows(
         request: URLRequest,
         session: URLSession,
-        rowLimit: Int,
+        batchSize: Int,
         boundedOutputCut: OSAllocatedUnfairLock<Bool>? = nil,
         byteLimit: Int? = nil,
-        requestBox: PluginURLSessionTaskBox? = nil,
-        sink: ClickHouseRowSink
+        continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
     ) async throws {
         var decoder = ClickHouseTabSeparatedRowDecoder()
         var tail = ClickHouseStreamTail()
         var otherFormatBody: Data?
         var headerSent = false
-        var batch = PluginRowBatcher(rowLimit: rowLimit)
+        var batch: [PluginRow] = []
+        batch.reserveCapacity(batchSize)
         var bytes = 0
 
         func sendHeader(_ header: ClickHouseTabSeparatedRowDecoder.Header) {
             guard !headerSent else { return }
             headerSent = true
-            sink.yield(PluginStreamHeader(
+            continuation.yield(.header(PluginStreamHeader(
                 columns: header.columns,
                 columnTypeNames: header.columnTypeNames,
                 estimatedRowCount: nil
-            ))
+            )))
         }
 
-        // The transfer waits on this, so a reader that falls behind holds the download instead of memory.
-        func send() async throws {
-            guard await sink.deliver(batch.rows) else { throw CancellationError() }
-            batch.removeAll()
-        }
-
-        // Sends each batch as it fills, since one chunk can hold many batches of rows. Keeps the row that takes the
-        // decoded rows past `byteLimit`, and says it came; the rest is never read.
-        func take(_ rows: [PluginRow]) async throws -> Bool {
+        // Keeps the row that takes the decoded rows past `byteLimit`, and says it came; the rest is never read.
+        func take(_ rows: [PluginRow]) -> Bool {
+            guard let byteLimit else {
+                batch.append(contentsOf: rows)
+                return false
+            }
             for row in rows {
-                let isFull = batch.append(row)
-                if let byteLimit {
-                    bytes += Self.decodedByteCount(of: row)
-                    if bytes > byteLimit { return true }
-                }
-                if isFull { try await send() }
+                batch.append(row)
+                bytes += Self.decodedByteCount(of: row)
+                if bytes > byteLimit { return true }
             }
             return false
         }
 
-        let chunks = ClickHouseHTTPChunks(session: session, request: request, requestBox: requestBox)
+        let chunks = ClickHouseHTTPChunks(session: session, request: request)
         do {
             try await chunks.forEachChunk { chunk in
                 try Task.checkCancellation()
@@ -822,14 +754,17 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
                 if let header = decoder.header {
                     sendHeader(header)
                 }
-                if try await take(rows) { throw ByteLimitReached() }
+                if take(rows) { throw ByteLimitReached() }
+                guard batch.count >= batchSize else { return }
+                continuation.yield(.rows(batch))
+                batch.removeAll(keepingCapacity: true)
             }
         } catch is ByteLimitReached {
             if !batch.isEmpty {
-                try await send()
+                continuation.yield(.rows(batch))
             }
             boundedOutputCut?.withLock { $0 = true }
-            sink.finish()
+            continuation.finish()
             return
         } catch is OtherFormatBodyFull {}
 
@@ -844,10 +779,10 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
                 columnTypeNames: outcome.columnTypeNames
             ))
             if !outcome.rows.isEmpty {
-                guard await sink.deliver(outcome.rows) else { throw CancellationError() }
+                continuation.yield(.rows(outcome.rows))
             }
             boundedOutputCut?.withLock { $0 = outcome.isTruncated }
-            sink.finish()
+            continuation.finish()
             return
         }
 
@@ -855,23 +790,15 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
             exceptionTag: chunks.headerValue("X-ClickHouse-Exception-Tag"),
             header: decoder.header
         )
-        // The header goes ahead of any batch `take` sends.
-        let restRows = decoder.consume(rest)
-        if let header = decoder.header { sendHeader(header) }
-        var stoppedAtByteLimit = try await take(restRows)
-        if !stoppedAtByteLimit {
-            let lastRows = decoder.finish()
-            if let header = decoder.header { sendHeader(header) }
-            stoppedAtByteLimit = try await take(lastRows)
-        }
+        let stoppedAtByteLimit = take(decoder.consume(rest)) || take(decoder.finish())
         sendHeader(decoder.header ?? ClickHouseTabSeparatedRowDecoder.Header(columns: [], columnTypeNames: []))
         if !batch.isEmpty {
-            try await send()
+            continuation.yield(.rows(batch))
         }
         if stoppedAtByteLimit {
             boundedOutputCut?.withLock { $0 = true }
         }
-        sink.finish()
+        continuation.finish()
     }
 
     /// The buffered path's cap for a body in another format. Past it the classifier marks the
@@ -890,21 +817,16 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         stream(query, readOnly: ClickHouseReadOnlyReason(context))
     }
 
-    // An export or a copy reads every row, so the stream is bounded and what its buffer refuses goes to a spool file:
-    // the download keeps the server's pace, and a reader slower than the server costs disk instead of memory. Once
-    // the spool's budget is spent the download waits for the reader.
     private func stream(_ query: String, readOnly: ClickHouseReadOnlyReason?) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        AsyncThrowingStream(bufferingPolicy: .bufferingOldest(PluginRowStream.boundedBufferBatches)) { continuation in
-            let spill = PluginRowSpill(continuation: continuation)
+        AsyncThrowingStream(bufferingPolicy: .unbounded) { continuation in
             let streamTask = Task {
                 do {
-                    try await self.performStreamRows(query: query, readOnly: readOnly, spill: spill)
+                    try await self.performStreamRows(query: query, readOnly: readOnly, continuation: continuation)
                 } catch {
-                    spill.finish(throwing: error)
+                    continuation.finish(throwing: error)
                 }
             }
             continuation.onTermination = { @Sendable _ in
-                spill.abandon()
                 streamTask.cancel()
             }
         }
@@ -913,7 +835,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
     private func performStreamRows(
         query: String,
         readOnly: ClickHouseReadOnlyReason?,
-        spill: PluginRowSpill
+        continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
     ) async throws {
         let queryId = UUID().uuidString
         let (session, database, executionTimeLimit) = try streamingContext(queryId: queryId)
@@ -931,8 +853,8 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
                 try await streamTabSeparatedRows(
                     request: request,
                     session: session,
-                    rowLimit: PluginRowBatcher.defaultRowLimit,
-                    sink: .spill(spill)
+                    batchSize: 5_000,
+                    continuation: continuation
                 )
             } catch {
                 throw Self.readOnlyRefusal(error, reason: readOnly)

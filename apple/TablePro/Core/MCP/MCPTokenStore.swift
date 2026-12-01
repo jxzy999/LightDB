@@ -62,9 +62,6 @@ struct MCPAuthToken: Codable, Identifiable, Sendable {
 
     var isEffectivelyActive: Bool { isActive && !isExpired }
 
-    // TablePro mints the bridge and Claude Agent tokens itself, so Settings and the activity window leave them out.
-    var isUserManaged: Bool { !isBridgeCredential && !isClaudeAgentCredential }
-
     func renamed(_ name: String) -> MCPAuthToken {
         MCPAuthToken(
             id: id,
@@ -241,17 +238,6 @@ enum TokenPermissions: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
-    var summary: String {
-        switch self {
-        case .readOnly:
-            String(localized: "Read schema and run SELECT queries.")
-        case .readWrite:
-            String(localized: "Read schema and run any non-destructive query, including INSERT, UPDATE, and DELETE.")
-        case .fullAccess:
-            String(localized: "Full access including destructive DDL after explicit confirmation.")
-        }
-    }
-
     var scopes: Set<MCPScope> {
         switch self {
         case .readOnly:
@@ -272,9 +258,6 @@ actor MCPTokenStore {
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "MCPTokenStore")
 
-    // Fires when a user-managed token is added, revoked or removed; never for a last-used stamp.
-    nonisolated let membershipChanges = MCPChangeSignal()
-
     private var tokens: [MCPAuthToken] = []
     // Stored entries this build cannot decode, kept as JSON so a save writes them back.
     private var undecodedEntries: [Data] = []
@@ -290,7 +273,7 @@ actor MCPTokenStore {
 
     init(credentialStore: any MCPTokenCredentialStoring = MCPTokenKeychainStore()) {
         self.credentialStore = credentialStore
-        let directory = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("TablePro")
+        let directory = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("LightDB")
         self.legacyStorageUrl = directory.appendingPathComponent("mcp-tokens.json")
     }
 
@@ -380,9 +363,6 @@ actor MCPTokenStore {
 
         Self.logger.info("Generated MCP token '\(name, privacy: .private(mask: .hash))'")
         MCPAuditLogger.logTokenCreated(tokenId: token.id, tokenName: name)
-        if token.isUserManaged {
-            membershipChanges.send()
-        }
         return (token, plaintext)
     }
 
@@ -411,12 +391,8 @@ actor MCPTokenStore {
         tokens[index].isActive = false
         let revokedName = tokens[index].name
         let withdrawn = tokens[index].subjectWithdrawnWhenEnded
-        let isUserManaged = tokens[index].isUserManaged
         let persisted = save()
         notifyRevocationObservers(tokenId: tokenId, withdrawing: withdrawn)
-        if isUserManaged {
-            membershipChanges.send()
-        }
 
         Self.logger.info("Revoked MCP token '\(revokedName, privacy: .private(mask: .hash))'")
         MCPAuditLogger.logTokenRevoked(tokenId: tokenId, tokenName: revokedName)
@@ -468,13 +444,9 @@ actor MCPTokenStore {
 
         let name = tokens[index].name
         let withdrawn = withdrawsApprovals ? tokens[index].subjectWithdrawnWhenEnded : nil
-        let isUserManaged = tokens[index].isUserManaged
         tokens.remove(at: index)
         let persisted = save()
         notifyRevocationObservers(tokenId: tokenId, withdrawing: withdrawn)
-        if isUserManaged {
-            membershipChanges.send()
-        }
 
         Self.logger.info("Deleted MCP token '\(name, privacy: .private(mask: .hash))'")
         return persisted
@@ -528,24 +500,15 @@ actor MCPTokenStore {
 
         let staleCount = tokens.filter(Self.isStaleBridge).count
         tokens.removeAll(where: Self.isStaleBridge)
-        let expiredAgentCount = tokens.filter(Self.isExpiredAgentToken).count
-        tokens.removeAll(where: Self.isExpiredAgentToken)
         let renamedCount = tokens.filter(Self.claimsAgentName).count
         tokens = tokens.map(Self.releasingAgentName)
-        guard staleCount > 0 || expiredAgentCount > 0 || renamedCount > 0 else { return }
+        guard staleCount > 0 || renamedCount > 0 else { return }
         save()
-        Self.logger.info(
-            "Cleaned up \(staleCount) stale bridge and \(expiredAgentCount) expired agent token(s), renamed \(renamedCount) client token(s)"
-        )
+        Self.logger.info("Cleaned up \(staleCount) stale bridge token(s), renamed \(renamedCount) client token(s)")
     }
 
     private static func isStaleBridge(_ token: MCPAuthToken) -> Bool {
         token.isBridgeCredential || token.name == stdioBridgeTokenName
-    }
-
-    // A turn that crashed never retired its token; once expired it opens nothing and only clutters the list.
-    private static func isExpiredAgentToken(_ token: MCPAuthToken) -> Bool {
-        token.isClaudeAgentCredential && token.isExpired
     }
 
     // Builds before the agent's name was reserved let a pairing client take it.
@@ -612,7 +575,7 @@ actor MCPTokenStore {
         storedTokensUnread = false
         let minted = Set(tokens.map(\.id))
         tokens = stored.tokens
-            .filter { !minted.contains($0.id) && !Self.isStaleBridge($0) && !Self.isExpiredAgentToken($0) }
+            .filter { !minted.contains($0.id) && !Self.isStaleBridge($0) }
             .map(Self.releasingAgentName) + tokens
         undecodedEntries = stored.undecoded
         Self.logger.info("Read the stored MCP tokens after an earlier failure")
@@ -714,28 +677,6 @@ actor MCPTokenStore {
     }
 }
 
-// Fans one change out to every listener; a listener that falls behind holds one pending change, not each.
-final class MCPChangeSignal: Sendable {
-    private let listeners = OSAllocatedUnfairLock<[UUID: AsyncStream<Void>.Continuation]>(initialState: [:])
-
-    func changes() -> AsyncStream<Void> {
-        let (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        let id = UUID()
-        listeners.withLock { $0[id] = continuation }
-        continuation.onTermination = { [weak self] _ in
-            self?.listeners.withLock { _ = $0.removeValue(forKey: id) }
-        }
-        return stream
-    }
-
-    func send() {
-        let current = listeners.withLock { Array($0.values) }
-        for continuation in current {
-            continuation.yield()
-        }
-    }
-}
-
 enum MCPTokenBlob: Sendable, Equatable {
     case found(Data)
     case missing
@@ -765,13 +706,12 @@ protocol MCPTokenCredentialStoring: Sendable {
 }
 
 struct MCPTokenKeychainStore: MCPTokenCredentialStoring {
-    private static let service = "com.TablePro"
-    private static let account = "com.TablePro.mcpTokens"
+    private static let account = "mcpTokens"
     private static let isolatedKey = "mcpTokens"
     private static let logger = Logger(subsystem: "com.TablePro", category: "MCPTokenKeychainStore")
 
     private static var isolatedStore: (any KeychainStoring)? {
-        AppStorageEnvironment.shared.isProductionStore ? nil : AppStorageEnvironment.shared.keychain
+        AppStorageEnvironment.shared.isIsolated ? AppStorageEnvironment.shared.keychain : nil
     }
 
     func read() -> MCPTokenBlob {
@@ -837,11 +777,6 @@ struct MCPTokenKeychainStore: MCPTokenCredentialStoring {
     }
 
     private static func baseQuery() -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecUseDataProtectionKeychain as String: true
-        ]
+        KeychainHelper.passwordQuery(account: account)
     }
 }

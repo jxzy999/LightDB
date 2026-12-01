@@ -22,7 +22,7 @@ struct CLIStatusTests {
             #expect(await rig.run(["status", "--format", "json"]) == .success)
             #expect(rig.console.output == """
             [
-              {"app":"/Applications/TablePro.app","version":"9.8.7","running":true,"mcp_server":true,"paired":true}
+              {"app":"/Applications/LightDB.app","version":"9.8.7","running":true,"mcp_server":true,"paired":true}
             ]
 
             """)
@@ -32,18 +32,18 @@ struct CLIStatusTests {
         }
     }
 
-    @Test("A token TablePro no longer accepts exits 3 and stays where it is")
+    @Test("A token LightDB no longer accepts exits 3 and stays where it is")
     func rejectedToken() async throws {
         try await withRig { rig in
             await rig.route(["server/discover": try rejected()])
             #expect(await rig.run(["status", "--format", "csv"]) == .refused)
             #expect(rig.console.output.hasSuffix("true,true,false\n"))
-            #expect(rig.console.errors.contains("tablepro pair"))
+            #expect(rig.console.errors.contains("lightdb pair"))
             #expect(rig.tokens.current == "tp_stored")
         }
     }
 
-    @Test("No token exits 3 without asking TablePro")
+    @Test("No token exits 3 without asking LightDB")
     func unpaired() async throws {
         try await withRig(token: nil) { rig in
             #expect(await rig.run(["status"]) == .refused)
@@ -51,7 +51,7 @@ struct CLIStatusTests {
         }
     }
 
-    @Test("A server that is off exits 3, TablePro not running exits 1, and neither launches it", arguments: [
+    @Test("A server that is off exits 3, LightDB not running exits 1, and neither launches it", arguments: [
         (CLIServerProbe.turnedOff, CLIExitCode.refused),
         (.notRunning, .failure),
         (.unreachable("no answer"), .failure)
@@ -67,7 +67,7 @@ struct CLIStatusTests {
 }
 
 struct CLIUnpairTests {
-    @Test("unpair revokes the token at TablePro with an RFC 7009 form, then forgets it")
+    @Test("unpair revokes the token at LightDB with an RFC 7009 form, then forgets it")
     func revokes() async throws {
         try await withRig { rig in
             await rig.route([CLIServerClient.revocationPath: plainJson("{}", status: 200)])
@@ -129,7 +129,7 @@ struct CLIUnpairTests {
         }
     }
 
-    @Test("A revocation TablePro could not save keeps the token, exits 1 and says to try again")
+    @Test("A revocation LightDB could not save keeps the token, exits 1 and says to try again")
     func notSaved() async throws {
         try await withRig { rig in
             await rig.route([CLIServerClient.revocationPath: plainJson("{\"error\":\"temporarily_unavailable\"}", status: 503)])
@@ -137,12 +137,12 @@ struct CLIUnpairTests {
             #expect(rig.tokens.current == "tp_stored")
             #expect(rig.console.output.isEmpty)
             #expect(rig.console.errors.contains("did not save the revocation"))
-            #expect(rig.console.errors.contains("tablepro unpair again"))
+            #expect(rig.console.errors.contains("lightdb unpair again"))
             #expect(rig.console.errors.contains("Settings > MCP"))
         }
     }
 
-    @Test("With TablePro unreachable the token is forgotten here and the user is told it stays listed")
+    @Test("With LightDB unreachable the token is forgotten here and the user is told it stays listed")
     func unreachable() async throws {
         try await withRig { rig in
             #expect(await rig.run(["unpair"], probe: .notRunning) == .failure)
@@ -174,7 +174,7 @@ struct CLIPairTests {
             let request = try #require(await rig.server.requests.first)
             #expect(String(data: request.body, encoding: .utf8) == "token=tp_stored")
             #expect(!rig.console.errors.contains("previous token"))
-            #expect(rig.console.output == "Paired with TablePro.\n")
+            #expect(rig.console.output == "Paired with LightDB.\n")
         }
     }
 
@@ -184,10 +184,10 @@ struct CLIPairTests {
             await rig.route([CLIServerClient.revocationPath: plainJson("{}", status: status)])
             #expect(await rig.run(["pair"]) == .success)
             #expect(rig.tokens.current == "tp_paired")
-            #expect(rig.console.output == "Paired with TablePro.\n")
+            #expect(rig.console.output == "Paired with LightDB.\n")
             #expect(rig.console.errors == """
-            tablepro: approve the tablepro command in TablePro to pair it.
-            tablepro: The previous token is still active. Revoke it under Settings > MCP.
+            lightdb: approve the lightdb command in LightDB to pair it.
+            lightdb: The previous token is still active. Revoke it under Settings > MCP.
 
             """)
         }
@@ -199,10 +199,10 @@ struct CLIPairTests {
             await rig.server.stop()
             #expect(await rig.run(["pair"]) == .success)
             #expect(rig.tokens.current == "tp_paired")
-            #expect(rig.console.output == "Paired with TablePro.\n")
+            #expect(rig.console.output == "Paired with LightDB.\n")
             #expect(rig.console.errors == """
-            tablepro: approve the tablepro command in TablePro to pair it.
-            tablepro: The previous token is still active. Revoke it under Settings > MCP.
+            lightdb: approve the lightdb command in LightDB to pair it.
+            lightdb: The previous token is still active. Revoke it under Settings > MCP.
 
             """)
         }

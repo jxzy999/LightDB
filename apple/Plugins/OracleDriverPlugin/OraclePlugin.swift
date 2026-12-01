@@ -10,7 +10,7 @@ import TableProOracleCore
 import TableProPluginKit
 import TableProSQLVocabulary
 
-nonisolated final class OraclePlugin: NSObject, TableProPlugin, DriverPlugin, Sendable {
+final class OraclePlugin: NSObject, TableProPlugin, DriverPlugin, PluginDiagnosticProvider {
     static let pluginName = "Oracle Driver"
     static let pluginVersion = "1.0.0"
     static let pluginDescription = "Oracle Database support via OracleNIO"
@@ -104,7 +104,6 @@ nonisolated final class OraclePlugin: NSObject, TableProPlugin, DriverPlugin, Se
     // MARK: - UI/Capability Metadata
 
     static let isDownloadable = true
-    static let urlSchemes: [String] = ["oracle"]
     static let supportsTriggers = true
     static let supportsRoutines = true
     static let supportsDatabaseTriggerBrowse = true
@@ -113,7 +112,6 @@ nonisolated final class OraclePlugin: NSObject, TableProPlugin, DriverPlugin, Se
     static let supportsForeignKeyDisable = false
     static let supportsDatabaseSwitching = false
     static let supportsSchemaSwitching = true
-    static let schemaSwitchScopesUnqualifiedNames = true
     static let defaultSchemaName = ""
     static let containerEntityName = "Schema"
     static let postConnectActions: [PostConnectAction] = [.selectSchemaFromLastSession]
@@ -177,7 +175,7 @@ nonisolated final class OraclePlugin: NSObject, TableProPlugin, DriverPlugin, Se
     }
 }
 
-nonisolated private extension SQLOperatorDescriptor {
+private extension SQLOperatorDescriptor {
     init?(vocabulary entry: SQLEngineVocabulary.Operator) {
         guard let category = Category(rawValue: entry.category),
               let placement = Placement(rawValue: entry.placement) else { return nil }
@@ -191,17 +189,14 @@ nonisolated private extension SQLOperatorDescriptor {
     }
 }
 
-nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
+final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     let config: DriverConnectionConfig
     private(set) var core: OracleCoreConnection?
     // Read by statement generation on any thread while a connect or a schema switch writes it.
     private let sessionSchema = OSAllocatedUnfairLock<String?>(initialState: nil)
     private var _serverVersion: String?
     let principalState = OSAllocatedUnfairLock(initialState: OraclePrincipalState())
-    #if !os(iOS)
-    // The routine debugger runs on the Mac only.
     let debugState = OSAllocatedUnfairLock(initialState: OracleDebugState())
-    #endif
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "OraclePluginDriver")
 
@@ -255,8 +250,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             role: OracleConnectionOptions.role(from: config.additionalFields),
             tls: config.ssl.oracleTLSDescription(serverName: config.tunneledServerName),
             networkEncryption: OracleConnectionOptions.networkEncryption(from: config.additionalFields),
-            loginTimeoutSeconds: OracleConnectionOptions.loginTimeoutSeconds(from: config.additionalFields),
-            listenerRedirects: config.oracleListenerRedirects
+            loginTimeoutSeconds: OracleConnectionOptions.loginTimeoutSeconds(from: config.additionalFields)
         )
         let deadline = OracleConnectDeadline(seconds: options.loginTimeoutSeconds)
         let connection = OracleCoreConnection(options: options)
@@ -264,8 +258,6 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             try await connection.connect()
             self.core = connection
 
-            // iOS never reads the output back, and an unread `ENABLE(NULL)` buffer grows with every line printed.
-            #if !os(iOS)
             do {
                 try await connection.withConnectDeadline(deadline) {
                     try await connection.captureServerOutput()
@@ -274,7 +266,6 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
                 try continueConnecting(afterOptionalProbeFailure: error, on: connection)
                 Self.logger.warning("DBMS_OUTPUT could not be enabled for this session: \(LogRedaction.publicDescription(of: error), privacy: .public) \(String(describing: error), privacy: .private)")
             }
-            #endif
 
             if let result = try await optionalConnectQuery(
                 OracleSchemaQueries.currentSchema,
@@ -497,7 +488,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         // The collector needs one row past the cap to tell a full result from a truncated one.
         let cap = max(rowCap, 1)
         let result = try await PluginBoundedStream.collect(
-            rowStream(query: query, rowsPerBatch: OracleRowBatcher.batchRows, rowBudget: cap < Int.max ? cap + 1 : nil),
+            rowStream(query: query, rowBudget: cap < Int.max ? cap + 1 : nil),
             rowCap: cap,
             startedAt: Date()
         )
@@ -506,24 +497,14 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        rowStream(query: query, rowsPerBatch: OracleRowBatcher.batchRows, rowBudget: nil)
+        rowStream(query: query, rowBudget: nil)
     }
 
-    // Each row on its own as it is read, for a reader that shows rows as they arrive and cuts every value for display
-    // (the iOS grid), so no batch of rows is held whole.
-    func streamEachRow(query: String, rowBudget: Int?) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        rowStream(query: query, rowsPerBatch: 1, rowBudget: rowBudget)
-    }
-
-    private func rowStream(
-        query: String,
-        rowsPerBatch: Int,
-        rowBudget: Int?
-    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
+    private func rowStream(query: String, rowBudget: Int?) -> AsyncThrowingStream<PluginStreamElement, Error> {
         guard let core else {
             return AsyncThrowingStream { $0.finish(throwing: OraclePluginError(core: .notConnected)) }
         }
-        let batching = OracleRowBatcher(rowsPerBatch: rowsPerBatch, rowBudget: rowBudget)
+        let batching = OracleRowBatcher(rowsPerBatch: OracleRowBatcher.batchRows, rowBudget: rowBudget)
 
         return PluginRowStream.makeBounded { continuation, abort in
             // A plain `Task {}` is not a child of this one, so only the explicit cancel on abort stops oracle-nio.

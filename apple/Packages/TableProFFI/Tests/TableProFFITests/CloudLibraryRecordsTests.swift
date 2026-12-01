@@ -8,7 +8,6 @@ private final class NoSecrets: HostSecrets, Sendable {
     func relabel(connectionId: String, kind: SecretKindTag, label: String) throws {}
     func delete(connectionId: String, kind: SecretKindTag) throws {}
     func deleteConnection(connectionId: String) throws {}
-    func deleteProfile(profileId: String, kind: ProfileKindTag) throws -> SecretDeletionTag { .deleted }
     func loadItem(item: SecretItemTag) throws -> String? { nil }
     func storeItem(item: SecretItemTag, secret: String) throws {}
     func deleteItem(item: SecretItemTag) throws {}
@@ -32,7 +31,7 @@ private func save(_ name: String, in library: ConnectionLibrary) async throws ->
         integratedAuth: false,
         tls: TlsSettings(mode: .disable, caFile: nil, clientCertificate: nil, clientKey: nil, serverName: nil),
         ssh: nil,
-        safeMode: .silent,
+        safeMode: .off,
         queryTimeoutSecs: nil,
         color: nil,
         groupId: nil,
@@ -47,7 +46,7 @@ private let emptyRecords = CloudLibraryRecords(groups: [], connections: [])
 
 @Test func aLibrarySendsItsRecordsAsTheMacWritesThemAndThenNothing() async throws {
     let library = try makeLibrary()
-    let work = try await library.createGroup(name: "Work", parentId: nil, projectId: nil)
+    let work = try await library.createGroup(name: "Work", parentId: nil)
     let id = try await save("production", in: library)
     try await library.moveToGroup(ids: [id], groupId: work.id, before: nil)
     try await library.setFavorite(id: id, favorite: true)

@@ -72,9 +72,7 @@ internal final class CompareSyncWindowController: NSWindowController,
         windowBackdrop = ThemeWindowBackdrop(window: window)
         super.init(window: window)
 
-        CompareSyncRunRegistry.shared.track(session, windowId: windowId) { [weak self] in
-            self?.closeWithoutAsking()
-        }
+        CompareSyncRunRegistry.shared.track(session, windowId: windowId)
         applyPrefill(connectionId)
         window.contentViewController = makeContentController()
         window.delegate = self
@@ -749,23 +747,6 @@ internal final class CompareSyncWindowController: NSWindowController,
             sender?.performClose(nil)
         }
         return false
-    }
-
-    // Sheets first: a window closed under one leaves the sheet on screen with nothing behind it.
-    private func closeWithoutAsking() {
-        isCloseApproved = true
-        guard let window else { return }
-        for presented in window.contentViewController?.presentedViewControllers ?? [] {
-            window.contentViewController?.dismiss(presented)
-        }
-        if let sheet = window.attachedSheet {
-            window.endSheet(sheet)
-        }
-        window.close()
-    }
-
-    internal func windowDidFailToEnterFullScreen(_ window: NSWindow) {
-        (window as? ContentWindow)?.fullScreenEntryDidFail()
     }
 
     internal func windowWillClose(_ notification: Notification) {

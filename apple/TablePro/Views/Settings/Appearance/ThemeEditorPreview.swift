@@ -3,7 +3,6 @@ import SwiftUI
 import TableProEditorKit
 import TableProGrammars
 import TableProPluginKit
-import TableProTextEngine
 import TableProTheme
 
 // The real editor and grid on a fixed scope, so the preview cannot disagree with a window.
@@ -114,7 +113,7 @@ private struct ThemePreviewEditor: View {
     let scope: ThemeScope
 
     @State private var state = SourceEditorState(cursorPositions: ThemePreviewSample.cursorPositions)
-    @State private var editorSetup = ThemePreviewEditorSetup()
+    @State private var statementBand = ThemePreviewStatementBand()
 
     var body: some View {
         SourceEditor(
@@ -122,7 +121,7 @@ private struct ThemePreviewEditor: View {
             language: EditorLanguage.sql.treeSitterLanguage,
             configuration: configuration,
             state: $state,
-            coordinators: [editorSetup]
+            coordinators: [statementBand]
         )
     }
 
@@ -151,10 +150,9 @@ private struct ThemePreviewEditor: View {
 }
 
 @MainActor
-private final class ThemePreviewEditorSetup: TextViewCoordinator {
+private final class ThemePreviewStatementBand: TextViewCoordinator {
     func prepareCoordinator(controller: TextViewController) {
         controller.highlightedStatementRange = ThemePreviewSample.statementRange
-        controller.textView.selectionManager.drawsSelectionEmphasized = true
     }
 
     func controllerDidAppear(controller: TextViewController) {
@@ -233,7 +231,6 @@ internal enum ThemePreviewGridSample {
         configuration.supportsColumnSort = false
         configuration.colorsValuesByType = true
         configuration.overridesValueColorSetting = true
-        configuration.drawsFocused = true
         return configuration
     }
 

@@ -43,31 +43,15 @@ public sealed partial class SettingsView : UserControl
             _workbench.McpChanged += OnMcpChanged;
             _workbench.Updates.Changed -= OnUpdatesChanged;
             _workbench.Updates.Changed += OnUpdatesChanged;
-            _workbench.SyncChanged -= OnSyncChanged;
-            _workbench.SyncChanged += OnSyncChanged;
-            _workbench.PolicyChanged -= OnSyncChanged;
-            _workbench.PolicyChanged += OnSyncChanged;
-            _workbench.SettingsSynced -= OnSettingsSynced;
-            _workbench.SettingsSynced += OnSettingsSynced;
-            _workbench.TeamLibraryChanged -= OnSyncChanged;
-            _workbench.TeamLibraryChanged += OnSyncChanged;
-            // The Team keys card shows once the teams are read.
-            _workbench.RefreshTeamLibrary();
             ShowAccount();
-            ShowSync();
             ShowMcp();
             ShowUpdateState();
-            ShowGuideChoices();
         };
         Unloaded += (_, _) =>
         {
             _workbench.AccountChanged -= OnAccountChanged;
             _workbench.McpChanged -= OnMcpChanged;
             _workbench.Updates.Changed -= OnUpdatesChanged;
-            _workbench.SyncChanged -= OnSyncChanged;
-            _workbench.PolicyChanged -= OnSyncChanged;
-            _workbench.SettingsSynced -= OnSettingsSynced;
-            _workbench.TeamLibraryChanged -= OnSyncChanged;
         };
     }
 
@@ -77,11 +61,7 @@ public sealed partial class SettingsView : UserControl
         AboutExpander.StartBringIntoView();
     }
 
-    // A key or model being typed stays unless the pull changed the assistant's own settings.
-    private void OnSettingsSynced(object? sender, SettingsSyncedEventArgs e) =>
-        Load(assistant: e.Categories.Contains("ai", StringComparer.Ordinal));
-
-    private void Load(bool assistant = true)
+    private void Load()
     {
         _loading = true;
         var settings = _workbench.Settings;
@@ -141,56 +121,9 @@ public sealed partial class SettingsView : UserControl
         FillChoices(NotifyAfterBox, AppSettings.NotifyAfterChoices, settings.NotifyAfterSeconds, NotifyAfterLabel);
         NotifyAfterCard.IsEnabled = settings.NotifyLongWork;
         ShowNotificationState();
-        if (assistant)
-        {
-            LoadAssistant();
-        }
-
+        LoadAssistant();
         LoadMcp();
         LoadUpdates();
-        LoadSync();
-        _loading = false;
-    }
-
-    // TablePro first, then the presets the core has for Windows; first names an app the user came from, listed on top.
-    internal static void FillPresets(ComboBox box, string? saved, string? first = null)
-    {
-        ArgumentNullException.ThrowIfNull(box);
-        box.Items.Clear();
-        box.Items.Add(new ComboBoxItem { Content = Strings.Get("ShortcutPresetTablePro"), Tag = string.Empty });
-        IReadOnlyList<KeymapPresetInfo> presets;
-        try
-        {
-            presets = TableProCore.KeymapPresets(KeymapPlatform.Windows);
-        }
-        catch (TableProException)
-        {
-            presets = [];
-        }
-
-        foreach (var preset in presets.OrderBy(preset => preset.Name == first ? 0 : 1))
-        {
-            box.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = preset.Id });
-        }
-
-        box.SelectedItem = box.Items
-            .OfType<ComboBoxItem>()
-            .FirstOrDefault(item => item.Tag is string id && id == (saved ?? string.Empty))
-            ?? box.Items[0];
-    }
-
-    // The setup guide writes these too, so the page shows them again each time it comes back.
-    private void ShowGuideChoices()
-    {
-        _loading = true;
-        var settings = _workbench.Settings;
-        ThemeBox.SelectedIndex = settings.Theme switch
-        {
-            AppTheme.Light => 0,
-            AppTheme.Dark => 1,
-            _ => 2,
-        };
-        VimSwitch.IsOn = settings.VimMode;
         _loading = false;
     }
 
@@ -371,8 +304,6 @@ public sealed partial class SettingsView : UserControl
         }
     }
 
-    private void OnShortcutsCard(object sender, RoutedEventArgs e) => _shell.ShowKeyboardShortcuts();
-
     private void OnLightSchemeChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_loading && LightSchemeBox.SelectedItem is ComboBoxItem { Tag: string id })
@@ -514,35 +445,23 @@ public sealed partial class SettingsView : UserControl
         }
     }
 
-    // The plan's answer for TablePro Sync follows the account.
-    private void OnAccountChanged(object? sender, EventArgs e)
-    {
-        ShowAccount();
-        ShowSync();
-    }
+    private void OnAccountChanged(object? sender, EventArgs e) => ShowAccount();
 
     // One card names the account and holds its one action; the notice above it says what needs doing.
     private void ShowAccount()
     {
         var panel = _workbench.AccountPanel;
-        var server = _workbench.AccountServerPanel;
         var signedIn = panel.Stage == AccountStage.SignedIn;
-        AccountCard.Header = (signedIn, panel.Title, server) switch
-        {
-            (true, { } title, _) => title,
-            (false, _, { IsCompany: true, Host: { } host }) => Strings.Format("AccountSignInTo", host),
-            _ => Strings.Get("AccountTitle"),
-        };
+        AccountCard.Header = signedIn && panel.Title is { } title ? title : Strings.Get("AccountTitle");
         AccountCard.Description = panel.Stage switch
         {
             AccountStage.Unavailable when _workbench.AccountFailure is { } failure => Strings.Error(failure),
             AccountStage.SigningIn => Strings.Get("AccountSigningIn"),
-            AccountStage.SignedIn when PlanText(AccountPlan.Of(_workbench.AccountStatus, server.OnTablePro)) is { } plan =>
-                Strings.Format("AccountSignedInDescription", panel.Email ?? string.Empty, plan),
-            AccountStage.SignedIn => panel.Email ?? string.Empty,
+            AccountStage.SignedIn => Strings.Format(
+                "AccountSignedInDescription",
+                panel.Email ?? string.Empty,
+                Strings.Get(panel.IsPro ? "AccountPlanPro" : "AccountPlanFree")),
             AccountStage.Offline => Strings.Get("AccountOffline"),
-            _ when server is { IsCompany: true, IsManaged: true } => Strings.Get("AccountManagedSignedOut"),
-            _ when server.IsCompany => Strings.Get("AccountCompanySignedOut"),
             _ => Strings.Get("AccountSignedOut"),
         };
         AccountButton.Content = Strings.Get(panel.Stage switch
@@ -559,7 +478,6 @@ public sealed partial class SettingsView : UserControl
         AccountRefreshButton.IsEnabled = !_accountBusy;
         AccountDetails.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
         DevicesExpander.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
-        ShowAccountServer(server);
         ShowPlanFeatures(panel);
         ShowAccountNotice(panel);
     }
@@ -623,29 +541,10 @@ public sealed partial class SettingsView : UserControl
                     Strings.Get("AccountNotRememberedMessage"),
                     InfoBarSeverity.Informational,
                     null);
-            case { Kind: AccountNoticeKind.RemovedFromAccount }:
-                return (
-                    Strings.Get("AccountRemovedTitle"),
-                    Strings.Get("AccountRemovedMessage"),
-                    InfoBarSeverity.Warning,
-                    null);
             default:
                 return null;
         }
     }
-
-    // Each license's plan in the macOS app's words, or Free; null names no plan.
-    private static string? PlanText(AccountPlan plan) => plan switch
-    {
-        { IsFree: true } => Strings.Get("AccountPlanFree"),
-        { Plans.Count: > 0 } => Strings.ListAnd([.. plan.Plans.Select(code => Strings.Get(code switch
-        {
-            "starter" => "AccountPlanPro",
-            "team" => "AccountPlanTeam",
-            _ => "AccountPlanPaid",
-        }))]),
-        _ => null,
-    };
 
     private static Button NoticeButton(string text, RoutedEventHandler click)
     {
@@ -663,77 +562,11 @@ public sealed partial class SettingsView : UserControl
                 _workbench.CancelSignIn();
                 break;
             case AccountStage.SignedIn:
-                await SignOutAsync();
+                await RunAccountAsync(account => account.SignOutAsync());
                 break;
             default:
                 await StartSignInAsync();
                 break;
-        }
-    }
-
-    // Team Library edits not uploaded are settled first, then this computer's keys are erased before the sign-in is
-    // revoked; when they could not be, the person decides (core ADR 0056, Sign Out). The account's Team Library data
-    // goes once it signed out, through the service of the sign-in that ended (TeamSignOutFlow).
-    private async Task SignOutAsync()
-    {
-        if (_accountBusy)
-        {
-            return;
-        }
-
-        var session = _workbench.SignInSession;
-        var leaving = _workbench.SignedInTeamLibraryOwner;
-        _accountBusy = true;
-        ShowAccount();
-        // A lapsed or unverified plan may still hold edits this computer cannot list without the service.
-        var hadTeamLibrary = _workbench.TeamLibrary.Teams.Count > 0
-            || _workbench.TeamLibrary.Unsent.Count > 0
-            || _workbench.Gate(PlanFeatures.TeamLibrary) is not { Kind: LicenseNoticeKind.NeedsPlan };
-        using var flow = new TeamSignOutFlow(
-            _workbench.Sync.LeaseAsync,
-            () => _workbench.Sync.OpenFailure,
-            _workbench.Sync.GetKeyFlowsAsync,
-            () => _workbench.SignInSession == session,
-            hadTeamLibrary,
-            question => TeamDialogs.SignOutUnsentAsync(this, question),
-            reason =>
-            {
-                CrashLog.Note("keys sign out", reason.Code);
-                return KeyDialogs.SignOutFailedAsync(this, reason);
-            });
-        try
-        {
-            bool erased;
-            try
-            {
-                erased = await flow.BeforeSignOutAsync();
-            }
-            finally
-            {
-                _accountBusy = false;
-            }
-
-            // Another sign-in meanwhile was not the one asked to end, and its keys were not erased.
-            if (!erased || _workbench.SignInSession != session)
-            {
-                return;
-            }
-
-            await RunAccountAsync(account => account.SignOutAsync());
-            if (_workbench.SignInSession != session && await flow.AfterSignOutAsync() is { } failure)
-            {
-                CrashLog.Note("team library delete", failure.Code);
-                _accountError ??= failure;
-            }
-
-            if (flow.Deleted is not null && leaving is not null)
-            {
-                _workbench.TeamLibraryOwners.Deleted(leaving);
-            }
-        }
-        finally
-        {
-            ShowAccount();
         }
     }
 
@@ -757,11 +590,9 @@ public sealed partial class SettingsView : UserControl
 
     private async void OnRemoveDevice(object sender, RoutedEventArgs e)
     {
-        if (_workbench.AccountPanel is { LimitDevices.Count: > 0 } panel
-            && await DeviceLimitDialog.ShowAsync(this, _workbench, panel.LimitDevices) is { } failure)
+        if (_workbench.AccountPanel is { LimitDevices.Count: > 0 } panel)
         {
-            _accountError = failure;
-            ShowAccount();
+            await DeviceLimitDialog.ShowAsync(this, _workbench, panel.LimitDevices);
         }
     }
 
@@ -847,84 +678,17 @@ public sealed partial class SettingsView : UserControl
             remove.Click += async (_, _) =>
             {
                 remove.IsEnabled = false;
-                await RemoveDeviceAsync(device, card);
+                await RunAccountAsync(async current =>
+                {
+                    await current.RemoveDeviceAsync(device.Id);
+                    DevicesExpander.Items.Remove(card);
+                });
                 remove.IsEnabled = true;
             };
             card.Content = remove;
         }
 
         return card;
-    }
-
-    // A keyed account's row goes as End-to-end encryption removes one (core ADR 0051, Removals); any other asks first.
-    private async Task RemoveDeviceAsync(AccountDevice device, SettingsCard card)
-    {
-        if (_accountBusy)
-        {
-            return;
-        }
-
-        var keys = new AccountKeysPage(_workbench.Sync.GetKeyFlowsAsync, _workbench.StepUp);
-        _accountBusy = true;
-        _accountError = null;
-        ShowAccount();
-        RowRemoval route;
-        try
-        {
-            route = await keys.RouteRemovalAsync(device.Id, device.Name);
-        }
-        finally
-        {
-            _accountBusy = false;
-        }
-
-        if (route is RowRemoval.ByAccount)
-        {
-            if (!await KeyDialogs.ConfirmAsync(
-                    this,
-                    Strings.Format("DeviceRemoveTitle", device.Name),
-                    Strings.Get("DeviceRemoveMessage"),
-                    Strings.Get("DeviceRemove"),
-                    "DeviceRemoveDialog"))
-            {
-                return;
-            }
-
-            await RunAccountAsync(async current =>
-            {
-                await current.RemoveDeviceAsync(device.Id);
-                DevicesExpander.Items.Remove(card);
-            });
-            if (_accountError is { } refused)
-            {
-                CrashLog.Note("device remove", refused.Code);
-            }
-
-            return;
-        }
-
-        _accountBusy = true;
-        ShowAccount();
-        try
-        {
-            _accountError = route switch
-            {
-                RowRemoval.NeedsKeys => KeyErrors.NeedsKeys,
-                RowRemoval.Failed failed => failed.Error,
-                RowRemoval.KeysHeld held => await KeyDialogs.RemoveKeyDeviceAsync(this, _workbench, keys, held.Device),
-                _ => await KeyDialogs.RemoveKeylessRowAsync(this, _workbench, keys, device.Id, device.Name),
-            };
-        }
-        finally
-        {
-            _accountBusy = false;
-        }
-
-        ShowAccount();
-        if (DevicesExpander.IsExpanded)
-        {
-            OnDevicesExpanded(DevicesExpander, EventArgs.Empty);
-        }
     }
 
     private async void OnDocumentation(object sender, RoutedEventArgs e) =>

@@ -84,7 +84,6 @@ enum ConnectionCoverageFixture {
             target: PublishedSSHRoute.Target(alias: "bastion", host: "10.0.0.3", port: 2_222, username: "deploy")
         )
         connection.origin = .imported
-        connection.projectId = UUID()
         return connection
     }
 }
@@ -189,17 +188,17 @@ struct ConnectionDuplicateCoverageTests {
         let unique = UUID().uuidString
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-tests")
-            .appendingPathComponent("duplicate_coverage_\(unique)", isDirectory: true)
-            .appendingPathComponent("connections.json")
+            .appendingPathComponent("duplicate_coverage_\(unique).json")
         try FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
         let defaults = try pool.make().defaults
+        let syncDefaults = try pool.make().defaults
         storage = ConnectionStorage(
             fileURL: fileURL,
             userDefaults: defaults,
-            syncJournal: SyncHostJournal(),
+            syncTracker: SyncChangeTracker(metadataStorage: SyncMetadataStorage(userDefaults: syncDefaults)),
             keychain: InMemoryKeychain()
         )
     }

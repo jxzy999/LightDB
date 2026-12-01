@@ -15,12 +15,11 @@ final class ServerDashboardViewModel: ObservableObject {
 
     // MARK: - Data
 
-    @Published var board = DashboardBoard() {
+    @Published var sessions: [DashboardSession] = [] {
         didSet { dropEndedSessionsFromSelection() }
     }
-
-    // Held apart so the spinner and the clock redraw the toolbar alone, not every pane.
-    let refreshStatus = DashboardRefreshStatus()
+    @Published var metrics: [DashboardMetric] = []
+    @Published var slowQueries: [DashboardSlowQuery] = []
 
     // MARK: - Refresh State
 
@@ -34,6 +33,9 @@ final class ServerDashboardViewModel: ObservableObject {
     @Published var isPaused: Bool = false {
         didSet { updateTileActivity() }
     }
+    @Published var isRefreshing: Bool = false
+    @Published var lastRefreshDate: Date?
+    @Published var panelErrors: [DashboardPanel: String] = [:]
 
     // MARK: - Sort State
 
@@ -66,7 +68,6 @@ final class ServerDashboardViewModel: ObservableObject {
     private let services: AppServices
     private var providerServerVersion: String?
     private var hasAdoptedServerVersion = false
-    private var hasPublishedBoard = false
 
     // MARK: - Computed Properties
 
@@ -88,7 +89,7 @@ final class ServerDashboardViewModel: ObservableObject {
 
     // A server hands a freed session id to its next connection, so a kept id would select that one.
     private func dropEndedSessionsFromSelection() {
-        let kept = sessionSelection.ids.intersection(board.sessions.map(\.id))
+        let kept = sessionSelection.ids.intersection(sessions.map(\.id))
         guard kept != sessionSelection.ids else { return }
         sessionSelection.ids = kept
     }
@@ -127,7 +128,7 @@ final class ServerDashboardViewModel: ObservableObject {
     func stopAutoRefresh() {
         isOnScreen = false
         restartRefreshLoop()
-        refreshStatus.isRefreshing = false
+        isRefreshing = false
     }
 
     // A hidden, minimized or fully covered window shows nothing, so the server is not asked; coming back refreshes at once.
@@ -233,7 +234,7 @@ final class ServerDashboardViewModel: ObservableObject {
     }
 
     private func refresh(forcingTiles: Bool) async {
-        guard !refreshStatus.isRefreshing else { return }
+        guard !isRefreshing else { return }
         guard provider != nil else {
             Self.logger.warning("No query provider available for \(self.databaseType.rawValue)")
             return
@@ -243,56 +244,55 @@ final class ServerDashboardViewModel: ObservableObject {
         adoptProvider(forServerVersion: liveDriver.serverVersion)
         guard let provider else { return }
 
-        refreshStatus.isRefreshing = true
-        defer { refreshStatus.isRefreshing = false }
+        isRefreshing = true
+        defer { isRefreshing = false }
 
         let execute = Self.readExecutor(connectionId: connectionId, services: services)
 
-        // The first load shows each panel as it arrives. Later refreshes publish once, so the panes redraw once.
-        let publishesEarly = !hasPublishedBoard
-        var next = board
-        next.panelErrors = [:]
+        var newPanelErrors: [DashboardPanel: String] = [:]
 
         if provider.supportedPanels.contains(.activeSessions) {
             do {
                 var fetched = try await provider.fetchSessions(execute: execute)
                 fetched.sort(using: sessionSortOrder)
-                next.sessions = fetched
+                if fetched != sessions {
+                    sessions = fetched
+                }
             } catch {
                 Self.logger.warning("Failed to fetch sessions: \(error.localizedDescription)")
-                next.panelErrors[.activeSessions] = error.localizedDescription
+                newPanelErrors[.activeSessions] = error.localizedDescription
             }
-            if publishesEarly { publish(next) }
         }
 
         if provider.supportedPanels.contains(.serverMetrics) {
             do {
-                next.metrics = try await provider.fetchMetrics(execute: execute)
+                let fetched = try await provider.fetchMetrics(execute: execute)
+                if fetched != metrics {
+                    metrics = fetched
+                }
             } catch {
                 Self.logger.warning("Failed to fetch metrics: \(error.localizedDescription)")
-                next.panelErrors[.serverMetrics] = error.localizedDescription
+                newPanelErrors[.serverMetrics] = error.localizedDescription
             }
-            if publishesEarly { publish(next) }
         }
 
         if provider.supportedPanels.contains(.slowQueries) {
             do {
-                next.slowQueries = try await provider.fetchSlowQueries(execute: execute)
+                let fetched = try await provider.fetchSlowQueries(execute: execute)
+                if !fetched.elementsEqual(slowQueries, by: { $0.hasSameContent(as: $1) }) {
+                    slowQueries = fetched
+                }
             } catch {
                 Self.logger.warning("Failed to fetch slow queries: \(error.localizedDescription)")
-                next.panelErrors[.slowQueries] = error.localizedDescription
+                newPanelErrors[.slowQueries] = error.localizedDescription
             }
         }
 
-        publish(next)
-        hasPublishedBoard = true
+        if panelErrors != newPanelErrors {
+            panelErrors = newPanelErrors
+        }
         await tileBoard.refresh(force: forcingTiles)
-        refreshStatus.lastRefreshDate = Date()
-    }
-
-    private func publish(_ next: DashboardBoard) {
-        guard !next.hasSameContent(as: board) else { return }
-        board = next
+        lastRefreshDate = Date()
     }
 
     // MARK: - Kill Session

@@ -41,8 +41,9 @@ struct ERDiagramEdgeCullingTests {
             id: UUID(),
             fkName: "fk_\(from)_\(to)",
             fromTable: from,
+            fromColumn: "\(to)_id",
             toTable: to,
-            columns: [ERColumnPair(from: "\(to)_id", to: "id")],
+            toColumn: "id",
             cardinality: .manyToOne
         )
     }

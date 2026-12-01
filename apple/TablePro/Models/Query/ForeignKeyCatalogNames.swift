@@ -46,11 +46,11 @@ internal enum ForeignKeyCatalogNames {
     }
 
     // A name found as written wins; otherwise the one name it matches ignoring case, never one of two.
-    internal struct Lookup {
+    private struct Lookup {
         private let exact: Set<CatalogName>
         private let folded: [String: Set<CatalogName>]
 
-        internal init(_ names: some Sequence<String>) {
+        init(_ names: some Sequence<String>) {
             var exact: Set<CatalogName> = []
             var folded: [String: Set<CatalogName>] = [:]
             for name in names {
@@ -61,7 +61,7 @@ internal enum ForeignKeyCatalogNames {
             self.folded = folded
         }
 
-        internal func canonical(_ name: String) -> String? {
+        func canonical(_ name: String) -> String? {
             if exact.contains(CatalogName(name)) { return name }
             guard let matches = folded[name.lowercased()], matches.count == 1 else { return nil }
             return matches.first?.text

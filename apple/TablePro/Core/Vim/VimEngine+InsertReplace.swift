@@ -18,7 +18,6 @@ extension VimEngine {
 
     func processInsert(_ char: Character) -> Bool {
         if char == "\u{1B}" {
-            repeatCountedInsert()
             lastInsertOffset = buffer?.selectedRange().location
             setMode(.normal)
             if let buffer, buffer.selectedRange().location > 0 {
@@ -70,7 +69,7 @@ extension VimEngine {
         let overwritten = pos < contentEnd ? buffer.characterRange(at: pos) : NSRange(location: pos, length: 0)
         let original = overwritten.length > 0 ? buffer.string(in: overwritten) : nil
         replaceModeEdits.append(VimReplaceModeEdit(offset: pos, original: original, insertedLength: insertedLength))
-        replace(overwritten, with: typed, in: buffer)
+        buffer.replaceCharacters(in: overwritten, with: typed)
         return true
     }
 
@@ -80,7 +79,7 @@ extension VimEngine {
         if let last = replaceModeEdits.last, last.offset + last.insertedLength == pos {
             replaceModeEdits.removeLast()
             let inserted = NSRange(location: last.offset, length: last.insertedLength)
-            replace(inserted, with: last.original ?? "", in: buffer)
+            buffer.replaceCharacters(in: inserted, with: last.original ?? "")
             buffer.setSelectedRange(NSRange(location: last.offset, length: 0))
         } else {
             replaceModeEdits.removeAll()
@@ -160,7 +159,7 @@ extension VimEngine {
     func deleteBackwardInInsert(to target: Int, in buffer: VimTextBuffer) {
         let pos = buffer.selectedRange().location
         guard pos > target else { return }
-        replace(NSRange(location: target, length: pos - target), with: "", in: buffer)
+        buffer.replaceCharacters(in: NSRange(location: target, length: pos - target), with: "")
         buffer.setSelectedRange(NSRange(location: target, length: 0))
     }
 
@@ -176,10 +175,10 @@ extension VimEngine {
                 stripCount += 1
             }
             guard stripCount > 0 else { return }
-            replace(NSRange(location: lineRange.location, length: stripCount), with: "", in: buffer)
+            buffer.replaceCharacters(in: NSRange(location: lineRange.location, length: stripCount), with: "")
             buffer.setSelectedRange(NSRange(location: max(lineRange.location, pos - stripCount), length: 0))
         } else {
-            replace(NSRange(location: lineRange.location, length: 0), with: indent, in: buffer)
+            buffer.replaceCharacters(in: NSRange(location: lineRange.location, length: 0), with: indent)
             buffer.setSelectedRange(NSRange(location: pos + indent.count, length: 0))
         }
     }

@@ -27,7 +27,7 @@ final class WelcomeViewModelTests {
         syncSuite = try EphemeralDefaults()
         defaults = suite.defaults
         syncDefaults = syncSuite.defaults
-        let tracker = SyncJournalRecorder()
+        let tracker = SyncChangeTracker(metadataStorage: SyncMetadataStorage(userDefaults: syncDefaults))
         connectionFileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-tests")
             .appendingPathComponent("welcome-\(unique)", isDirectory: true)
@@ -39,22 +39,24 @@ final class WelcomeViewModelTests {
         let connectionStorage = ConnectionStorage(
             fileURL: connectionFileURL,
             userDefaults: defaults,
-            syncJournal: tracker.journal
+            syncTracker: tracker
         )
         self.connectionStorage = connectionStorage
         // The parameter is an @escaping @autoclosure: `self.connectionStorage` would capture self.
         groupStorage = GroupStorage(
-            syncJournal: tracker.journal,
+            userDefaults: defaults,
+            syncTracker: tracker,
             connectionStorage: connectionStorage
         )
         welcomeRouter = WelcomeRouter()
         recents = RecentConnectionsStore(defaults: defaults, appEvents: AppEvents())
-        preferences = ConnectionListPreferences(defaults: defaults, connectionStorage: connectionStorage, appEvents: AppEvents())
+        preferences = ConnectionListPreferences(defaults: defaults, appEvents: AppEvents())
         viewModel = makeViewModel()
     }
 
     private func makeViewModel(
-        importableAppDetector: @escaping @MainActor () async -> Bool = { false },
+        importableAppDetector: @escaping @MainActor () -> Bool = { false },
+        isUITestSandbox: Bool = false,
         pluginManager: PluginManager = AppServices.live.pluginManager
     ) -> WelcomeViewModel {
         WelcomeViewModel(
@@ -62,7 +64,8 @@ final class WelcomeViewModelTests {
             importableAppDetector: importableAppDetector,
             groupExpansionStore: WelcomeGroupExpansionStore(defaults: defaults),
             recentConnections: recents,
-            listPreferences: preferences
+            listPreferences: preferences,
+            isUITestSandbox: isUITestSandbox
         )
     }
 
@@ -94,16 +97,15 @@ final class WelcomeViewModelTests {
             tagStorage: live.tagStorage,
             sshProfileStorage: live.sshProfileStorage,
             credentialProfileStorage: live.credentialProfileStorage,
-            featureAccess: live.featureAccess,
+            syncMetadataStorage: live.syncMetadataStorage,
             favoritesExpansionState: live.favoritesExpansionState,
             linkedFolderWatcher: live.linkedFolderWatcher,
             queryHistoryManager: live.queryHistoryManager,
             dateFormattingService: live.dateFormattingService,
             copilotService: live.copilotService,
             mcpServerManager: live.mcpServerManager,
-            syncJournal: live.syncJournal,
-            welcomeRouter: welcomeRouter,
-            telemetry: live.telemetry
+            syncTracker: live.syncTracker,
+            welcomeRouter: welcomeRouter
         )
     }
 
@@ -119,6 +121,10 @@ final class WelcomeViewModelTests {
             }
         }
         return walk(outline.section(.connections)?.nodes ?? [])
+    }
+
+    private func token(_ id: UUID) -> WelcomeTagToken {
+        WelcomeTagToken(id: id, name: id.uuidString, color: .none)
     }
 
     // MARK: - Groups
@@ -352,7 +358,7 @@ final class WelcomeViewModelTests {
         viewModel.loadConnections()
 
         viewModel.tagMatch = .all
-        viewModel.tagFilterIds = [first, second]
+        viewModel.searchTokens = [token(first), token(second)]
 
         #expect(viewModel.listState == .noFilterMatch)
     }
@@ -406,208 +412,75 @@ final class WelcomeViewModelTests {
         #expect(viewModel.listState == .firstRun)
     }
 
-    @Test func testTheImportOfferFollowsTheLaunchProbe() async {
+    @Test func testTheImportOfferFollowsTheInstalledAppDetector() {
         let offering = makeViewModel(importableAppDetector: { true })
 
         offering.setUp()
-        await offering.refreshImportableApp().value
-        await viewModel.refreshImportableApp().value
 
         #expect(offering.hasImportableApp)
         #expect(!viewModel.hasImportableApp)
     }
 
-    @Test func testRefreshingTheImportOfferPicksUpANewlyInstalledApp() async {
+    @Test func testRefreshingTheImportOfferPicksUpANewlyInstalledApp() {
         let installed = InstalledAppFlag()
         let offering = makeViewModel(importableAppDetector: { installed.value })
-        await offering.refreshImportableApp().value
+        offering.refreshImportableApp()
         #expect(!offering.hasImportableApp)
 
         installed.value = true
-        await offering.refreshImportableApp().value
+        offering.refreshImportableApp()
 
         #expect(offering.hasImportableApp)
     }
 
-    @Test("The launch probe offers an app with data at its default location, and never a file-picked one")
-    func testTheLaunchProbeFindsDataWithoutTheApp() async throws {
-        let root = try ForeignFixture.makeTempDirectory("WelcomeLaunchProbe")
-        defer { try? FileManager.default.removeItem(at: root) }
-        var tablePlus = TablePlusImporter()
-        tablePlus.dataDirectoryOverride = root
-        tablePlus.resolveAppURL = { _ in nil }
+    // MARK: - Welcome Sheet
 
-        #expect(await ForeignSourceScanner.probe([tablePlus, NavicatImporter()]).isEmpty)
-
-        try ForeignFixture.write("<plist version=\"1.0\"><array/></plist>", to: root.appendingPathComponent("Connections.plist"))
-
-        #expect(await ForeignSourceScanner.probe([tablePlus, NavicatImporter()]).map { $0.id } == ["tableplus"])
-    }
-
-    // MARK: - Import Handoff
-
-    @Test("One connection imported from another app or AWS opens; nothing else is shown")
-    func testOneImportedConnectionOpens() {
-        let id = UUID()
-        let added = ImportOutcome(connectionIds: [id], connectionsAdded: 1)
-        let replaced = ImportOutcome(connectionIds: [id], connectionsReplaced: 1, savedQueriesAdded: 2)
-
-        #expect(WelcomeViewModel.importEnding(for: added, from: .ownMachineOrAccount) == .open(id))
-        #expect(WelcomeViewModel.importEnding(for: replaced, from: .ownMachineOrAccount) == .open(id))
-    }
-
-    @Test("One connection imported from a file or a link is selected, never opened")
-    func testOneConnectionFromAFileOrLinkIsSelected() {
-        let id = UUID()
-        let added = ImportOutcome(connectionIds: [id], connectionsAdded: 1)
-        let replaced = ImportOutcome(connectionIds: [id], connectionsReplaced: 1, savedQueriesAdded: 2)
-
-        #expect(WelcomeViewModel.importEnding(for: added, from: .fileOrLink) == .select([id]))
-        #expect(WelcomeViewModel.importEnding(for: replaced, from: .fileOrLink) == .select([id]))
-    }
-
-    @Test("A connections file of one connection selects it in the list once the sheet closes, with no report")
-    func testAFileImportOfOneConnectionSelectsIt() throws {
-        let group = ConnectionGroup(name: "Shared")
-        try groupStorage.addGroup(group)
-        var connection = DatabaseConnection(name: "Their Server", type: .postgresql)
-        connection.groupId = group.id
-        save([connection])
+    @Test func testAFirstLaunchPresentsTheWelcomeSheetOnce() {
         viewModel.setUp()
-        viewModel.expandedGroupIds = []
-        viewModel.searchText = "nothing matches this"
+        #expect(viewModel.presentsWelcomeSheet)
 
-        viewModel.finishImport(ImportOutcome(connectionIds: [connection.id], connectionsAdded: 1), from: .fileOrLink)
-        viewModel.importSheetDidDismiss()
+        viewModel.presentsWelcomeSheet = false
+        viewModel.welcomeSheetDidDismiss()
+        let relaunched = makeViewModel()
+        relaunched.setUp()
 
-        #expect(viewModel.finishedImport == nil)
-        #expect(viewModel.importOutcome == nil)
-        #expect(viewModel.searchText.isEmpty)
-        #expect(viewModel.expandedGroupIds.contains(group.id))
-        #expect(viewModel.selection == [.connection(connection.id, section: .connections)])
+        #expect(!relaunched.presentsWelcomeSheet, "The sheet must not come back on its own")
     }
 
-    @Test("An import with something not kept reports it and selects what it wrote, never opens")
-    func testAnIncompleteImportReportsAndSelects() {
-        let id = UUID()
-        let refused = ImportOutcome(connectionIds: [id], connectionsAdded: 1, passwordsNotKept: 1)
-        let skipped = ImportOutcome(connectionIds: [id], connectionsAdded: 1, savedQueriesNotImported: 2)
-        let failed = ImportOutcome(connectionIds: [id], connectionsAdded: 1, failure: .savedQueriesNotSaved)
-        let nothing = ImportOutcome(failure: .connectionsNotSaved)
-        let queriesOnly = ImportOutcome(savedQueriesAdded: 3)
+    @Test func testAUITestSandboxSkipsTheFirstLaunchSheet() {
+        let sandboxed = makeViewModel(isUITestSandbox: true)
+        sandboxed.setUp()
 
-        for origin in [ImportOrigin.ownMachineOrAccount, .fileOrLink] {
-            #expect(WelcomeViewModel.importEnding(for: refused, from: origin) == .report(refused, selecting: [id]))
-            #expect(WelcomeViewModel.importEnding(for: skipped, from: origin) == .report(skipped, selecting: [id]))
-            #expect(WelcomeViewModel.importEnding(for: failed, from: origin) == .report(failed, selecting: [id]))
-            #expect(WelcomeViewModel.importEnding(for: nothing, from: origin) == .report(nothing, selecting: []))
-            #expect(WelcomeViewModel.importEnding(for: queriesOnly, from: origin) == .report(queriesOnly, selecting: []))
-        }
+        #expect(!sandboxed.presentsWelcomeSheet)
     }
 
-    @Test("Several imported connections are selected in the list, inside the groups that hold them")
-    func testSeveralImportedConnectionsAreSelected() throws {
-        let group = ConnectionGroup(name: "Imported")
-        try groupStorage.addGroup(group)
-        let first = DatabaseConnection(name: "Orders", type: .mysql)
-        var second = DatabaseConnection(name: "Billing", type: .postgresql)
-        second.groupId = group.id
-        save([first, second])
+    @Test func testARoutedSheetWinsOverTheWelcomeSheet() {
+        welcomeRouter.route(.importFromApp)
+
         viewModel.setUp()
-        viewModel.expandedGroupIds = []
-        viewModel.searchText = "nothing matches this"
 
-        viewModel.finishImport(ImportOutcome(connectionIds: [first.id, second.id], connectionsAdded: 2), from: .ownMachineOrAccount)
-        viewModel.importSheetDidDismiss()
-
-        #expect(viewModel.activeSheet == nil)
-        #expect(viewModel.importOutcome == nil)
-        #expect(viewModel.searchText.isEmpty)
-        #expect(viewModel.expandedGroupIds.contains(group.id))
-        #expect(viewModel.selection == [
-            .connection(first.id, section: .connections),
-            .connection(second.id, section: .connections),
-        ])
+        #expect(!viewModel.presentsWelcomeSheet)
+        #expect(viewModel.activeSheet != nil)
     }
 
-    @Test("A report waits for the sheet to close, then shows with the written rows selected")
-    func testAReportShowsAfterTheSheetCloses() {
-        let connection = DatabaseConnection(name: "Orders", type: .mysql)
-        save([connection])
+    @Test func testTheHelpMenuRequestShowsTheSheetAgain() {
+        AppSettingsStorage(userDefaults: defaults).markWelcomeSheetSeen()
         viewModel.setUp()
-        let outcome = ImportOutcome(connectionIds: [connection.id], connectionsAdded: 1, passwordsNotKept: 1)
+        #expect(!viewModel.presentsWelcomeSheet)
 
-        viewModel.finishImport(outcome, from: .ownMachineOrAccount)
-        #expect(viewModel.importOutcome == nil)
+        viewModel.handle(.showWelcomeSheet)
 
-        viewModel.importSheetDidDismiss()
-
-        #expect(viewModel.importOutcome == outcome)
-        #expect(viewModel.finishedImport == nil)
-        #expect(viewModel.selection == [.connection(connection.id, section: .connections)])
+        #expect(viewModel.presentsWelcomeSheet)
     }
 
-    @Test("A sheet closed without an import shows nothing")
-    func testACancelledImportShowsNothing() {
+    @Test func testTheHelpMenuRequestLeavesAnOpenSheetAlone() {
+        AppSettingsStorage(userDefaults: defaults).markWelcomeSheetSeen()
         viewModel.setUp()
         viewModel.activeSheet = .importFromApp
 
-        viewModel.activeSheet = nil
-        viewModel.importSheetDidDismiss()
+        viewModel.handle(.showWelcomeSheet)
 
-        #expect(viewModel.importOutcome == nil)
-        #expect(viewModel.selection.isEmpty)
-    }
-
-    // MARK: - Setup Guide
-
-    @Test("A plain first launch leaves Welcome free, so the setup guide can open in front of it")
-    func testAPlainLaunchHasNoRoutedPresentation() {
-        viewModel.setUp()
-
-        #expect(!viewModel.hasRoutedPresentation)
-        #expect(!welcomeRouter.hasPendingWork)
-    }
-
-    @Test("A routed request opens its sheet, and counts as routed work the guide stays out of")
-    func testARoutedRequestCountsAsRoutedWork() {
-        welcomeRouter.route(.importFromApp)
-        #expect(welcomeRouter.hasPendingWork)
-
-        viewModel.setUp()
-
-        #expect(viewModel.activeSheet != nil)
-        #expect(viewModel.hasRoutedPresentation)
-        #expect(!welcomeRouter.hasPendingWork)
-    }
-
-    @Test("The guide's handoff of several connections selects them in the list, with no report")
-    func testTheGuideHandoffSelectsSeveral() {
-        let first = DatabaseConnection(name: "Orders", type: .mysql)
-        let second = DatabaseConnection(name: "Billing", type: .postgresql)
-        save([first, second])
-        viewModel.setUp()
-        viewModel.searchText = "nothing matches this"
-
-        viewModel.handle(.importHandoff(.select([first.id, second.id])))
-
-        #expect(viewModel.searchText.isEmpty)
-        #expect(viewModel.selection == [
-            .connection(first.id, section: .connections),
-            .connection(second.id, section: .connections),
-        ])
-        #expect(viewModel.importOutcome == nil)
-    }
-
-    @Test("A handoff that stays leaves the list as it was")
-    func testAStayHandoffChangesNothing() {
-        save([DatabaseConnection(name: "Orders", type: .mysql)])
-        viewModel.setUp()
-
-        viewModel.handle(.importHandoff(.stay))
-
-        #expect(viewModel.selection.isEmpty)
-        #expect(!viewModel.hasRoutedPresentation)
+        #expect(!viewModel.presentsWelcomeSheet, "A second sheet can never stack, so the request must not wait stuck")
     }
 
     // MARK: - Favorites, Recent, Tags and Groups
@@ -662,19 +535,19 @@ final class WelcomeViewModelTests {
         #expect(viewModel.selection.isEmpty, "A row the list no longer shows must not stay selected")
     }
 
-    @Test func testDeletingTheLastTaggedConnectionDropsItsTagFilter() {
+    @Test func testDeletingTheLastTaggedConnectionDropsItsTokenFromTheSearch() {
         let tagId = UUID()
         var tagged = DatabaseConnection(name: "Prod", type: .mysql, sortOrder: 0)
         tagged.tagIds = [tagId]
         let plain = DatabaseConnection(name: "Dev", type: .mysql, sortOrder: 1)
         save([tagged, plain])
         viewModel.loadConnections()
-        viewModel.tagFilterIds = [tagId]
+        viewModel.searchTokens = [token(tagId)]
 
         viewModel.connectionsToDelete = [tagged]
         viewModel.deleteSelectedConnections()
 
-        #expect(viewModel.tagFilterIds.isEmpty, "A filter on a tag nothing carries hides every connection")
+        #expect(viewModel.searchTokens.isEmpty, "A token for a tag nothing carries hides every connection")
         #expect(viewModel.outline.connectionIds(in: .connections) == [plain.id])
         #expect(viewModel.listState == .content)
     }
@@ -821,80 +694,6 @@ final class WelcomeViewModelTests {
         #expect(connectionStorage.loadConnection(id: moving.id)?.groupId == nil)
     }
 
-    // Two projects in the library the group store reads its project ids from.
-    private func makeProjects() throws -> (acme: ConnectionProject, globex: ConnectionProject) {
-        let projects = ProjectStorage(
-            connectionStorage: self.connectionStorage,
-            groupStorage: self.groupStorage,
-            appEvents: AppEvents()
-        )
-        return (try projects.createProject(name: "Acme"), try projects.createProject(name: "Globex"))
-    }
-
-    @Test("Undo of a group moved under another project's group restores its parent, project and order past a root of its name there")
-    func testUndoPutsAGroupBackAcrossProjects() throws {
-        let (acme, globex) = try makeProjects()
-        try groupStorage.addGroup(ConnectionGroup(name: "Other", projectId: acme.id))
-        let moving = ConnectionGroup(name: "Staging", projectId: acme.id)
-        try groupStorage.addGroup(moving)
-        try groupStorage.addGroup(ConnectionGroup(name: "Staging", projectId: globex.id))
-        let parent = ConnectionGroup(name: "Production", projectId: globex.id)
-        try groupStorage.addGroup(parent)
-        let original = try #require(groupStorage.group(for: moving.id))
-        viewModel.loadConnections()
-        let undoManager = UndoManager()
-        undoManager.groupsByEvent = false
-
-        undoManager.beginUndoGrouping()
-        viewModel.moveGroups([moving.id], toParent: parent.id, before: nil, undoManager: undoManager)
-        undoManager.endUndoGrouping()
-        #expect(groupStorage.group(for: moving.id)?.parentId == parent.id)
-
-        undoManager.undo()
-
-        #expect(groupStorage.group(for: moving.id) == original)
-        #expect(viewModel.libraryErrorMessage == nil)
-        #expect(undoManager.canRedo)
-
-        undoManager.redo()
-
-        #expect(groupStorage.group(for: moving.id)?.parentId == parent.id)
-    }
-
-    @Test("An undo the library cannot take back reports why, changes nothing and offers no redo")
-    func testUndoThatCannotApplyReports() throws {
-        let (acme, globex) = try makeProjects()
-        let moving = ConnectionGroup(name: "Staging", projectId: acme.id)
-        try groupStorage.addGroup(moving)
-        let parent = ConnectionGroup(name: "Production", projectId: globex.id)
-        try groupStorage.addGroup(parent)
-        let member = DatabaseConnection(name: "Prod", type: .mysql, projectId: acme.id)
-        save([member])
-        viewModel.loadConnections()
-        let undoManager = UndoManager()
-        undoManager.groupsByEvent = false
-
-        undoManager.beginUndoGrouping()
-        viewModel.performUndoable("Move", undoManager: undoManager) {
-            try? groupStorage.moveGroups([moving.id], toParent: parent.id, before: nil)
-            _ = connectionStorage.moveConnections(
-                [member.id], toGroup: moving.id, before: nil, groups: groupStorage.loadGroups()
-            )
-        }
-        undoManager.endUndoGrouping()
-        #expect(connectionStorage.loadConnection(id: member.id)?.groupId == moving.id)
-        // What a pull can bring between the move and its undo.
-        try groupStorage.addGroup(ConnectionGroup(name: "Staging", projectId: acme.id))
-        let before = groupStorage.loadGroups()
-
-        undoManager.undo()
-
-        #expect(viewModel.libraryErrorMessage == GroupStorageError.duplicateName("Staging").localizedDescription)
-        #expect(groupStorage.loadGroups() == before)
-        #expect(connectionStorage.loadConnection(id: member.id)?.groupId == moving.id)
-        #expect(!undoManager.canRedo)
-    }
-
     @Test func testDeleteMeansWhatTheSectionHolds() throws {
         let group = ConnectionGroup(name: "Acme")
         try groupStorage.addGroup(group)
@@ -1031,8 +830,10 @@ final class WelcomeViewModelTests {
         #expect(viewModel.connections.map(\.id) == [connection.id])
 
         let directory = connectionFileURL.deletingLastPathComponent()
-        try LibraryWriteRefusal.set(true, in: directory)
-        defer { try? LibraryWriteRefusal.set(false, in: directory) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        }
 
         connectionStorage.invalidateCache()
         viewModel.connectionsToDelete = [connection]

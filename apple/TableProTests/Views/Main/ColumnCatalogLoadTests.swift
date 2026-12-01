@@ -47,16 +47,15 @@ private func services(applyingChangesWith catalogChanges: CatalogChangeService) 
         tagStorage: live.tagStorage,
         sshProfileStorage: live.sshProfileStorage,
         credentialProfileStorage: live.credentialProfileStorage,
-        featureAccess: live.featureAccess,
+        syncMetadataStorage: live.syncMetadataStorage,
         favoritesExpansionState: live.favoritesExpansionState,
         linkedFolderWatcher: live.linkedFolderWatcher,
         queryHistoryManager: live.queryHistoryManager,
         dateFormattingService: live.dateFormattingService,
         copilotService: live.copilotService,
         mcpServerManager: live.mcpServerManager,
-        syncJournal: live.syncJournal,
-        welcomeRouter: live.welcomeRouter,
-        telemetry: live.telemetry
+        syncTracker: live.syncTracker,
+        welcomeRouter: live.welcomeRouter
     )
 }
 
@@ -460,8 +459,8 @@ extension GlobalStateSuites {
             )
             let stored = tabManager.tabs[0]
 
-            #expect(coordinator.unloadedValueLayout(for: stored, sql: stored.content.query)?.trailingColumns.count == 1)
-            #expect(coordinator.unloadedValueLayout(for: stored, sql: "SELECT * FROM `files`")?.trailingColumns.count == 2)
+            #expect(coordinator.unloadedValueLengthColumns(for: stored, sql: stored.content.query).count == 1)
+            #expect(coordinator.unloadedValueLengthColumns(for: stored, sql: "SELECT * FROM `files`").count == 2)
         }
 
         @Test("Reload sorts by the confirmed key, built on the confirmed columns rather than the rows on screen")

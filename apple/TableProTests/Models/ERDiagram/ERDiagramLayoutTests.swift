@@ -30,8 +30,9 @@ struct ERDiagramLayoutTests {
                 id: UUID(),
                 fkName: "fk_\(offset)",
                 fromTable: fk.from,
+                fromColumn: "ref_id",
                 toTable: fk.to,
-                columns: [ERColumnPair(from: "ref_id", to: "id")],
+                toColumn: "id",
                 cardinality: .manyToOne
             )
         }

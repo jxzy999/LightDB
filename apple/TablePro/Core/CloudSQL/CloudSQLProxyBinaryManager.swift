@@ -37,7 +37,7 @@ actor CloudSQLProxyBinaryManager {
     ) {
         let appSupport = AppStorageEnvironment.shared.applicationSupportRoot
         let directory = baseDirectory
-            ?? appSupport.appendingPathComponent("TablePro/cloud-sql-proxy", isDirectory: true)
+            ?? appSupport.appendingPathComponent("LightDB/cloud-sql-proxy", isDirectory: true)
         self.baseDirectory = directory
         self.binaryExecutablePath = directory.appendingPathComponent("cloud-sql-proxy").path
         self.expectedSHA256 = expectedSHA256

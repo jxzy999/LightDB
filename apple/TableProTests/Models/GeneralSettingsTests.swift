@@ -29,11 +29,12 @@ struct AppLanguageTests {
         #expect(try JSONDecoder().decode(GeneralSettings.self, from: data).language == .french)
     }
 
-    // A language the catalog does not carry falls back to English after the picker writes AppleLanguages.
+    /// The picker writes the choice to `AppleLanguages`, and a language the catalog does not carry
+    /// silently falls back to English, so offering one is a promise only the catalog can keep.
     @Test("Every language the picker offers is translated in the app's catalog")
     func everyOfferedLanguageShipsInTheCatalog() throws {
         let catalog = try Self.catalogStrings()
-        let languageLabel = try #require(catalog["Language"]?["localizations"] as? [String: Any])
+        let languageLabel = try #require(catalog["Language:"]?["localizations"] as? [String: Any])
 
         for language in AppLanguage.allCases where language != .system && language != .english {
             #expect(languageLabel[language.rawValue] != nil, "\(language.rawValue) is offered but not translated")
@@ -47,7 +48,7 @@ struct AppLanguageTests {
             guard parent != directory else { throw CocoaError(.fileNoSuchFile) }
             directory = parent
         }
-        let data = try Data(contentsOf: directory.appendingPathComponent("TablePro/Resources/Localizable.xcstrings"))
+        let data = try Data(contentsOf: directory.appendingPathComponent("LightDB/Resources/Localizable.xcstrings"))
         let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         return try #require(root["strings"] as? [String: [String: Any]])
     }
@@ -62,7 +63,6 @@ struct GeneralSettingsBoolSettingTests {
     }
 
     static let settings = [
-        BoolSetting(key: "shareAnalytics", defaultValue: true),
         BoolSetting(key: "showRecentTables", defaultValue: false),
         BoolSetting(key: "showObjectComments", defaultValue: true),
         BoolSetting(key: "showObjectIcons", defaultValue: true),

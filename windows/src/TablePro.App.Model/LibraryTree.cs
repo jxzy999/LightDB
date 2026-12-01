@@ -9,8 +9,6 @@ public enum LibraryNodeKind
     AllConnections,
     Group,
     Connection,
-    TeamLibrary,
-    TeamConnection,
 }
 
 // A connection can show in several sections, so a row's identity is its section plus its id.
@@ -36,33 +34,24 @@ public sealed class LibraryNode
 
     public ConnectionGroup? Group { get; init; }
 
-    // A team's copy, which the library does not hold: it opens from the team and takes none of the library's edits.
-    public TeamConnectionRow? TeamConnection { get; init; }
-
     public IReadOnlyList<ConnectionTag> Tags { get; init; } = [];
 
     public List<LibraryNode> Children { get; } = [];
 
-    public string Key => TeamConnection is { } row ? $"{Section}/{Kind}/{row.Team}/{row.Id}" : $"{Section}/{Kind}/{Id}";
+    public string Key => $"{Section}/{Kind}/{Id}";
 }
-
-// First is the key of the first row Reveal opened, for the page to scroll to.
-public sealed record LibraryReveal(string Query, IReadOnlySet<string> Collapsed, string? First);
 
 public static class LibraryTree
 {
     public const string FavoritesSection = "favorites";
     public const string RecentSection = "recent";
     public const string ConnectionsSection = "connections";
-    public const string TeamSection = "team";
 
-    // Sections in the macOS order, Team Library's copies last; a search drops Favorites and Recent and keeps only the
-    // groups holding a match.
+    // Sections in the macOS order; a search drops Favorites and Recent and keeps only the groups holding a match.
     public static IReadOnlyList<LibraryNode> Build(
         LibrarySnapshot snapshot,
         string? query,
-        Func<string, string> engineName,
-        IReadOnlyList<TeamConnectionRow>? team = null)
+        Func<string, string> engineName)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(engineName);
@@ -122,83 +111,7 @@ public static class LibraryTree
             roots.Add(all);
         }
 
-        var shared = new LibraryNode(LibraryNodeKind.TeamLibrary, TeamSection, null, string.Empty);
-        foreach (var row in team ?? [])
-        {
-            if (ConnectionSearch.Matches(row.Connection, null, engineName(row.Connection.EngineId), words))
-            {
-                shared.Children.Add(new LibraryNode(LibraryNodeKind.TeamConnection, TeamSection, null, row.Name)
-                {
-                    TeamConnection = row,
-                });
-            }
-        }
-
-        if (shared.Children.Count > 0)
-        {
-            roots.Add(shared);
-        }
-
         return roots;
-    }
-
-    // A search hiding one of these connections is cleared; the Connections section and each group holding one open.
-    public static LibraryReveal Reveal(
-        LibrarySnapshot snapshot,
-        string? query,
-        IEnumerable<string> collapsed,
-        IReadOnlyCollection<Guid> ids,
-        Func<string, string> engineName)
-    {
-        ArgumentNullException.ThrowIfNull(snapshot);
-        ArgumentNullException.ThrowIfNull(collapsed);
-        ArgumentNullException.ThrowIfNull(ids);
-        ArgumentNullException.ThrowIfNull(engineName);
-        var wanted = ids.ToHashSet();
-        bool Wanted(LibraryNode node) =>
-            node is { Kind: LibraryNodeKind.Connection, Id: { } id } && wanted.Contains(id);
-
-        var search = query ?? string.Empty;
-        var shown = Flatten(Build(snapshot, search, engineName)).Where(Wanted).Select(node => node.Id!.Value);
-        if (!wanted.IsSubsetOf(shown))
-        {
-            search = string.Empty;
-        }
-
-        var open = new HashSet<string>(StringComparer.Ordinal);
-        string? first = null;
-        bool Open(LibraryNode node)
-        {
-            var holds = false;
-            foreach (var child in node.Children)
-            {
-                if (Wanted(child))
-                {
-                    first ??= child.Key;
-                    holds = true;
-                }
-
-                holds |= Open(child);
-            }
-
-            if (holds)
-            {
-                open.Add(node.Key);
-            }
-
-            return holds;
-        }
-
-        var roots = Build(snapshot, search, engineName);
-        foreach (var section in roots.Where(root => root.Kind == LibraryNodeKind.AllConnections))
-        {
-            Open(section);
-        }
-
-        return new LibraryReveal(
-            search,
-            collapsed.Where(key => !open.Contains(key)).ToHashSet(StringComparer.Ordinal),
-            first);
     }
 
     public static string? GroupPath(Guid? groupId, IReadOnlyDictionary<Guid, ConnectionGroup> groups)
@@ -237,9 +150,6 @@ public static class LibraryTree
             roots.Add(node);
         }
     }
-
-    private static IEnumerable<LibraryNode> Flatten(IEnumerable<LibraryNode> nodes) =>
-        nodes.SelectMany(node => Flatten(node.Children).Prepend(node));
 }
 
 public static class ConnectionSearch

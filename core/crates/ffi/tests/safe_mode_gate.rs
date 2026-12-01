@@ -10,8 +10,8 @@ use std::sync::Arc;
 use secrecy::SecretString;
 use tablepro_ffi::{
     ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, FileOpenRequest, HostConfig, HostSecretError,
-    HostSecrets, ProfileKindTag, RunGate, RunListener, RunOutcome, RunSettings, SafeModeTag, SecretDeletionTag,
-    SecretItemTag, SecretKindTag, TlsModeTag, TlsSettings,
+    HostSecrets, RunGate, RunListener, RunOutcome, RunSettings, SafeModeTag, SecretItemTag, SecretKindTag, TlsModeTag,
+    TlsSettings,
 };
 
 struct NoSecrets;
@@ -35,10 +35,6 @@ impl HostSecrets for NoSecrets {
 
     fn delete_connection(&self, _: String) -> Result<(), HostSecretError> {
         Ok(())
-    }
-
-    fn delete_profile(&self, _: String, _: ProfileKindTag) -> Result<SecretDeletionTag, HostSecretError> {
-        Ok(SecretDeletionTag::Deleted)
     }
 
     fn load_item(&self, _: SecretItemTag) -> Result<Option<SecretString>, HostSecretError> {
@@ -123,10 +119,6 @@ async fn saved(core: &Core, path: &Path, safe_mode: SafeModeTag) -> Arc<Database
         tags: Vec::new(),
         ai_policy: None,
         external_access: None,
-        project_id: None,
-        icon: None,
-        order: 0,
-        local_only: None,
     };
     let saved = core
         .library()
@@ -152,7 +144,7 @@ async fn confirm_writes_on_a_saved_connection_asks_before_a_write_and_never_befo
     let path = dir.path().join("people.sqlite");
     let core = core(dir.path());
     people(&core, &path).await;
-    let session = saved(&core, &path, SafeModeTag::Alert).await;
+    let session = saved(&core, &path, SafeModeTag::ConfirmWrites).await;
 
     let write = gate(&session, "SELECT 1; UPDATE people SET name = 'Ada' WHERE id = 1");
     let read = gate(&session, "SELECT * FROM people");
@@ -170,7 +162,7 @@ async fn off_asks_only_before_a_statement_that_empties_a_table() {
     let path = dir.path().join("people.sqlite");
     let core = core(dir.path());
     people(&core, &path).await;
-    let session = saved(&core, &path, SafeModeTag::Silent).await;
+    let session = saved(&core, &path, SafeModeTag::Off).await;
 
     let insert = gate(&session, "INSERT INTO people (name) VALUES ('Ada')");
     let delete = gate(&session, "DELETE FROM people");
@@ -204,11 +196,11 @@ async fn a_level_set_on_an_open_session_applies_at_once_but_never_across_read_on
     let path = dir.path().join("people.sqlite");
     let core = core(dir.path());
     people(&core, &path).await;
-    let session = saved(&core, &path, SafeModeTag::Silent).await;
+    let session = saved(&core, &path, SafeModeTag::Off).await;
     let update = "UPDATE people SET name = 'Ada' WHERE id = 1";
 
     let at_off = gate(&session, update);
-    let confirmed = session.set_safe_mode(SafeModeTag::Alert);
+    let confirmed = session.set_safe_mode(SafeModeTag::ConfirmWrites);
     let asked = gate(&session, update);
     let read_only = session.set_safe_mode(SafeModeTag::ReadOnly);
     let still_asked = gate(&session, update);

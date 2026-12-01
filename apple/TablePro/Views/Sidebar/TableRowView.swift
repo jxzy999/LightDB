@@ -1,3 +1,8 @@
+//
+//  TableRowView.swift
+//  TablePro
+//
+
 import SwiftUI
 
 enum TableRowLogic {
@@ -67,14 +72,15 @@ enum TableRowLogic {
 }
 
 struct TableRow: View {
+    @ObservedObject private var settingsManager = AppSettingsManager.shared
     let table: TableInfo
-    let showsIcon: Bool
-    let showsComment: Bool
     let isPendingTruncate: Bool
     let isPendingDelete: Bool
     var isFavorite: Bool = false
     var showsPartitionCount: Bool = false
-    // A partition that is a relation: drawn beside the name like a comment, and never hidden by the comment setting.
+    /// Set when the row stands for a partition that is a relation of its own. It draws beside the
+    /// name like a comment does, and it is not the comment: the comment is what the server stores
+    /// against the object, and it is hidden behind its own setting.
     var partitionBound: String?
     var accessibilityKind: String?
     var onToggleFavorite: (() -> Void)?
@@ -87,15 +93,19 @@ struct TableRow: View {
     }
 
     private var visibleComment: String? {
-        guard showsComment,
+        guard settingsManager.general.showObjectComments,
               let comment = table.comment, !comment.isEmpty
         else { return nil }
         return comment
     }
 
+    private var showsObjectIcon: Bool {
+        settingsManager.general.showObjectIcons
+    }
+
     private var showsLeadingIcon: Bool {
         TableRowLogic.showsLeadingIcon(
-            showObjectIcons: showsIcon,
+            showObjectIcons: showsObjectIcon,
             isPendingTruncate: isPendingTruncate,
             isPendingDelete: isPendingDelete
         )
@@ -145,7 +155,7 @@ struct TableRow: View {
                     }
                 }
             } icon: {
-                if showsIcon {
+                if showsObjectIcon {
                     Image(systemName: TableRowLogic.iconName(for: table.type))
                         .selectionAwareTint(Color.accentColor)
                         .frame(width: 16)

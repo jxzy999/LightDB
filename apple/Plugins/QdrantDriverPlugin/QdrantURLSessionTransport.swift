@@ -1,6 +1,5 @@
 import Foundation
 import Security
-import TableProHTTP
 import TableProPluginKit
 import TableProQdrantClient
 import TableProQdrantCore
@@ -30,7 +29,7 @@ struct QdrantTLS: @unchecked Sendable {
         let anchor = try anchorCertificate(at: ssl.caCertificatePath, for: verification)
         if verification == .caOnly, anchor == nil {
             throw QdrantError.configuration(String(localized: """
-                Verify CA needs a CA certificate. In the connection's SSL/TLS settings, choose the CA certificate \
+                Verify CA needs a CA certificate. On the connection's Network tab, choose the CA certificate \
                 that signed the server's certificate, or set SSL Mode to Verify Identity.
                 """))
         }
@@ -58,7 +57,7 @@ struct QdrantTLS: @unchecked Sendable {
         guard ssl.isEnabled, !certificatePath.isEmpty else { return nil }
         guard !keyPath.isEmpty else {
             throw QdrantError.configuration(String(localized: """
-                A client certificate needs its client key. In the connection's SSL/TLS settings, choose the \
+                A client certificate needs its client key. On the connection's Network tab, choose the \
                 client key, or clear the client certificate.
                 """))
         }
@@ -109,9 +108,7 @@ final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
         let delegate = QdrantTaskDelegate(transport: self, tls: tls)
         defer { delegate.finish() }
         do {
-            let (data, response) = try await session.data(
-                for: urlRequest, delegate: delegate, startGate: delegate.startGate
-            )
+            let (data, response) = try await session.data(for: urlRequest, delegate: delegate)
             guard let http = response as? HTTPURLResponse else {
                 throw QdrantError.transport(String(localized: "Qdrant answered with something other than HTTP."))
             }
@@ -140,7 +137,6 @@ final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
 private final class QdrantTaskDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private weak var transport: URLSessionQdrantTransport?
     private let tls: QdrantTLS
-    let startGate = RequestStartGate()
     private let lock = NSLock()
     private var task: URLSessionTask?
     private var refusalMessage: String?
@@ -153,7 +149,6 @@ private final class QdrantTaskDelegate: NSObject, URLSessionTaskDelegate, @unche
     var refusal: String? { lock.withLock { refusalMessage } }
 
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        startGate.adopt(task)
         lock.withLock { self.task = task }
         transport?.register(task)
     }

@@ -255,6 +255,30 @@ final class StructureDefinitionEditor: ObservableObject {
         return adapter.canEdit && adapter.canAdd
     }
 
+    var offersPrimaryKeyEditor: Bool {
+        serverSupport.offers(.primaryKey) && context.allows(.redefineColumn)
+    }
+
+    var canEditPrimaryKey: Bool {
+        offersPrimaryKeyEditor && adapter(for: .columns).canEdit && manager.hasResolvedPrimaryKey
+            && !manager.primaryKeyCandidates.isEmpty
+    }
+
+    var primaryKeyColumnIDs: [UUID] {
+        let members = manager.workingPrimaryKeyColumns.map(\.id)
+        if context.isCreatingTable, manager.createTablePrimaryKeyOrder == nil, members.isEmpty {
+            return manager.primaryKeyCandidates.filter(\.autoIncrement).map(\.id)
+        }
+        return members
+    }
+
+    func setPrimaryKeyColumns(_ ids: [UUID]) {
+        guard canEditPrimaryKey else { return }
+        let clearsImplicitKey = context.isCreatingTable && ids.isEmpty && !primaryKeyColumnIDs.isEmpty && manager.workingPrimaryKeyColumns.isEmpty
+        manager.setPrimaryKeyColumns(ids, clearingImplicitKey: clearsImplicitKey)
+        definitionsDidChange(in: .columns)
+    }
+
     func canRemoveSelection(in section: StructureSection) -> Bool {
         let adapter = adapter(for: section)
         return adapter.canEdit && adapter.canRemove && !adapter.model.selection.isEmpty

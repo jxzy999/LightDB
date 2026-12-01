@@ -7,7 +7,6 @@ import Foundation
 @testable import TablePro
 import TableProPluginKit
 import TableProSyncTransport
-import TableProTestSupport
 import Testing
 
 /// The stores a deleted connection leaves behind that can only be reached with `await`.
@@ -68,7 +67,7 @@ struct ConnectionLocalStatePurgeTests {
         let deleted = UUID()
         _ = await storage.record(entry(connectionId: deleted, query: "SELECT secret FROM billing"))
 
-        await ConnectionLocalState.purgeAsyncStores([deleted], queryHistory: manager)
+        await ConnectionLocalState.purgeAsyncStores([deleted], origin: .local, queryHistory: manager)
 
         #expect(await recordedQueries(storage, connectionId: deleted).isEmpty)
     }
@@ -81,7 +80,7 @@ struct ConnectionLocalStatePurgeTests {
         _ = await storage.record(entry(connectionId: deleted, query: "SELECT secret FROM billing"))
         _ = await storage.record(entry(connectionId: kept, query: "SELECT 1"))
 
-        await ConnectionLocalState.purgeAsyncStores([deleted], queryHistory: manager)
+        await ConnectionLocalState.purgeAsyncStores([deleted], origin: .local, queryHistory: manager)
 
         #expect(await recordedQueries(storage, connectionId: deleted).isEmpty)
         #expect(await recordedQueries(storage, connectionId: kept) == ["SELECT 1"])
@@ -95,26 +94,28 @@ struct ConnectionLocalStatePurgeTests {
         _ = await storage.record(entry(connectionId: first, query: "SELECT 1"))
         _ = await storage.record(entry(connectionId: second, query: "SELECT 2"))
 
-        await ConnectionLocalState.purgeAsyncStores([first, second], queryHistory: manager)
+        await ConnectionLocalState.purgeAsyncStores([first, second], origin: .local, queryHistory: manager)
 
         #expect(await recordedQueries(storage, connectionId: first).isEmpty)
         #expect(await recordedQueries(storage, connectionId: second).isEmpty)
     }
 
-    @MainActor
-    private func makeFavorites() -> (SQLFavoriteManager, SyncJournalRecorder) {
+    private func makeFavorites(defaults: UserDefaults) -> (SQLFavoriteManager, SyncMetadataStorage) {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-tests")
             .appendingPathComponent("purge_favorites_\(UUID().uuidString).db")
         try? FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        let journal = SyncJournalRecorder()
+        let metadata = SyncMetadataStorage(
+            userDefaults: defaults,
+            prefix: "tests.\(UUID().uuidString)"
+        )
         let manager = SQLFavoriteManager(
             storage: SQLFavoriteStorage(databaseURL: url, removeDatabaseOnDeinit: true),
-            syncJournal: journal.journal
+            syncTracker: SyncChangeTracker(metadataStorage: metadata)
         )
-        return (manager, journal)
+        return (manager, metadata)
     }
 
     private func seedFavorite(_ manager: SQLFavoriteManager, connectionId: UUID) async -> SQLFavorite {
@@ -125,20 +126,38 @@ struct ConnectionLocalStatePurgeTests {
         return favorite
     }
 
-    @Test("A purge journals the SQL favorites it removes")
-    @MainActor
-    func purgeJournalsFavorites() async throws {
-        let (favorites, journal) = makeFavorites()
+    /// The device that deleted the connection already told CloudKit. A tombstone from here sends
+    /// its own deletion back at it.
+    @Test("A remote purge removes the SQL favorites without tombstoning them")
+    func remotePurgeLeavesNoFavoriteTombstone() async throws {
+        let suite = try EphemeralDefaults()
+        let (favorites, metadata) = makeFavorites(defaults: suite.defaults)
         let (history, _) = makeHistory()
         let deleted = UUID()
         let favorite = await seedFavorite(favorites, connectionId: deleted)
 
         await ConnectionLocalState.purgeAsyncStores(
-            [deleted], sqlFavorites: favorites, queryHistory: history
+            [deleted], origin: .remote, sqlFavorites: favorites, queryHistory: history
         )
 
         #expect(await favorites.fetchFavorites(connectionId: deleted).isEmpty)
-        #expect(journal.tombstonedIds(for: .favorite).contains(favorite.id.uuidString))
+        #expect(!metadata.tombstones(for: .favorite).contains { $0.id == favorite.id.uuidString })
+    }
+
+    @Test("A local purge tombstones the SQL favorites it removes")
+    func localPurgeTombstonesFavorites() async throws {
+        let suite = try EphemeralDefaults()
+        let (favorites, metadata) = makeFavorites(defaults: suite.defaults)
+        let (history, _) = makeHistory()
+        let deleted = UUID()
+        let favorite = await seedFavorite(favorites, connectionId: deleted)
+
+        await ConnectionLocalState.purgeAsyncStores(
+            [deleted], origin: .local, sqlFavorites: favorites, queryHistory: history
+        )
+
+        #expect(await favorites.fetchFavorites(connectionId: deleted).isEmpty)
+        #expect(metadata.tombstones(for: .favorite).contains { $0.id == favorite.id.uuidString })
     }
 
     /// A filtered clear deletes from `history` alone, and both snapshot tables keep their own copy
@@ -166,7 +185,7 @@ struct ConnectionLocalStatePurgeTests {
         )
         #expect(!(await storage.planSnapshots(matching: identity, excluding: nil, limit: 10)).isEmpty)
 
-        await ConnectionLocalState.purgeAsyncStores([deleted], queryHistory: manager)
+        await ConnectionLocalState.purgeAsyncStores([deleted], origin: .local, queryHistory: manager)
 
         #expect((await storage.planSnapshots(matching: identity, excluding: nil, limit: 10)).isEmpty)
     }
@@ -191,7 +210,7 @@ struct ConnectionLocalStatePurgeTests {
             )
         )
 
-        await ConnectionLocalState.purgeAsyncStores([deleted], queryHistory: manager)
+        await ConnectionLocalState.purgeAsyncStores([deleted], origin: .local, queryHistory: manager)
 
         #expect(!(await storage.planSnapshots(matching: keptIdentity, excluding: nil, limit: 10)).isEmpty)
     }
@@ -256,77 +275,10 @@ struct ConnectionLocalStatePurgeTests {
         await versions.record(tabId: keptTab, connectionId: kept, text: "SELECT 1", reason: .run)
 
         await ConnectionLocalState.purgeAsyncStores(
-            [deleted], queryHistory: history, queryTabVersions: versions
+            [deleted], origin: .remote, queryHistory: history, queryTabVersions: versions
         )
 
         #expect(versions.summaries(tabId: deletedTab).isEmpty)
         #expect(versions.summaries(tabId: keptTab).count == 1)
-    }
-
-    private static func agentRecord(connectionId: UUID, conversationId: UUID?) -> AgentSessionRecord {
-        AgentSessionRecord(
-            id: UUID(),
-            connectionId: connectionId,
-            conversationId: conversationId,
-            status: .stopped,
-            title: "Earlier work",
-            startedAt: Date(timeIntervalSince1970: 1_000),
-            lastActiveAt: Date(timeIntervalSince1970: 2_000)
-        )
-    }
-
-    private static func conversation(connectionId: UUID) -> AIConversation {
-        AIConversation(
-            messages: [ChatTurnWire(role: .user, blocks: [.text("Which orders shipped late?")])],
-            connectionId: connectionId
-        )
-    }
-
-    // D21: a deleted connection's sessions could never be opened again, and loaded on every launch.
-    @Test("Purging a connection deletes its agent sessions and their conversations, and leaves another's")
-    @MainActor
-    func purgeRemovesAgentSessions() async throws {
-        let suite = try EphemeralDefaults()
-        let (history, _) = makeHistory()
-        let deleted = UUID()
-        let kept = UUID()
-        let deletedConversation = Self.conversation(connectionId: deleted)
-        let keptConversation = Self.conversation(connectionId: kept)
-        await AIChatStorage.shared.save(deletedConversation)
-        await AIChatStorage.shared.save(keptConversation)
-        let store = AgentSessionStore(
-            directory: FileManager.default.temporaryDirectory
-                .appendingPathComponent("ConnectionLocalStatePurgeTests-\(UUID().uuidString)", isDirectory: true)
-        )
-        let keptRecord = Self.agentRecord(connectionId: kept, conversationId: keptConversation.id)
-        store.save([
-            Self.agentRecord(connectionId: deleted, conversationId: deletedConversation.id),
-            Self.agentRecord(connectionId: deleted, conversationId: nil),
-            keptRecord
-        ])
-        let registry = AgentSessionRegistry(store: store)
-        let purged = registry.sessions(for: deleted)
-
-        ConnectionLocalState.purge(
-            connectionIds: [deleted],
-            tableScopedStores: [],
-            queryHistory: history,
-            defaults: suite.defaults,
-            agentSessions: registry
-        )
-        registry.persistNow()
-
-        let keptIds = registry.sessions(for: kept).map { $0.id }
-        let storedOwners = store.load().map { $0.connectionId }
-        let built = purged.filter { $0.viewModelIfLoaded != nil }
-        #expect(purged.count == 2)
-        #expect(registry.sessions(for: deleted).isEmpty)
-        #expect(keptIds == [keptRecord.id])
-        #expect(storedOwners == [kept])
-        #expect(built.isEmpty)
-        try await waitUntil { await AIChatStorage.shared.load(id: deletedConversation.id) == nil }
-        #expect(await AIChatStorage.shared.load(id: keptConversation.id) != nil)
-
-        await AIChatStorage.shared.delete(keptConversation.id)
     }
 }

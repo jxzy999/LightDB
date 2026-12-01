@@ -37,18 +37,11 @@ protocol KeychainStoring: Sendable {
     func delete(forKey key: String)
     // deviceOnly removes this Mac's own item and leaves the one iCloud Keychain holds, which every device shares.
     func delete(forKey key: String, deviceOnly: Bool)
-    // As delete(forKey:deviceOnly: true), and false when the keychain refused the removal; an item that was not there
-    // counts as removed.
-    @discardableResult
-    func removeOwnItem(forKey key: String) -> Bool
     // Removes the iCloud Keychain copy, which removes it from every device. Refused while this Mac has no item of its own.
     @discardableResult
     func removeSyncedCopy(forKey key: String) -> Bool
     // This Mac's own items whose key ends with the suffix, such as everything one connection id owns.
     func deviceOnlyKeys(endingWith suffix: String) -> [String]
-    // Gives each iCloud Keychain item an item of this Mac's own where it has none, and leaves the iCloud item in place.
-    // False when an item could not be read or written, so the caller tries again.
-    func addDeviceOnlyCopies() -> Bool
 }
 
 extension KeychainStoring {
@@ -58,12 +51,6 @@ extension KeychainStoring {
 
     func delete(forKey key: String, deviceOnly: Bool) {
         delete(forKey: key)
-    }
-
-    @discardableResult
-    func removeOwnItem(forKey key: String) -> Bool {
-        delete(forKey: key, deviceOnly: true)
-        return true
     }
 
     @discardableResult
@@ -80,10 +67,6 @@ extension KeychainStoring {
     func deviceOnlyKeys(endingWith suffix: String) -> [String] {
         []
     }
-
-    func addDeviceOnlyCopies() -> Bool {
-        true
-    }
 }
 
 struct KeychainCopiedItem: Sendable {
@@ -99,22 +82,11 @@ protocol KeychainItemStore: Sendable {
     func copyItem(_ query: [String: Any]) -> KeychainCopiedItem
     func delete(_ query: [String: Any]) -> OSStatus
     func accounts(_ query: [String: Any]) -> [String]
-    // With the status, so a locked keychain is not read as one holding nothing.
-    func accountList(_ query: [String: Any]) -> KeychainAccountList
-}
-
-struct KeychainAccountList: Sendable {
-    let status: OSStatus
-    let accounts: [String]
 }
 
 extension KeychainItemStore {
     func accounts(_ query: [String: Any]) -> [String] {
-        accountList(query).accounts
-    }
-
-    func accountList(_ query: [String: Any]) -> KeychainAccountList {
-        KeychainAccountList(status: errSecSuccess, accounts: [])
+        []
     }
 }
 
@@ -146,35 +118,30 @@ struct SystemKeychainItemStore: KeychainItemStore {
         SecItemDelete(query as CFDictionary)
     }
 
-    func accountList(_ query: [String: Any]) -> KeychainAccountList {
+    func accounts(_ query: [String: Any]) -> [String] {
         var query = query
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess else {
-            return KeychainAccountList(status: status == errSecItemNotFound ? errSecSuccess : status, accounts: [])
-        }
-        let items = result as? [[String: Any]] ?? []
-        return KeychainAccountList(
-            status: status,
-            accounts: items.compactMap { $0[kSecAttrAccount as String] as? String }
-        )
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let items = result as? [[String: Any]] else { return [] }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 }
 
 final class KeychainHelper: KeychainStoring {
     static let shared = KeychainHelper()
+    static let applicationService = Bundle.main.bundleIdentifier ?? "com.zw.lightDB"
     static let passwordSyncEnabledKey = "com.TablePro.keychainPasswordSyncEnabled"
 
     private let service: String
     private let accessGroup: String? = KeychainHelper.resolveAccessGroup()
     private static let logger = Logger(subsystem: "com.TablePro", category: "KeychainHelper")
 
-    private static let accessGroupSuffix = ".com.TablePro.shared"
+    private static let accessGroupSuffix = ".com.zw.lightDB.shared"
     private static let teamPrefixedGroupPattern = #"^[A-Z0-9]{10}\..+"#
 
-    static func resolveAccessGroup() -> String? {
+    private static func resolveAccessGroup() -> String? {
         guard let task = SecTaskCreateFromSelf(nil),
               let groups = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String]
         else { return nil }
@@ -187,41 +154,29 @@ final class KeychainHelper: KeychainStoring {
 
     // Off for a credential bound to this Mac, which another Mac must never receive through iCloud.
     private let followsPasswordSync: Bool
+    private let usesDataProtectionKeychain: Bool
     private let passwordSyncSetting: @Sendable () -> Bool
-    private let provider: any KeychainProviderRecord
     private let items: any KeychainItemStore
-    // A removal and a copy of the same item never interleave, so a copy cannot bring back what was just removed.
-    private let copyLock = NSLock()
-
-    // Nil while the password sync switch decides.
-    private var tableProSync: KeychainProviderState? {
-        guard followsPasswordSync else { return nil }
-        let state = provider.state
-        return state.onTableProSync ? state : nil
-    }
 
     private var isPasswordSyncEnabled: Bool {
-        followsPasswordSync && passwordSyncSetting() && tableProSync == nil
+        usesDataProtectionKeychain && followsPasswordSync && passwordSyncSetting()
     }
 
-    // A profile that leaves iCloud out, ICloudSyncAllowed=false included, writes every item device-only from then on;
-    // items already synced stay and stay readable, since deleting one deletes it on every device (core ADR 0055).
-    static func storedPasswordSyncSetting(policy: any ManagedPolicyReading = ManagedPolicyReader.shared) -> Bool {
-        SyncProviderPolicy.iCloud(ManagedPolicySnapshot(reading: policy)).isAllowed
-            && AppStorageEnvironment.shared.defaults.bool(forKey: passwordSyncEnabledKey)
+    static func storedPasswordSyncSetting() -> Bool {
+        AppStorageEnvironment.shared.defaults.bool(forKey: passwordSyncEnabledKey)
     }
 
     init(
-        service: String = "com.TablePro",
+        service: String = KeychainHelper.applicationService,
         followsPasswordSync: Bool = true,
+        usesDataProtectionKeychain: Bool = KeychainHelper.supportsSynchronizableItems,
         passwordSyncSetting: @escaping @Sendable () -> Bool = { KeychainHelper.storedPasswordSyncSetting() },
-        provider: any KeychainProviderRecord = DefaultsKeychainProviderRecord(),
         items: any KeychainItemStore = SystemKeychainItemStore()
     ) {
         self.service = service
         self.followsPasswordSync = followsPasswordSync
+        self.usesDataProtectionKeychain = usesDataProtectionKeychain
         self.passwordSyncSetting = passwordSyncSetting
-        self.provider = provider
         self.items = items
     }
 
@@ -236,10 +191,6 @@ final class KeychainHelper: KeychainStoring {
     // goes to the one the setting selects. A synced item is never removed here: deleting it reaches every device.
     @discardableResult
     func write(_ data: Data, forKey key: String, deviceOnly: Bool) -> Bool {
-        copyLock.withLock { writeUnlocked(data, forKey: key, deviceOnly: deviceOnly) }
-    }
-
-    private func writeUnlocked(_ data: Data, forKey key: String, deviceOnly: Bool) -> Bool {
         let synchronizable = !deviceOnly && isPasswordSyncEnabled
         let accessible = accessibility(forSync: synchronizable)
         let target = itemQuery(forKey: key, synchronizable: synchronizable)
@@ -260,9 +211,6 @@ final class KeychainHelper: KeychainStoring {
             return false
         }
 
-        if tableProSync != nil {
-            provider.noteSavedHere(key)
-        }
         if synchronizable {
             let stale = items.delete(itemQuery(forKey: key, synchronizable: false))
             if stale != errSecSuccess, stale != errSecItemNotFound {
@@ -277,20 +225,16 @@ final class KeychainHelper: KeychainStoring {
     }
 
     // With sync on, a newer local item is a save made while sync was off; with sync off, this Mac's own item always wins.
-    // On TablePro Sync a secret removed here stays removed: once every iCloud item has a copy here no read falls back to
-    // one, and before that only to one not removed here.
     func read(forKey key: String, deviceOnly: Bool) -> KeychainResult {
         let prefersSynced = !deviceOnly && isPasswordSyncEnabled
         let first = items.copyItem(itemQuery(forKey: key, synchronizable: prefersSynced))
+        guard usesDataProtectionKeychain else { return result(for: first, key: key) }
         guard first.status == errSecItemNotFound else {
             guard first.status == errSecSuccess, prefersSynced else {
                 return result(for: first, key: key)
             }
             let other = items.copyItem(itemQuery(forKey: key, synchronizable: !prefersSynced))
             return result(for: Self.isNewer(other, than: first) ? other : first, key: key)
-        }
-        if let state = tableProSync, state.deviceCopiesAdded || provider.isRemovedHere(key) {
-            return .notFound
         }
 
         var fallback = baseQuery(forKey: key)
@@ -338,51 +282,21 @@ final class KeychainHelper: KeychainStoring {
         return items.accounts(query).filter { $0.hasSuffix(suffix) }
     }
 
-    // On TablePro Sync only this Mac's own item goes: the iCloud one belongs to the devices still on iCloud.
     func delete(forKey key: String, deviceOnly: Bool) {
-        copyLock.withLock {
-            guard let state = tableProSync else {
-                var query = baseQuery(forKey: key)
-                if !deviceOnly {
-                    query[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
-                }
-                deleteItems(query, key: key)
-                return
-            }
-            // The removal is noted first: a quit between the two then leaves this Mac's item and a note a save clears,
-            // never a removed item whose iCloud copy reads back.
-            if !state.deviceCopiesAdded {
-                provider.noteRemovedHere(key)
-            }
-            deleteItems(baseQuery(forKey: key), key: key)
+        var query = baseQuery(forKey: key)
+        if !deviceOnly && usesDataProtectionKeychain {
+            query[kSecAttrSynchronizable as String] = kSecAttrSynchronizableAny
         }
-    }
 
-    @discardableResult
-    func removeOwnItem(forKey key: String) -> Bool {
-        copyLock.withLock {
-            if let state = tableProSync, !state.deviceCopiesAdded {
-                provider.noteRemovedHere(key)
-            }
-            return deleteItems(baseQuery(forKey: key), key: key)
-        }
-    }
-
-    @discardableResult
-    private func deleteItems(_ query: [String: Any], key: String) -> Bool {
         let status = items.delete(query)
         if status != errSecSuccess, status != errSecItemNotFound {
             log(status: status, operation: "delete", key: key)
-            return false
         }
-        return true
     }
 
     @discardableResult
     func removeSyncedCopy(forKey key: String) -> Bool {
-        if tableProSync != nil {
-            return true
-        }
+        guard usesDataProtectionKeychain else { return false }
         let own = items.copyItem(itemQuery(forKey: key, synchronizable: false))
         guard own.status == errSecSuccess, own.data != nil else {
             log(status: own.status, operation: "find the local copy before removing the synced one", key: key)
@@ -391,50 +305,6 @@ final class KeychainHelper: KeychainStoring {
         let status = items.delete(itemQuery(forKey: key, synchronizable: true))
         guard status == errSecSuccess || status == errSecItemNotFound else {
             log(status: status, operation: "remove the synced copy", key: key)
-            return false
-        }
-        return true
-    }
-
-    func addDeviceOnlyCopies() -> Bool {
-        var query = baseQuery(forKey: "")
-        query.removeValue(forKey: kSecAttrAccount as String)
-        query[kSecAttrSynchronizable as String] = true
-        let listed = items.accountList(query)
-        guard listed.status == errSecSuccess else {
-            log(status: listed.status, operation: "list the iCloud Keychain items", key: "")
-            return false
-        }
-        var complete = true
-        for key in Set(listed.accounts).sorted() where !addDeviceOnlyCopy(forKey: key) {
-            complete = false
-        }
-        return complete
-    }
-
-    private func addDeviceOnlyCopy(forKey key: String) -> Bool {
-        copyLock.withLock { addDeviceOnlyCopyUnlocked(forKey: key) }
-    }
-
-    // Off TablePro Sync again, a copy still under way stops: the password sync switch decides from then on.
-    private func addDeviceOnlyCopyUnlocked(forKey key: String) -> Bool {
-        if tableProSync == nil || provider.isRemovedHere(key) {
-            return true
-        }
-        let own = items.copyItem(itemQuery(forKey: key, synchronizable: false))
-        guard own.status == errSecItemNotFound else {
-            return own.status == errSecSuccess
-        }
-        let synced = items.copyItem(itemQuery(forKey: key, synchronizable: true))
-        guard synced.status == errSecSuccess, let data = synced.data else {
-            return synced.status == errSecItemNotFound
-        }
-        var attributes = itemQuery(forKey: key, synchronizable: false)
-        attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = accessibility(forSync: false)
-        let status = items.add(attributes)
-        guard status == errSecSuccess || status == errSecDuplicateItem else {
-            log(status: status, operation: "copy an iCloud Keychain item to this Mac", key: key)
             return false
         }
         return true
@@ -499,32 +369,35 @@ final class KeychainHelper: KeychainStoring {
     }
 
     private func baseQuery(forKey key: String) -> [String: Any] {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key
-        ]
-        if Self.canUseDataProtectionKeychain {
-            query[kSecUseDataProtectionKeychain as String] = true
-        }
+        var query = Self.passwordQuery(service: service, account: key, useDataProtection: usesDataProtectionKeychain)
         if let accessGroup {
             query[kSecAttrAccessGroup as String] = accessGroup
         }
         return query
     }
 
-    private static let canUseDataProtectionKeychain: Bool = {
-        #if DEBUG
+    static func passwordQuery(
+        service: String = applicationService, account: String, useDataProtection: Bool = supportsSynchronizableItems
+    ) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        if useDataProtection {
+            query[kSecUseDataProtectionKeychain as String] = true
+        }
+        return query
+    }
+
+    // A Developer ID build without a provisioning profile uses the login keychain.
+    static let supportsSynchronizableItems: Bool = {
         guard let task = SecTaskCreateFromSelf(nil),
               SecTaskCopyValueForEntitlement(task, "com.apple.application-identifier" as CFString, nil) != nil
         else {
-            logger.warning("No application-identifier entitlement; falling back to the file-based keychain (DEBUG build)")
             return false
         }
         return true
-        #else
-        return true
-        #endif
     }()
 
     private func accessibility(forSync synchronizable: Bool) -> CFString {

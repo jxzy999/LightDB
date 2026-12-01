@@ -12,21 +12,19 @@ use tablepro_core::sql_syntax::{SortReference, sort_reference, with_order_by};
 use tablepro_core::{
     ByteLimit, CallOptions, ColumnInfo, EditorSessionOptions, QueryResult, ResultEvent, ResultSink, Truncation,
 };
-use tablepro_session::completion::read_catalog;
 use tablepro_session::runtime::{Tasks, catch_panic};
 use tablepro_session::{FailureCause, MonitorSignal, OperationError, OperationKind, Session, SessionHealth};
 use tokio_util::sync::CancellationToken;
 
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::{ColumnEntry, ObjectEntry, ObjectKindTag, ObjectScopeArg, SchemaEntry, TableName};
-use crate::completion::{CompletionList, CompletionRequest, catalog_home};
 use crate::definition::ObjectSource;
 use crate::editor::QueryEditor;
 use crate::error::{BoxedErrorInfo, CoreError};
 use crate::filter::{self, FilterChoices, TableFilterArg};
 use crate::key_read::KeyReader;
 use crate::library::SafeModeTag;
-use crate::results::{GridCopy, ResultSet, copy_as_insert, copy_as_values, copy_in_clause};
+use crate::results::ResultSet;
 use crate::row_edits::TableEditor;
 use crate::run::{QueryRun, RunListener, RunOutcome, RunSink, RunState, TransactionStateTag};
 use crate::runtime::on_runtime;
@@ -540,70 +538,6 @@ impl DatabaseSession {
         statement_at::statement_at(&sql, caret, self.session.grammar())
     }
 
-    // `rows` of `result` under `columns` as INSERT statements for the connected engine, into `schema`.`table`.
-    pub fn copy_result_as_insert(
-        &self,
-        result: Arc<ResultSet>,
-        rows: Vec<u64>,
-        columns: Vec<u32>,
-        schema: Option<String>,
-        table: String,
-    ) -> Result<GridCopy, CoreError> {
-        let dialect = self.session.current_dialect().ok_or_else(not_connected)?;
-        copy_as_insert(&result, &rows, &columns, dialect, schema, &table)
-    }
-
-    // One column's values of `rows` as an IN list in the connected engine's spelling.
-    pub fn copy_result_in_clause(
-        &self,
-        result: Arc<ResultSet>,
-        rows: Vec<u64>,
-        column: u32,
-    ) -> Result<GridCopy, CoreError> {
-        let dialect = self.session.current_dialect().ok_or_else(not_connected)?;
-        copy_in_clause(&result, &rows, column, dialect)
-    }
-
-    // Every value of `rows` under `columns` as one list of the connected engine's literals.
-    pub fn copy_result_as_values(
-        &self,
-        result: Arc<ResultSet>,
-        rows: Vec<u64>,
-        columns: Vec<u32>,
-    ) -> Result<GridCopy, CoreError> {
-        let dialect = self.session.current_dialect().ok_or_else(not_connected)?;
-        copy_as_values(&result, &rows, &columns, dialect)
-    }
-
-    // What completes at `caret`, in UTF-16 units of `text`, for an editor in `database` (None for the connection's).
-    // None where nothing does, and where nothing is typed in a place that takes anything unless `asked`. The catalog
-    // reads are the ones the object tree shares, so typing does not reach the server again.
-    pub async fn complete(
-        &self,
-        text: String,
-        caret: u32,
-        asked: bool,
-        database: Option<String>,
-        cancel: Option<Arc<CancelToken>>,
-    ) -> Result<Option<Arc<CompletionList>>, CoreError> {
-        let session = self.session.clone();
-        self.cancellable(cancel, async move {
-            let grammar = session.grammar();
-            let Some(request) = CompletionRequest::new(&text, caret, grammar, asked) else {
-                return Ok(None);
-            };
-            let dialect = session.current_dialect();
-            let home = catalog_home(
-                dialect.as_ref().map(|dialect| dialect.database_layout()),
-                session.database(),
-                database.as_deref(),
-            );
-            let answer = read_catalog(&session, request.scope.clone(), home).await;
-            Ok(Some(Arc::new(request.list(&answer, grammar, dialect.as_deref()))))
-        })
-        .await
-    }
-
     // A level saved while the session is open applies to it at once. False when `level` is on the other side of
     // Read-only, which takes a new connection; the session keeps its level until then.
     pub fn set_safe_mode(&self, level: SafeModeTag) -> bool {
@@ -1054,7 +988,7 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert_eq!(refused.code(), "unsupported.database_switching");
+        assert_eq!(refused.code(), "driver.unsupported");
         assert!(editor.is_closed(), "the editor was left open in the wrong database");
     }
 

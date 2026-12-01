@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_core::SshDestinationProblem;
 use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
-use tablepro_storage::{SavedSshAuth, SavedSshConfig, SshJumpHost};
+use tablepro_storage::{SavedSshAuth, SavedSshConfig};
 
 pub use crate::services::ssh_environment::SshEnvironment;
 use crate::ui::error_text::ssh_destination_problem_text;
@@ -61,10 +61,9 @@ impl SshAuthChoice {
         }
     }
 
-    // The form has no None choice: both transports try the none method before the agent, and a save keeps None.
     fn of_saved(auth: &SavedSshAuth) -> Self {
         match auth {
-            SavedSshAuth::Agent | SavedSshAuth::None => Self::Agent,
+            SavedSshAuth::Agent => Self::Agent,
             SavedSshAuth::PrivateKey { .. } => Self::PrivateKey,
             SavedSshAuth::Password => Self::Password,
             SavedSshAuth::KeyboardInteractive => Self::KeyboardInteractive,
@@ -115,12 +114,7 @@ impl SshFormState {
             host: saved.host.clone(),
             port: saved.port.map(|port| port.to_string()).unwrap_or_default(),
             user: saved.username.clone().unwrap_or_default(),
-            jump_hosts: saved
-                .jump_hosts
-                .iter()
-                .map(SshJumpHost::destination)
-                .collect::<Vec<_>>()
-                .join(", "),
+            jump_hosts: saved.jump_hosts.join(", "),
             auth: SshAuthChoice::of_saved(&saved.auth),
             key_path: key_path.into_owned(),
             password: SecretString::from(String::new()),
@@ -156,7 +150,7 @@ impl SshFormState {
             "" => Vec::new(),
             list => {
                 SshDestination::parse_jump_list(list).map_err(SshInputError::JumpHostsInvalid)?;
-                SshJumpHost::parse_list(list)
+                vec![list.to_owned()]
             }
         };
         let auth = match self.auth {
@@ -175,10 +169,11 @@ impl SshFormState {
             }
         };
         Ok(SavedSshConfig {
+            host: host.to_owned(),
             port,
             username: user,
             jump_hosts,
-            ..SavedSshConfig::new(host, auth)
+            auth,
         })
     }
 

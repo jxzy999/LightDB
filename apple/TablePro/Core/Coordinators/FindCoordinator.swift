@@ -48,9 +48,7 @@ final class FindCoordinator {
               parent.supportsMatchAnyFilters,
               tab.filterState.filters.isEmpty else { return false }
         let rows = parent.tabSessionRegistry.tableRows(for: tabID)
-        // The server searches a cut value whole, where the page holds only its first characters.
-        let pageIsPartial = tab.pagination.hasUnloadedRows(loadedRowCount: rows.rows.count) || rows.hasUnloadedValues
-        return pageIsPartial && !serverSearchableColumns(in: rows).isEmpty
+        return tab.pagination.hasUnloadedRows(loadedRowCount: rows.rows.count) && !serverSearchableColumns(in: rows).isEmpty
     }
 
     // Its own filter rows: addFilter would apply the user's default-column setting.

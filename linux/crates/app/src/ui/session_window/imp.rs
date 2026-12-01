@@ -21,7 +21,7 @@ use super::work_notifier::WorkNotifier;
 use super::{SessionWindowInput, WindowState};
 use crate::runtime::InputSender;
 use crate::services::file_location::LocationClassifier;
-use crate::services::saved_connection_list::{ScopeObserverId, StateObserverId};
+use crate::services::saved_connection_list::StateObserverId;
 use crate::ui::connect_dialog::ConnectDialog;
 use crate::ui::welcome_view::WelcomeView;
 use crate::ui::workspace::WorkspaceShell;
@@ -86,12 +86,10 @@ pub struct SessionWindow {
     pub(super) welcome: RefCell<Option<WelcomeView>>,
     /// Shows the banner while the shared connection list cannot be read.
     pub(super) list_observer: Cell<Option<StateObserverId>>,
-    pub(super) scope_observer: Cell<Option<ScopeObserverId>>,
     pub(super) picker: OnceCell<PickerPage>,
     pub(super) dialog: RefCell<Option<ConnectDialog>>,
     /// Manage Tags while it is open, which its rows' callbacks need.
     pub(super) manage_tags: RefCell<Option<Rc<crate::ui::tags::ManageTagsDialog>>>,
-    pub(super) manage_projects: RefCell<Option<Rc<crate::ui::projects::ManageProjectsDialog>>>,
     /// The connect dialog was asked for and opens once the SSH keys are
     /// looked for.
     pub(super) dialog_opening: Cell<bool>,
@@ -102,11 +100,6 @@ pub struct SessionWindow {
     /// Every toast shown, which the overlay does not list.
     #[cfg(test)]
     pub(super) toasts: RefCell<Vec<adw::Toast>>,
-    /// The last key press or click in the window, which the license ask waits a pause after.
-    pub(super) last_input: Cell<Option<std::time::Instant>>,
-    /// Every answer to the license ask the window sent.
-    #[cfg(test)]
-    pub(super) ask_answers: RefCell<Vec<tablepro_account::support::AskAnswer>>,
     /// A file handed to the window is being resolved, so the window is
     /// not free for another one.
     pub(super) opening_file: Cell<bool>,

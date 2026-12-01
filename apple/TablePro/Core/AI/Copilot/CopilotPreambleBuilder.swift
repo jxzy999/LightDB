@@ -1,3 +1,8 @@
+//
+//  CopilotPreambleBuilder.swift
+//  TablePro
+//
+
 import Foundation
 import os
 import TableProPluginKit
@@ -35,7 +40,7 @@ final class CopilotPreambleBuilder {
 
     static let contextDirectory: URL = {
         let appSupport = AppStorageEnvironment.shared.applicationSupportRoot
-        return appSupport.appendingPathComponent("TablePro/copilot-context", isDirectory: true)
+        return appSupport.appendingPathComponent("LightDB/copilot-context", isDirectory: true)
     }()
 
     private(set) var preamble: String = ""
@@ -53,7 +58,7 @@ final class CopilotPreambleBuilder {
         databaseType: DatabaseType,
         referencing documentText: String? = nil,
         grammar: SQLLexicalGrammar? = nil,
-        maxTables: Int = AppSettingsManager.shared.ai.clampedMaxSchemaTables
+        maxTables: Int = AppSettingsManager.shared.ai.maxSchemaTables
     ) async {
         try? FileManager.default.createDirectory(at: Self.contextDirectory, withIntermediateDirectories: true)
 

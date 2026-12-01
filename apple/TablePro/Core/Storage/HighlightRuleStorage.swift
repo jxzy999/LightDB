@@ -93,7 +93,7 @@ final class HighlightRuleStorage: ObservableObject, TableScopedSettingsStore {
         commit(entries, for: connectionId)
     }
 
-    func purgeConnections(_ connectionIds: Set<UUID>) {
+    func purgeConnections(_ connectionIds: Set<UUID>, leavesTombstones: Bool) {
         guard !connectionIds.isEmpty else { return }
         for connectionId in connectionIds {
             cache[connectionId] = [:]
@@ -164,7 +164,7 @@ final class HighlightRuleStorage: ObservableObject, TableScopedSettingsStore {
 
     private static func resolvedStorageDirectory() -> URL {
         AppStorageEnvironment.shared.applicationSupportRoot
-            .appendingPathComponent("TablePro", isDirectory: true)
+            .appendingPathComponent("LightDB", isDirectory: true)
             .appendingPathComponent("HighlightRules", isDirectory: true)
     }
 }

@@ -11,7 +11,7 @@ struct CLIParseTests {
     func help(arguments: [String]) async throws {
         try await withRig { rig in
             #expect(await rig.run(arguments) == .success)
-            #expect(rig.console.output.contains("USAGE: tablepro"))
+            #expect(rig.console.output.contains("USAGE: lightdb"))
             for command in ["open", "query", "connections", "databases", "schemas", "tables", "describe", "export", "status", "pair", "unpair", "completion"] {
                 #expect(rig.console.output.contains(command), "\(command)")
             }
@@ -37,7 +37,7 @@ struct CLIParseTests {
         }
     }
 
-    @Test("No argument opens TablePro and nothing else")
+    @Test("No argument opens LightDB and nothing else")
     func bareCommandOpensTheApp() async throws {
         try await withRig { rig in
             #expect(await rig.run([]) == .success)
@@ -70,7 +70,7 @@ struct CLIParseTests {
         }
     }
 
-    @Test("Usage mistakes exit 2 before anything reaches TablePro", arguments: [
+    @Test("Usage mistakes exit 2 before anything reaches LightDB", arguments: [
         ["query", "SELECT 1"],
         ["query", "-c", "x", "--format", "xml", "SELECT 1"],
         ["query", "-c", "x", "--limit", "0", "SELECT 1"],
@@ -102,7 +102,7 @@ struct CLIParseTests {
     func completion() async throws {
         try await withRig { rig in
             #expect(await rig.run(["completion", "zsh"]) == .success)
-            #expect(rig.console.output.hasPrefix("#compdef tablepro"))
+            #expect(rig.console.output.hasPrefix("#compdef lightdb"))
             #expect(rig.log.calls.isEmpty)
         }
     }
@@ -112,7 +112,7 @@ struct CLIParseTests {
         let exists: (String) -> Bool = { $0 == "/work/data/app.db" || $0 == "/srv/app.db" }
         #expect(try OpenCommand.resolve("data/app.db", in: workDirectory, fileExists: exists) == URL(fileURLWithPath: "/work/data/app.db"))
         #expect(try OpenCommand.resolve("/srv/app.db", in: workDirectory, fileExists: exists) == URL(fileURLWithPath: "/srv/app.db"))
-        #expect(try OpenCommand.resolve("tablepro://integrations/start-mcp", in: workDirectory, fileExists: exists).scheme == "tablepro")
+        #expect(try OpenCommand.resolve("lightdb://integrations/start-mcp", in: workDirectory, fileExists: exists).scheme == "lightdb")
         #expect(throws: CLIFailure.self) { try OpenCommand.resolve("", in: workDirectory, fileExists: exists) }
         #expect(throws: CLIFailure.self) { try OpenCommand.resolve("x:y", in: workDirectory, fileExists: exists) }
     }

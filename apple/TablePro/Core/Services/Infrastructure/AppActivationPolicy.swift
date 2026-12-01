@@ -80,7 +80,7 @@ internal extension LaunchIntent {
              .openDatabaseFile,
              .openDataFile,
              .openConnectionShare,
-             .openSharedLink,
+             .openSharedFile,
              .pairIntegration,
              .openDatabaseURL,
              .installPlugin,

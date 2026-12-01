@@ -1,3 +1,8 @@
+//
+//  SSHProfileStorage.swift
+//  TablePro
+//
+
 import Foundation
 import os
 import TableProSyncTransport
@@ -11,38 +16,56 @@ final class SSHProfileStorage {
     static let shared = SSHProfileStorage()
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "SSHProfileStorage")
 
+    private let profilesKey = "com.TablePro.sshProfiles"
+    private let defaults: UserDefaults
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
     private let keychain: any KeychainStoring
     private let connectionStorageProvider: () -> ConnectionStorage
-    private let syncJournal: SyncHostJournal
+    private let syncTracker: SyncChangeTracker
     private(set) var lastLoadFailed = false
 
-    // The Keychain comes from AppStorageEnvironment, so a sandboxed run keeps profile secrets inside the sandbox.
+    /// The keychain arrives through `AppStorageEnvironment` rather than as `KeychainHelper.shared`,
+    /// so a sandboxed run keeps its profile secrets inside the sandbox instead of writing them to
+    /// the real login keychain, exactly as `ConnectionStorage` already does.
     init(
+        userDefaults: UserDefaults = AppStorageEnvironment.shared.defaults,
         keychain: any KeychainStoring = AppStorageEnvironment.shared.keychain,
-        syncJournal: SyncHostJournal = .shared,
+        syncTracker: SyncChangeTracker = .shared,
         connectionStorage: @escaping @autoclosure () -> ConnectionStorage = .shared
     ) {
+        self.defaults = userDefaults
         self.keychain = keychain
-        self.syncJournal = syncJournal
+        self.syncTracker = syncTracker
         self.connectionStorageProvider = connectionStorage
     }
 
-    // The profiles live in the connection library, written with it in one commit.
+    // MARK: - Profile CRUD
+
     func loadProfiles() -> [SSHProfile] {
-        guard let image = connectionStorageProvider().library.current() else {
+        guard let data = defaults.data(forKey: profilesKey) else {
+            lastLoadFailed = false
+            return []
+        }
+
+        do {
+            let profiles = try decoder.decode([SSHProfile].self, from: data)
+            lastLoadFailed = false
+            return profiles
+        } catch {
+            Self.logger.error("Failed to load SSH profiles: \(error)")
             lastLoadFailed = true
             return []
         }
-        lastLoadFailed = false
-        return image.sshProfiles
     }
 
-    // False when nothing reached disk, so a caller that also writes Keychain items or journals a deletion can stop.
+    /// Returns `false` when nothing reached disk, so a caller that also writes keychain items or
+    /// tombstones can abort instead of stranding them against a profile that was never persisted.
     @discardableResult
     func saveProfiles(_ profiles: [SSHProfile]) -> Bool {
         let previous = loadProfiles()
         guard saveProfilesWithoutSync(profiles) else { return false }
-        syncJournal.recorded(.sshProfile, written: SyncRecordChanges.changedIds(from: previous, to: profiles))
+        syncTracker.markDirty(.sshProfile, ids: SyncRecordChanges.changedIds(from: previous, to: profiles))
         return true
     }
 
@@ -52,27 +75,21 @@ final class SSHProfileStorage {
             Self.logger.warning("Refusing to save SSH profiles: previous load failed (would overwrite existing data)")
             return false
         }
-        let library = connectionStorageProvider().library
-        guard var image = library.current() else { return false }
-        image.sshProfiles = profiles
-        guard library.commit(image, byUser: false) else {
-            Self.logger.error("Failed to save SSH profiles")
+        do {
+            let data = try encoder.encode(profiles)
+            defaults.set(data, forKey: profilesKey)
+            NotificationCenter.default.post(name: .sshProfilesDidChange, object: nil)
+            return true
+        } catch {
+            Self.logger.error("Failed to save SSH profiles: \(error)")
             return false
         }
-        NotificationCenter.default.post(name: .sshProfilesDidChange, object: nil)
-        return true
     }
 
     @discardableResult
     func addProfile(_ profile: SSHProfile) -> Bool {
         var profiles = loadProfiles()
         guard !lastLoadFailed else { return false }
-        // A profile this build cannot read still owns its id.
-        let taken = connectionStorageProvider().library.unreadableProfileIds
-        guard !profiles.contains(where: { $0.id == profile.id }), !taken.contains(profile.id) else {
-            Self.logger.error("Refusing to add SSH profile \(profile.id.uuidString, privacy: .public): the id is taken")
-            return false
-        }
         profiles.append(profile)
         return saveProfiles(profiles)
     }
@@ -84,8 +101,10 @@ final class SSHProfileStorage {
         guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return false }
         profiles[index] = profile
         guard saveProfiles(profiles) else { return false }
-        // Best effort: a connection whose snapshot was not rewritten is resolved against the profile at connect time.
-        if !refreshLinkedConnections(with: profile, byUser: true) {
+        /// Best effort, and deliberately not part of the result. The profile is the source of
+        /// truth and it is saved; a connection whose snapshot could not be rewritten is still
+        /// resolved against the profile by `refreshingLinkedProfile` at connect time.
+        if !refreshLinkedConnections(with: profile) {
             Self.logger.error("Saved SSH profile \(profile.id.uuidString, privacy: .public) but could not update the connections linked to it")
         }
         return true
@@ -95,12 +114,10 @@ final class SSHProfileStorage {
     func deleteProfile(_ profile: SSHProfile) -> Bool {
         var profiles = loadProfiles()
         guard !lastLoadFailed else { return false }
-        // The stored record, not the caller's copy: unlinking writes its configuration into every linked connection.
-        let current = profiles.first { $0.id == profile.id } ?? profile
         profiles.removeAll { $0.id == profile.id }
-        guard unlinkConnections(fromProfile: current, byUser: true) else { return false }
+        guard unlinkConnections(fromProfile: profile) else { return false }
         guard saveProfiles(profiles) else { return false }
-        syncJournal.recorded(.sshProfile, deleted: [profile.id.uuidString])
+        syncTracker.markDeleted(.sshProfile, id: profile.id.uuidString)
 
         deleteSecrets(for: profile.id)
         return true
@@ -110,9 +127,16 @@ final class SSHProfileStorage {
         loadProfiles().first { $0.id == id }
     }
 
-    // A linked connection tunnels through its stored snapshot, so an edited profile has to be written into each one.
+    // MARK: - Linked Connections
+
+    /// Writes an edited profile's configuration into every connection that links to it.
+    ///
+    /// A linked connection stores `.profile(id:snapshot:)`, and that snapshot is what
+    /// `resolvedSSHConfig` hands to the tunnel, the URL formatter, the display strings and the
+    /// stage labels. Only the secrets were ever resolved live, so changing a profile's host left
+    /// every already-linked connection tunnelling to the old one while sending the new password.
     @discardableResult
-    func refreshLinkedConnections(with profile: SSHProfile, byUser: Bool) -> Bool {
+    func refreshLinkedConnections(with profile: SSHProfile, byUser: Bool = true) -> Bool {
         let storage = connectionStorageProvider()
         let linked = Set(
             storage.loadConnections()
@@ -124,7 +148,11 @@ final class SSHProfileStorage {
         }
     }
 
-    // Covers a profile edited on another Mac, or a fan-out that could not be written, at the moment it matters.
+    /// The connection as it would be if the fan-out above had already run for it.
+    ///
+    /// The fan-out covers an edit made here. This covers the window before one has run: a profile
+    /// edited on another Mac and synced down, or a connection whose store could not be written.
+    /// Connecting is the moment the answer has to be right, so it asks the profile directly.
     func refreshingLinkedProfile(_ connection: DatabaseConnection) -> DatabaseConnection {
         guard case .profile(let profileId, _) = connection.sshTunnelMode,
               let profile = profile(for: profileId)
@@ -132,16 +160,19 @@ final class SSHProfileStorage {
         return profile.applied(to: connection)
     }
 
-    // The tunnel comes from the profile as it stands, never a stale snapshot, or new credentials reach the old server.
-    // `byUser` false (a sync pull) never signs connections.json, which may hold a command nobody here approved.
+    /// Turns every connection pointing at a profile that is going away into an inline tunnel
+    /// carrying the same configuration, so a delete never leaves a connection addressing a profile
+    /// id that no longer resolves.
+    ///
+    /// The configuration comes from the profile as it stands now, never from the connection's
+    /// stored snapshot: a snapshot the fan-out never reached is stale, and converting that one
+    /// while handing over the profile's current password would send new credentials to the old
+    /// server. Returns false without changing anything when the secrets cannot be moved, because a
+    /// connection converted without them cannot authenticate and there is nothing left to recover
+    /// them from once the profile is deleted.
     @discardableResult
-    func unlinkConnections(fromProfile profile: SSHProfile, byUser: Bool) -> Bool {
+    func unlinkConnections(fromProfile profile: SSHProfile) -> Bool {
         let storage = connectionStorageProvider()
-        // An unreadable library may hold connections that use this profile, and they would be left pointing at nothing.
-        guard !storage.isLibraryUnreadable else {
-            Self.logger.error("Refusing to unlink from SSH profile \(profile.id.uuidString, privacy: .public): the connections could not be read")
-            return false
-        }
         let linked = storage.loadConnections().filter { $0.isLinked(toSSHProfile: profile.id) }
         guard !linked.isEmpty else { return true }
 
@@ -154,7 +185,7 @@ final class SSHProfileStorage {
             return false
         }
 
-        let converted = storage.mutateConnections(ids: Set(linked.map { $0.id }), byUser: byUser) { connection in
+        let converted = storage.mutateConnections(ids: Set(linked.map { $0.id })) { connection in
             let current = profile.applied(to: connection)
             guard case .profile(_, let config) = current.sshTunnelMode else { return }
             connection = current
@@ -163,7 +194,10 @@ final class SSHProfileStorage {
             connection.sshProfileId = nil
         }
 
-        // A connection still in profile mode never reads its inline namespace, so the copies go back.
+        /// The copies go back if the conversion did not land. A connection still in profile mode
+        /// reads its secrets from the profile, so the copy would sit in its inline namespace with
+        /// nothing reading it. Deleting is safe there because the form already clears that
+        /// namespace on every save a profile-linked connection makes.
         if !converted {
             for connection in linked {
                 storage.deleteSSHPassword(for: connection.id)
@@ -174,6 +208,8 @@ final class SSHProfileStorage {
         return converted
     }
 
+    /// A profile's secrets on their way into a connection's own keychain namespace, which is where
+    /// an inline tunnel reads them from.
     private struct ProfileSecrets {
         let password: String?
         let keyPassphrase: String?
@@ -188,110 +224,100 @@ final class SSHProfileStorage {
         }
     }
 
-    // Nil when any of the three could not be read; agent and keyless profiles read as three nils.
+    private enum SecretRead {
+        case readable(String?)
+        case unreadable
+    }
+
+    /// Nil when any of the three could not be read. A profile that simply has none reads as three
+    /// nils, which is correct for agent and keyless authentication.
     private func readSecrets(for profileId: UUID) -> ProfileSecrets? {
-        var values: [SSHSecret: String] = [:]
-        for secret in SSHSecret.allCases {
-            switch readSecret(secret, for: profileId) {
-            case .found(let value): values[secret] = value
-            case .absent: break
-            case .unreadable: return nil
-            }
-        }
-        return ProfileSecrets(
-            password: values[.password],
-            keyPassphrase: values[.keyPassphrase],
-            totpSecret: values[.totpSecret]
-        )
+        guard case .readable(let password) = readSecret(Self.passwordKey(profileId)),
+              case .readable(let keyPassphrase) = readSecret(Self.passphraseKey(profileId)),
+              case .readable(let totpSecret) = readSecret(Self.totpKey(profileId))
+        else { return nil }
+        return ProfileSecrets(password: password, keyPassphrase: keyPassphrase, totpSecret: totpSecret)
     }
 
-    // Every Keychain item this type writes. A key missing here outlives its profile with nothing left to name it.
+    private func readSecret(_ key: String) -> SecretRead {
+        switch keychain.readStringResult(forKey: key) {
+        case .found(let value):
+            return .readable(value.isEmpty ? nil : value)
+        case .notFound:
+            return .readable(nil)
+        case .locked, .userCancelled, .authFailed, .error:
+            return .unreadable
+        }
+    }
+
+    /// Every keychain item this type writes, removed together. A key written here and missing from
+    /// this list is a secret that outlives its owner with nothing left that can name it.
     func deleteSecrets(for profileId: UUID) {
-        for secret in SSHSecret.allCases {
-            deleteSecret(secret, for: profileId)
-        }
+        deleteSSHPassword(for: profileId)
+        deleteKeyPassphrase(for: profileId)
+        deleteTOTPSecret(for: profileId)
     }
 
-    func readSecret(_ secret: SSHSecret, for profileId: UUID) -> ProfileSecretRead {
-        ProfileSecretRead(keychain.readStringResult(forKey: Self.key(secret, profileId)))
-    }
+    // MARK: - SSH Password Storage
 
-    @discardableResult
-    func saveSecret(_ value: String, _ secret: SSHSecret, for profileId: UUID) -> Bool {
-        keychain.writeString(value, forKey: Self.key(secret, profileId))
-    }
-
-    func deleteSecret(_ secret: SSHSecret, for profileId: UUID) {
-        keychain.delete(forKey: Self.key(secret, profileId))
-    }
-
-    @discardableResult
-    func saveSSHPassword(_ password: String, for profileId: UUID) -> Bool {
-        saveSecret(password, .password, for: profileId)
+    func saveSSHPassword(_ password: String, for profileId: UUID) {
+        keychain.writeString(password, forKey: Self.passwordKey(profileId))
     }
 
     func loadSSHPassword(for profileId: UUID) -> String? {
-        resolveString(label: "SSH profile password", profileId: profileId, secret: .password)
+        resolveString(label: "SSH profile password", profileId: profileId, forKey: Self.passwordKey(profileId))
     }
 
     func deleteSSHPassword(for profileId: UUID) {
-        deleteSecret(.password, for: profileId)
+        keychain.delete(forKey: Self.passwordKey(profileId))
     }
 
-    @discardableResult
-    func saveKeyPassphrase(_ passphrase: String, for profileId: UUID) -> Bool {
-        saveSecret(passphrase, .keyPassphrase, for: profileId)
+    // MARK: - Key Passphrase Storage
+
+    func saveKeyPassphrase(_ passphrase: String, for profileId: UUID) {
+        keychain.writeString(passphrase, forKey: Self.passphraseKey(profileId))
     }
 
     func loadKeyPassphrase(for profileId: UUID) -> String? {
-        resolveString(label: "SSH profile key passphrase", profileId: profileId, secret: .keyPassphrase)
+        resolveString(
+            label: "SSH profile key passphrase",
+            profileId: profileId,
+            forKey: Self.passphraseKey(profileId)
+        )
     }
 
     func deleteKeyPassphrase(for profileId: UUID) {
-        deleteSecret(.keyPassphrase, for: profileId)
+        keychain.delete(forKey: Self.passphraseKey(profileId))
     }
 
-    @discardableResult
-    func saveTOTPSecret(_ secret: String, for profileId: UUID) -> Bool {
-        saveSecret(secret, .totpSecret, for: profileId)
+    // MARK: - TOTP Secret Storage
+
+    func saveTOTPSecret(_ secret: String, for profileId: UUID) {
+        keychain.writeString(secret, forKey: Self.totpKey(profileId))
     }
 
     func loadTOTPSecret(for profileId: UUID) -> String? {
-        resolveString(label: "SSH profile TOTP secret", profileId: profileId, secret: .totpSecret)
+        resolveString(label: "SSH profile TOTP secret", profileId: profileId, forKey: Self.totpKey(profileId))
     }
 
     func deleteTOTPSecret(for profileId: UUID) {
-        deleteSecret(.totpSecret, for: profileId)
+        keychain.delete(forKey: Self.totpKey(profileId))
     }
 
-    nonisolated static func key(_ secret: SSHSecret, _ profileId: UUID) -> String {
-        switch secret {
-        case .password: "com.TablePro.sshprofile.password.\(profileId.uuidString)"
-        case .keyPassphrase: "com.TablePro.sshprofile.keypassphrase.\(profileId.uuidString)"
-        case .totpSecret: "com.TablePro.sshprofile.totpsecret.\(profileId.uuidString)"
-        }
+    private static func passwordKey(_ profileId: UUID) -> String {
+        "com.TablePro.sshprofile.password.\(profileId.uuidString)"
     }
 
-    // A connect's read: built here, run off the main actor, since SecItemCopyMatching blocks its thread.
-    func secretRead(_ secret: SSHSecret, for profileId: UUID) -> DeferredSecretRead {
-        let keychain = keychain
-        let key = Self.key(secret, profileId)
-        let label = "\(Self.label(secret)) (profileId=\(profileId.uuidString))"
-        return DeferredSecretRead(key: key, label: label, logger: Self.logger) {
-            keychain.readStringResult(forKey: key)
-        }
+    private static func passphraseKey(_ profileId: UUID) -> String {
+        "com.TablePro.sshprofile.keypassphrase.\(profileId.uuidString)"
     }
 
-    private static func label(_ secret: SSHSecret) -> String {
-        switch secret {
-        case .password: "SSH profile password"
-        case .keyPassphrase: "SSH profile key passphrase"
-        case .totpSecret: "SSH profile TOTP secret"
-        }
+    private static func totpKey(_ profileId: UUID) -> String {
+        "com.TablePro.sshprofile.totpsecret.\(profileId.uuidString)"
     }
 
-    private func resolveString(label: String, profileId: UUID, secret: SSHSecret) -> String? {
-        keychain.readStringResult(forKey: Self.key(secret, profileId))
+    private func resolveString(label: String, profileId: UUID, forKey key: String) -> String? {
+        keychain.readStringResult(forKey: key)
             .value(label: "\(label) (profileId=\(profileId.uuidString))", logger: Self.logger)
     }
 }

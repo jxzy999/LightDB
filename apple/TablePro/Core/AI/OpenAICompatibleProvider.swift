@@ -182,7 +182,7 @@ final class OpenAICompatibleProvider: ChatTransport {
         }
 
         if let effort = options.reasoningEffort, acceptsReasoningEffort(model: options.model) {
-            body["reasoning_effort"] = effort.wireValue
+            body["reasoning_effort"] = effort.openAIWireValue
         }
 
         if !options.tools.isEmpty {

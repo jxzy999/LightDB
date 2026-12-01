@@ -254,8 +254,8 @@ struct SchemaRefreshCommitCostTests {
 
         await refreshService.refreshAfterWrite(connection: connection)
 
-        #expect(Set(driver.perSchemaReads) == ["tables:S0", "routines:S0", "triggers:S0"])
-        #expect(driver.perSchemaReads.count == 3)
+        #expect(Set(driver.perSchemaReads) == ["tables:S0", "routines:S0"])
+        #expect(driver.perSchemaReads.count == 2)
         #expect(schemaService.tables(for: connectionId, schema: "S199").map(\.name) == ["S199_ORDERS"])
     }
 }
@@ -398,16 +398,15 @@ struct SchemaGroupedRefreshCostTests {
             tagStorage: live.tagStorage,
             sshProfileStorage: live.sshProfileStorage,
             credentialProfileStorage: live.credentialProfileStorage,
-            featureAccess: live.featureAccess,
+            syncMetadataStorage: live.syncMetadataStorage,
             favoritesExpansionState: live.favoritesExpansionState,
             linkedFolderWatcher: live.linkedFolderWatcher,
             queryHistoryManager: live.queryHistoryManager,
             dateFormattingService: live.dateFormattingService,
             copilotService: live.copilotService,
             mcpServerManager: live.mcpServerManager,
-            syncJournal: live.syncJournal,
-            welcomeRouter: live.welcomeRouter,
-            telemetry: live.telemetry
+            syncTracker: live.syncTracker,
+            welcomeRouter: live.welcomeRouter
         )
     }
 }

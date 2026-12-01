@@ -3,11 +3,7 @@
 //  TablePro
 //
 
-#if os(iOS)
-import SQLite3
-#else
 import CSQLite
-#endif
 import Foundation
 import os
 import TableProPluginKit
@@ -15,7 +11,7 @@ import TableProSQLGrammar
 import TableProSQLiteCore
 import TableProSQLVocabulary
 
-nonisolated final class SQLitePlugin: NSObject, TableProPlugin, DriverPlugin {
+final class SQLitePlugin: NSObject, TableProPlugin, DriverPlugin {
     static let pluginName = "SQLite Driver"
     static let pluginVersion = "1.0.0"
     static let pluginDescription = "SQLite file-based database support"
@@ -109,7 +105,7 @@ nonisolated final class SQLitePlugin: NSObject, TableProPlugin, DriverPlugin {
     }
 }
 
-nonisolated private extension SQLOperatorDescriptor {
+private extension SQLOperatorDescriptor {
     init?(vocabulary entry: SQLEngineVocabulary.Operator) {
         guard let category = Category(rawValue: entry.category),
               let placement = Placement(rawValue: entry.placement) else { return nil }
@@ -125,7 +121,7 @@ nonisolated private extension SQLOperatorDescriptor {
 
 // MARK: - SQLite Plugin Driver
 
-nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
+final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let config: DriverConnectionConfig
     private let backend: any SQLiteExecutionBackend
     private let attachmentWarning = OSAllocatedUnfairLock<String?>(initialState: nil)
@@ -135,8 +131,6 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
     var connectionWarning: String? { attachmentWarning.withLock { $0 } }
 
     var currentSchema: String? { nil }
-    // The file it opened, as the connection names it, so the host can tell a caller naming it from one naming another.
-    var currentDatabase: String? { config.database }
     var serverVersion: String? { backend.resolvedServerVersion }
     var supportsSchemas: Bool { false }
     var supportsTransactions: Bool { true }
@@ -179,13 +173,10 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         self.backend = backend
     }
 
-    // A file-backed connection runs on the app's own SQLite; one whose transport marks it a remote session runs on the
-    // server's SQLite through the agent. The mark and the token are set by the Mac's transport when it rewrites the
-    // effective connection, never by the user. iOS has no SSH transport for SQLite, so it builds no agent.
+    /// A file-backed connection runs on the app's own SQLite; one whose transport marks it a remote
+    /// session runs on the server's SQLite through the agent. The mark and the token are set by the
+    /// app's transport when it rewrites the effective connection, never by the user.
     private static func makeBackend(config: DriverConnectionConfig) -> any SQLiteExecutionBackend {
-        #if os(iOS)
-        return SQLiteLocalBackend(path: config.database)
-        #else
         guard let helloBudget = SQLiteAgentHelloBudget.forAgent(
             additionalFields: config.additionalFields
         ) else {
@@ -198,7 +189,6 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
             token: config.additionalFields[SQLiteAgentProtocol.tokenFieldKey] ?? "",
             helloBudget: helloBudget
         )
-        #endif
     }
 
     // MARK: - Connection
@@ -207,7 +197,7 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         let extensions = try LoadableExtensionList.decode(config.additionalFields[LoadableExtensionList.fieldId])
         let attachments = try AttachedDatabaseList.decode(config.additionalFields[AttachedDatabaseList.fieldId])
         // The paths name files on this Mac; the agent would open whatever sits at them on the server.
-        if !attachments.isEmpty, !(backend is SQLiteLocalBackend) {
+        if !attachments.isEmpty, backend is SQLiteAgentBackend {
             throw AttachedDatabaseError.remoteSession
         }
         try await withTaskCancellationHandler {
@@ -230,11 +220,6 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         Task { await backend.close() }
     }
 
-    // Returns once SQLite has closed the file, for a host that ends its access to the file after.
-    func close() async {
-        await backend.close()
-    }
-
     func ping() async throws {
         _ = try await execute(query: "SELECT 1")
     }
@@ -253,13 +238,11 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         { [self] query in try await self.execute(query: query) }
     }
 
-    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's checks for one.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
         let rules = SQLiteStatementRules(context)
-        let bound = rules == .unrestricted ? nil : Self.bound(rowCap: nil, context: context, rules: rules)
-        return Self.queryResult(try await backend.executeQuery(
-            query, parameters: nil, rules: rules, bound: bound, isUserStatement: context.isUserStatement
-        ))
+        guard rules != .unrestricted else { return try await execute(query: query) }
+        let bound = Self.bound(rowCap: nil, context: context, rules: rules)
+        return Self.queryResult(try await backend.executeQuery(query, parameters: nil, rules: rules, bound: bound))
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
@@ -272,10 +255,9 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
         let rules = SQLiteStatementRules(context)
-        let bound = rules == .unrestricted ? nil : Self.bound(rowCap: nil, context: context, rules: rules)
-        return Self.queryResult(try await backend.executeQuery(
-            query, parameters: parameters, rules: rules, bound: bound, isUserStatement: true
-        ))
+        guard rules != .unrestricted else { return try await executeParameterized(query: query, parameters: parameters) }
+        let bound = Self.bound(rowCap: nil, context: context, rules: rules)
+        return Self.queryResult(try await backend.executeQuery(query, parameters: parameters, rules: rules, bound: bound))
     }
 
     // Only a read-only run stops at the byte limit: stopping a write would cancel what the caller approved.
@@ -305,11 +287,6 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
     /// remote backend forwards the same intent to the agent as a cancel frame.
     func cancelQuery() throws {
         backend.canceller.cancel()
-    }
-
-    // Stop for a connection that runs one transfer, so a pulled read's step is the thing to end.
-    func cancelEverything() {
-        (backend as? SQLiteLocalBackend)?.localCanceller.cancelEverything()
     }
 
     // MARK: - EXPLAIN
@@ -370,24 +347,22 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         return try await boundedQueryFromStream(query: query, rowCap: rowCap)
     }
 
-    // An uncapped statement never streams: a stepped one carries its `sqlite3_changes` nowhere, so a write would report
-    // no row count. A capped read with parameters stops in the step loop instead; SQLite makes every change of a
-    // RETURNING statement on its first step, so stopping there loses no write.
+    /// A capped read from a caller that resolves its own cap, the MCP bridge among them, still
+    /// streams. Routing every uncapped statement through the stream is what made a DML statement
+    /// report no row count, because a stepped statement carries its `sqlite3_changes` nowhere.
     func executeUserQuery(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginQueryResult {
-        guard let parameters else {
-            if let cap = rowCap, cap > 0, let bounded = try await executeBoundedQuery(query: query, rowCap: cap) {
-                return bounded
-            }
-            let raw = try await backend.executeQuery(
-                query, parameters: nil, rules: .unrestricted, bound: nil, isUserStatement: true
-            )
-            return Self.capped(Self.queryResult(raw), to: rowCap)
+        if parameters == nil, let cap = rowCap, cap > 0,
+           let bounded = try await executeBoundedQuery(query: query, rowCap: cap) {
+            return bounded
         }
-        let bound = SQLiteReadBound.ifSet(rowCap: Self.returnsRows(query) ? rowCap : nil, byteLimit: nil)
-        let raw = try await backend.executeQuery(
-            query, parameters: parameters, rules: .unrestricted, bound: bound, isUserStatement: true
-        )
-        return Self.capped(Self.queryResult(raw), to: rowCap)
+
+        let raw: PluginQueryResult
+        if let parameters {
+            raw = try await executeParameterized(query: query, parameters: parameters)
+        } else {
+            raw = try await execute(query: query)
+        }
+        return Self.capped(raw, to: rowCap)
     }
 
     // A capped statement that returns rows stops in the step loop one row past the cap, a read-only one also at the byte
@@ -403,9 +378,7 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
             return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
         }
         let bound = Self.bound(rowCap: Self.returnsRows(query) ? rowCap : nil, context: context, rules: rules)
-        let raw = try await backend.executeQuery(
-            query, parameters: parameters, rules: rules, bound: bound, isUserStatement: true
-        )
+        let raw = try await backend.executeQuery(query, parameters: parameters, rules: rules, bound: bound)
         return Self.capped(Self.queryResult(raw), to: rowCap)
     }
 
@@ -424,9 +397,7 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
         guard Self.returnsRows(query) else { return nil }
         let bound = SQLiteReadBound(rowCap: rowCap, byteLimit: context.resultByteLimit)
-        return Self.queryResult(try await backend.executeQuery(
-            query, parameters: nil, rules: rules, bound: bound, isUserStatement: true
-        ))
+        return Self.queryResult(try await backend.executeQuery(query, parameters: nil, rules: rules, bound: bound))
     }
 
     private static func capped(_ raw: PluginQueryResult, to rowCap: Int?) -> PluginQueryResult {
@@ -496,10 +467,6 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     func fetchCheckConstraints(table: String, schema: String?) async throws -> [PluginCheckConstraintInfo] {
         try await SQLiteCatalogReads.checkConstraints(table: table, schema: schema, run: catalogRun)
-    }
-
-    func primaryKeyNamesOneRow(table: String, schema: String?) async throws -> Bool {
-        try await SQLiteCatalogReads.primaryKeyNamesOneRow(table: table, schema: schema, run: catalogRun)
     }
 
     var providesBulkColumnFetch: Bool { true }
@@ -640,37 +607,6 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
                 streamTask.cancel()
             }
         }
-    }
-
-    // MARK: - Reads that cut values
-
-    // Each value made by `read` from SQLite's own buffer while the row is read, for a host that keeps only a preview of
-    // a long value, a batch at a time to `deliver` until `rowLimit` rows or `deliver` declines. One request holds the
-    // statement, so nothing stays open on the connection after it. Returns the rows a statement with no columns changed;
-    // a caller cancelled before the connection takes it runs nothing.
-    @discardableResult
-    func readValues<Value: Sendable>(
-        query: String,
-        context: PluginStatementContext,
-        rowLimit: Int,
-        reading read: @escaping SQLiteValueReader<Value>,
-        header: @escaping @Sendable (PluginStreamHeader) -> Void,
-        deliver: @escaping @Sendable ([[Value]]) -> Bool
-    ) async throws -> Int {
-        guard let local = backend as? SQLiteLocalBackend else { throw SQLitePluginError.unsupportedOperation }
-        return try await local.readValues(
-            query, rules: SQLiteStatementRules(context), rowLimit: rowLimit, reading: read, header: header, deliver: deliver
-        )
-    }
-
-    // A batch per pull, the statement held between pulls, so the session runs other statements in between. A Stop
-    // interrupts only while this read steps, and a reader that lets go early finalizes the statement.
-    func pulledRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        guard let local = backend as? SQLiteLocalBackend else {
-            return AsyncThrowingStream { $0.finish(throwing: SQLitePluginError.unsupportedOperation) }
-        }
-        let cursor = SQLitePulledRows(backend: local, query: query, rules: SQLiteStatementRules(context))
-        return AsyncThrowingStream(unfolding: { try await cursor.next() })
     }
 
     // MARK: - Create Table DDL
@@ -817,7 +753,7 @@ nonisolated final class SQLitePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
 // MARK: - Errors
 
-nonisolated enum SQLitePluginError: Error {
+enum SQLitePluginError: Error {
     case connectionFailed(String)
     case notConnected
     case queryFailed(String)
@@ -827,7 +763,7 @@ nonisolated enum SQLitePluginError: Error {
     case safeModeReadOnlyStatement
 }
 
-nonisolated extension SQLitePluginError: PluginDriverError {
+extension SQLitePluginError: PluginDriverError {
     var pluginErrorMessage: String {
         switch self {
         case .connectionFailed(let msg): return msg

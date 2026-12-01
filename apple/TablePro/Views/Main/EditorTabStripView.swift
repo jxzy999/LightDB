@@ -47,7 +47,7 @@ internal final class EditorTabStripView: NSView {
         fatalError("EditorTabStripView does not support NSCoder init")
     }
 
-    override nonisolated internal var isFlipped: Bool { true }
+    override internal var isFlipped: Bool { true }
 
     private func configure() {
         addSubview(track)
@@ -815,7 +815,7 @@ internal enum EditorTabDragEnding {
 }
 
 internal final class EditorTabDocumentView: NSView {
-    override nonisolated internal var isFlipped: Bool { true }
+    override internal var isFlipped: Bool { true }
     override internal var mouseDownCanMoveWindow: Bool { false }
 }
 
@@ -840,17 +840,13 @@ internal final class EditorTabScrollView: NSScrollView {
 
 @MainActor
 internal final class EditorTabTrackView: NSView {
-    override nonisolated internal var isFlipped: Bool { true }
+    override internal var isFlipped: Bool { true }
     override internal var mouseDownCanMoveWindow: Bool { false }
 
     override internal func draw(_ dirtyRect: NSRect) {
-        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let themed = EditorTabStripPalette.isOverThemedBackdrop(in: effectiveAppearance, highContrast: highContrast)
-        EditorTabStripPalette.drawing(self) { drawTrack(overThemedBackdrop: themed) }
-    }
-
-    private func drawTrack(overThemedBackdrop themed: Bool) {
         let radius = bounds.height / 2
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let themed = EditorTabStripPalette.isOverThemedBackdrop(highContrast: highContrast)
         EditorTabStripPalette.trackColor(overThemedBackdrop: themed).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
 

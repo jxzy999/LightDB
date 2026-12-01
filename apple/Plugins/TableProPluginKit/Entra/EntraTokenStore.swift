@@ -43,7 +43,11 @@ public final class EntraKeychainTokenStore: EntraTokenStoring, @unchecked Sendab
 
     private let lock = NSLock()
     private var cache: [String: EntraStoredToken] = [:]
+    #if os(macOS)
+    private let service = "com.zw.lightDB.Entra.token"
+    #else
     private let service = "com.TablePro.Entra.token"
+    #endif
     private static let logger = Logger(subsystem: "com.TablePro", category: "EntraTokenStore")
 
     public init() {}

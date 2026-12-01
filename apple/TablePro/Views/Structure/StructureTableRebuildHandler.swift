@@ -45,8 +45,7 @@ enum StructureTableRebuildHandler {
                 return String(
                     format: String(
                         localized: """
-                            A foreign key change recreates the table, and these cannot travel with \
-                            it:\n\n%@\n\nSave them on their own first, then change the foreign key.
+                            Recreating the table cannot include these edits:\n\n%@\n\nSave them separately.
                             """
                     ),
                     descriptions.joined(separator: "\n")
@@ -76,12 +75,10 @@ enum StructureTableRebuildHandler {
 
     /// Whether a save has to go through a rebuild rather than the statement-per-change path.
     ///
-    /// Only a foreign key change forces one. Every other edit the structure editor offers on these
-    /// engines has an `ALTER` behind it, and running one is cheaper than copying the table.
     static func requiresRebuild(changes: [SchemaChange], support: ForeignKeyEditSupport) -> Bool {
         support == .rebuild && changes.contains { change in
             switch change {
-            case .addForeignKey, .modifyForeignKey, .deleteForeignKey:
+            case .addForeignKey, .modifyForeignKey, .deleteForeignKey, .modifyPrimaryKey:
                 true
             case .modifyColumn(let old, let new):
                 /// A rename alone is an `ALTER TABLE`, which is cheaper than copying the table and
@@ -170,7 +167,7 @@ enum StructureTableRebuildHandler {
         var partition = Partition()
         for change in changes {
             switch change {
-            case .addColumn, .deleteColumn, .addForeignKey, .modifyForeignKey, .deleteForeignKey:
+            case .addColumn, .deleteColumn, .addForeignKey, .modifyForeignKey, .deleteForeignKey, .modifyPrimaryKey:
                 partition.rebuilt.append(change)
             case .modifyColumn(let old, let new):
                 if old.changesFieldsNoRebuildCarries(comparedTo: new) {
@@ -182,8 +179,6 @@ enum StructureTableRebuildHandler {
                  .addCheckConstraint, .modifyCheckConstraint, .deleteCheckConstraint, .modifyTableComment,
                  .modifyTableCharacterSet, .modifyAutoIncrement:
                 partition.trailing.append(change)
-            case .modifyPrimaryKey:
-                partition.unsupported.append(change)
             }
         }
         return partition
@@ -196,6 +191,7 @@ enum StructureTableRebuildHandler {
         var alteredColumns: [PluginColumnAlteration] = []
         var addedForeignKeys: [PluginForeignKeyDefinition] = []
         var droppedForeignKeys: [PluginForeignKeyDefinition] = []
+        var primaryKeyColumns: [String]?
 
         for change in changes {
             switch change {
@@ -203,6 +199,8 @@ enum StructureTableRebuildHandler {
                 addedColumns.append(column.toPlugin())
             case .deleteColumn(let column):
                 droppedColumns.append(column.name)
+            case .modifyPrimaryKey(_, let new):
+                primaryKeyColumns = new
             case .modifyColumn(let old, let new):
                 /// A column edit is up to three separate things, and they leave by different doors.
                 /// The type, nullability and default go into the new definition; the rename becomes
@@ -229,7 +227,8 @@ enum StructureTableRebuildHandler {
             renamedColumns: renamedColumns,
             addedForeignKeys: addedForeignKeys,
             droppedForeignKeys: droppedForeignKeys,
-            alteredColumns: alteredColumns
+            alteredColumns: alteredColumns,
+            primaryKeyColumns: primaryKeyColumns
         )
     }
 }
@@ -275,14 +274,9 @@ internal extension EditableColumnDefinition {
 
     /// Whether this edit touches a field the rebuild cannot carry.
     ///
-    /// A single `.modifyColumn` folds every field the user changed on that row, and the rebuild
-    /// expresses three of them. Applying the three and dropping the rest would report success over
-    /// an edit it never made, which is the defect this whole change exists to remove. Setting
-    /// Primary Key on a nullable column is the case that bites: the editor flips nullability with
-    /// it, so the save would rebuild the table `NOT NULL` and quietly leave the key unset.
+    /// Key membership travels in the ordered table-level change alongside any nullability edit.
     func changesFieldsNoRebuildCarries(comparedTo other: EditableColumnDefinition) -> Bool {
-        isPrimaryKey != other.isPrimaryKey
-            || autoIncrement != other.autoIncrement
+        autoIncrement != other.autoIncrement
             || generationExpression != other.generationExpression
             || generationKind != other.generationKind
     }

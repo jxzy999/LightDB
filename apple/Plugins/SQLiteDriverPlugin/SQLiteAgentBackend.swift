@@ -87,15 +87,13 @@ actor SQLiteAgentBackend: SQLiteExecutionBackend {
         _ query: String,
         parameters: [PluginCellValue]?,
         rules: SQLiteStatementRules,
-        bound: SQLiteReadBound?,
-        isUserStatement: Bool
+        bound: SQLiteReadBound?
     ) async throws -> SQLiteRawResult {
         try await run(
             query,
             parameters: (parameters ?? []).map(Self.encode),
             rules: rules,
-            rowCap: bound?.rowCap ?? PluginRowLimits.emergencyMax,
-            isUserStatement: isUserStatement
+            rowCap: bound?.rowCap ?? PluginRowLimits.emergencyMax
         )
     }
 
@@ -103,15 +101,10 @@ actor SQLiteAgentBackend: SQLiteExecutionBackend {
         _ query: String,
         parameters: [SQLiteAgentValue],
         rules: SQLiteStatementRules,
-        rowCap: Int,
-        isUserStatement: Bool
+        rowCap: Int
     ) async throws -> SQLiteRawResult {
         await takeTurn()
         defer { endTurn() }
-        // A cancel frame sent before the statement starts does nothing, so a Stop during the wait ends it here. One that
-        // lands after this check and before the agent starts the statement still lets it run: the agent keeps no cancel
-        // for a request it has not started, and keeping one needs a change to the agent protocol.
-        if isUserStatement { try Task.checkCancellation() }
         let startTime = Date()
         let accumulator = SQLiteAgentResultAccumulator()
 

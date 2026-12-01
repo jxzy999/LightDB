@@ -24,7 +24,7 @@ struct RewindCipher {
 
     private let keychain: any KeychainStoring
 
-    init(keychain: any KeychainStoring = AppStorageEnvironment.shared.keychain) {
+    init(keychain: any KeychainStoring = KeychainHelper.shared) {
         self.keychain = keychain
     }
 

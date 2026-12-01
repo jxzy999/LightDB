@@ -15,7 +15,7 @@ actor AIChatStorage {
 
     private init() {
         let dir = AppStorageEnvironment.shared.applicationSupportRoot
-            .appendingPathComponent("TablePro", isDirectory: true)
+            .appendingPathComponent("LightDB", isDirectory: true)
             .appendingPathComponent("ai_chats", isDirectory: true)
         directory = dir
 

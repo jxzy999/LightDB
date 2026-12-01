@@ -1,3 +1,8 @@
+//
+//  DatabaseTreeView.swift
+//  TablePro
+//
+
 import SwiftUI
 import TableProPluginKit
 
@@ -70,12 +75,14 @@ struct DatabaseTreeView: View {
     @Binding var pendingDeletes: Set<DatabaseTreeTableRef>
     let coordinator: MainContentCoordinator?
 
-    // `@ObservedObject` cannot wrap an optional, and the coordinator holds the toolbar state as a stable `let`.
+    /// The publisher behind `activeDatabase` and `activeSchema` is the toolbar state, not the
+    /// coordinator, and `@ObservedObject` cannot wrap an optional. The coordinator holds it as
+    /// a stable `let`, so the view observes it directly.
     @ObservedObject var toolbarState: ConnectionToolbarState
     @ObservedObject var sidebarState: SharedSidebarState
     @ObservedObject var catalog: ConnectionSidebarCatalog
 
-    @ObservedObject private var sidebarDisplay = SidebarDisplayPreferences.shared
+    @ObservedObject private var settingsManager = AppSettingsManager.shared
     @State private var showsDatabaseProgress = false
 
     private var activeDatabase: String? {
@@ -96,7 +103,7 @@ struct DatabaseTreeView: View {
     }
 
     private var showsSystemContainers: Bool {
-        sidebarDisplay.options.showSystemContainers
+        settingsManager.general.showSystemContainers
     }
 
     private var filteredDatabases: [DatabaseMetadata] {
@@ -195,10 +202,10 @@ struct DatabaseTreeView: View {
             activeDatabase: activeDatabase,
             activeSchema: activeSchema,
             selectedTables: windowState.selectedTables,
-            showRecentTables: sidebarDisplay.options.showRecentTables,
+            showRecentTables: settingsManager.general.showRecentTables,
             showSystemContainers: showsSystemContainers,
-            showsPartitions: sidebarDisplay.options.showPartitions,
-            rowSizePreference: sidebarDisplay.options.rowSize
+            showsPartitions: settingsManager.general.showPartitions,
+            rowSizePreference: settingsManager.general.sidebarRowSize
         )
     }
 

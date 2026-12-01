@@ -264,9 +264,6 @@ extension MainWindowToolbar {
         )
     }
 
-    /// It stays enabled without a license. The point of it being here is that someone who has just
-    /// saved the wrong thing finds it, and finding it is what makes the licence worth buying; a
-    /// dimmed item they never notice sells nothing and helps nobody.
     func makeRestorePreviousValuesItem() -> NSToolbarItem {
         menuOnlyItem(
             id: Self.restorePreviousValues,

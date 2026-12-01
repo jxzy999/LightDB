@@ -82,7 +82,7 @@ internal actor QueryTabVersionStorage {
     }
 
     static func defaultDatabaseURL() -> URL {
-        let directory = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("TablePro")
+        let directory = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("LightDB")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("query_tab_versions.db")
     }

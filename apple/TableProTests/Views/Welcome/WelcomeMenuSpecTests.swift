@@ -10,18 +10,16 @@ import Testing
 
 @MainActor
 struct WelcomeMenuSpecTests {
-    func context(
+    private func context(
         rows: [LibraryRowID],
         connections: [DatabaseConnection] = [],
         groups: [ConnectionGroup] = [],
         disconnectable: Set<UUID> = [],
         reconnectable: Set<UUID> = [],
         linkedFolders: Set<UUID> = [],
-        syncProvider: SyncProviderSetting = .off,
-        isCompareSyncEnabled: Bool = false,
+        isSyncEnabled: Bool = false,
         teamLibraryTeams: [TeamLibraryTeam] = [],
-        hasTeamLibraryConflicts: Bool = false,
-        editableTeamConnections: Set<UUID> = []
+        hasTeamLibraryConflicts: Bool = false
     ) -> WelcomeMenuContext {
         var resolved = WelcomeResolvedRows()
         let byId = Dictionary(uniqueKeysWithValues: connections.map { ($0.id, $0) })
@@ -49,12 +47,9 @@ struct WelcomeMenuSpecTests {
             linkedFolderConnectionIds: linkedFolders,
             disconnectableConnectionIds: disconnectable,
             reconnectableConnectionIds: reconnectable,
-            syncProvider: syncProvider,
-            isCompareSyncEnabled: isCompareSyncEnabled,
-            canPublishToTeamCatalog: false,
+            isSyncEnabled: isSyncEnabled,
             teamLibraryTeams: teamLibraryTeams,
-            hasTeamLibraryConflicts: hasTeamLibraryConflicts,
-            editableTeamConnectionIds: editableTeamConnections
+            hasTeamLibraryConflicts: hasTeamLibraryConflicts
         )
     }
 
@@ -93,18 +88,6 @@ struct WelcomeMenuSpecTests {
     func background() {
         let sections = WelcomeMenuSpec.sections(for: context(rows: []))
         #expect(titles(sections) == [["New Connection…", "New Group…"], ["Import"]])
-    }
-
-    @Test("The Import submenu lists the shared import commands, grouped as the File menu groups them")
-    func importSubmenuFollowsTheSharedList() throws {
-        let sections = WelcomeMenuSpec.sections(for: context(rows: []))
-        let children = try #require(submenu("Import", in: sections))
-        let expectedTitles = ImportCommand.groups.map { group in group.map { $0.title } }
-        let expectedCommands = ImportCommand.groups.flatMap { group in group.map { WelcomeMenuSpec.menuCommand(for: $0) } }
-
-        #expect(titles(children) == expectedTitles)
-        #expect(entries(children).map { $0.command } == expectedCommands)
-        #expect(expectedCommands == [.importConnections, .importFromURL, .importFromApp, .importFromAWS, .openProjectFolder])
     }
 
     @Test("A single connection in the tree offers the full set, with Delete last on its own")
@@ -148,31 +131,12 @@ struct WelcomeMenuSpecTests {
             rows: [.connection(connection.id, section: .connections)],
             connections: [connection],
             disconnectable: [connection.id],
-            syncProvider: .iCloud
+            isSyncEnabled: true
         ))
         let all = titles(sections).flatMap { $0 }
 
         #expect(all.contains("Disconnect"))
         #expect(all.contains("Exclude from iCloud Sync"))
-    }
-
-    @Test("Include and Exclude name the provider that syncs the connections")
-    func syncItemNamesTheProvider() {
-        let synced = DatabaseConnection(name: "Prod", type: .mysql)
-        var local = DatabaseConnection(name: "Scratch", type: .mysql)
-        local.localOnly = true
-        let item = { (connection: DatabaseConnection, provider: SyncProviderSetting) in
-            self.titles(WelcomeMenuSpec.sections(for: self.context(
-                rows: [.connection(connection.id, section: .connections)],
-                connections: [connection],
-                syncProvider: provider
-            ))).flatMap { $0 }.filter { $0.contains("Sync") }
-        }
-
-        #expect(item(synced, .tableproSync) == ["Exclude from TablePro Sync"])
-        #expect(item(local, .tableproSync) == ["Include in TablePro Sync"])
-        #expect(item(local, .iCloud) == ["Include in iCloud Sync"])
-        #expect(item(synced, .off).isEmpty)
     }
 
     @Test("A Favorites row names what Delete removes and offers removing the favorite")
@@ -333,23 +297,7 @@ struct WelcomeMenuSpecTests {
         ])
     }
 
-    @Test("A Team Library connection offers Edit to an owner, admin or editor of its team, and never to a member")
-    func teamLibraryEdit() {
-        let id = UUID()
-        let row = LibraryRowID.connection(id, section: .teamLibrary)
-
-        let editor = WelcomeMenuSpec.sections(for: context(rows: [row], editableTeamConnections: [id]))
-        #expect(titles(editor) == [["Connect"], ["Edit…"]])
-        #expect(entries(editor).last?.command == .editTeamConnection(id))
-        #expect(titles(WelcomeMenuSpec.sections(for: context(rows: [row]))) == [["Connect"]])
-        let two = WelcomeMenuSpec.sections(for: context(
-            rows: [row, .connection(UUID(), section: .teamLibrary)],
-            editableTeamConnections: [id]
-        ))
-        #expect(!titles(two).joined().contains("Edit…"))
-    }
-
-    @Test("Publish to Team Library names the one team, or lists each team this account writes to")
+    @Test("Publish to Team Library names the one team, or lists the writable libraries")
     func publishNamesTheTeam() {
         let connection = DatabaseConnection(name: "Prod")
         let acme = TeamLibraryTeam(id: "team_acme", name: "Acme")

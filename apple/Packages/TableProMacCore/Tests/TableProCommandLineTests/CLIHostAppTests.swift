@@ -20,9 +20,9 @@ struct CLIHostAppTests {
         let macOS = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
         try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
         let info: [String: Any] = [
-            "CFBundleIdentifier": "com.example.fake-tablepro",
+            "CFBundleIdentifier": "com.example.fake-lightdb",
             "CFBundleShortVersionString": "9.8.7",
-            "CFBundleExecutable": "TablePro",
+            "CFBundleExecutable": "LightDB",
             "CFBundlePackageType": "APPL"
         ]
         let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
@@ -38,8 +38,8 @@ struct CLIHostAppTests {
         let host = CLIHostApp(executablePath: app.appendingPathComponent("Contents/MacOS/tablepro-cli").path)
         #expect(host.url?.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path)
         #expect(host.version == "9.8.7")
-        #expect(host.bundleIdentifier == "com.example.fake-tablepro")
-        #expect(host.versionLine == "tablepro 9.8.7")
+        #expect(host.bundleIdentifier == "com.example.fake-lightdb")
+        #expect(host.versionLine == "lightdb 9.8.7")
     }
 
     @Test("A tool anywhere else has no app to open, even inside another app")
@@ -48,6 +48,6 @@ struct CLIHostAppTests {
         defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
         #expect(CLIHostApp(executablePath: app.appendingPathComponent("Contents/Developer/usr/bin/xctest").path).url == nil)
         #expect(CLIHostApp(executablePath: "/usr/local/bin/tablepro-cli").url == nil)
-        #expect(CLIHostApp(executablePath: nil).versionLine == "tablepro unknown")
+        #expect(CLIHostApp(executablePath: nil).versionLine == "lightdb unknown")
     }
 }

@@ -12,32 +12,11 @@ import os
 final class SuggestionViewModel: ObservableObject {
     private static let logger = Logger(subsystem: "com.TableProEditorKit", category: "SuggestionVM")
     /// The items to be displayed in the window
-    @Published var items: [CodeSuggestionEntry] = [] {
-        didSet {
-            rowIDs = SuggestionRowID.ids(for: items)
-            // Keyed by row, so it is stale the moment the rows change, before the panel measures a preview.
-            syntaxHighlightedCache = [:]
-            onContentChange?()
-        }
-    }
+    @Published var items: [CodeSuggestionEntry] = []
     // A row the user picked, by arrow key or click, rather than the first row a new list starts on.
     @Published var selectedIndex: Int = 0 {
-        didSet {
-            selectionIsChosen = !isResettingSelection
-            if selectedIndex != oldValue { onContentChange?() }
-        }
+        didSet { selectionIsChosen = !isResettingSelection }
     }
-    // A re-rank moves rows rather than rewriting each position, so a row that stays keeps its view.
-    private(set) var rowIDs: [SuggestionRowID] = []
-
-    var rows: [SuggestionRow] {
-        zip(rowIDs, items).enumerated().map { index, pair in
-            SuggestionRow(id: pair.0, index: index, item: pair.1)
-        }
-    }
-
-    // Called in the same turn as the change, so the panel is sized before anything orders it front.
-    var onContentChange: (() -> Void)?
     private var selectionIsChosen = false
     private var isResettingSelection = false
 
@@ -61,8 +40,8 @@ final class SuggestionViewModel: ObservableObject {
 
     private var lastDroppedMovePresents = false
 
-    private var refreshGeneration: Int?
-    private var isRefreshingItems: Bool { itemsRequestTask != nil && refreshGeneration == requestGeneration }
+    private var refresh: (generation: Int, position: CursorPosition)?
+    private var isRefreshingItems: Bool { itemsRequestTask != nil && refresh?.generation == requestGeneration }
 
     weak var delegate: CodeSuggestionDelegate?
 
@@ -194,6 +173,7 @@ final class SuggestionViewModel: ObservableObject {
 
                     self.items = items
                     self.resetSelection()
+                    self.syntaxHighlightedCache = [:]
                     self.notifySelection()
 
                     guard self.requestGeneration == generation, self.activeTextView === textView else {
@@ -260,6 +240,7 @@ final class SuggestionViewModel: ObservableObject {
         lastDroppedMovePresents = false
         items.removeAll()
         resetSelection()
+        syntaxHighlightedCache = [:]
         activeTextView = nil
         if let delegate {
             self.delegate = nil
@@ -289,10 +270,11 @@ final class SuggestionViewModel: ObservableObject {
         ), !newItems.isEmpty {
             items = newItems
             resetSelection()
+            syntaxHighlightedCache = [:]
             notifySelection()
-            // A deletion arrives here as a plain move, so the delegate, not the trigger, decides. One refresh runs at
-            // a time: when it lands it asks again for the caret as it is then, so typing never stacks requests.
-            if !isRefreshingItems, delegate.completionNeedsFreshItems(textView: textView, cursorPosition: position) {
+            // A deletion arrives here as a plain move, so the delegate, not the trigger, decides.
+            let isRefreshingHere = isRefreshingItems && refresh?.position == position
+            if !isRefreshingHere, delegate.completionNeedsFreshItems(textView: textView, cursorPosition: position) {
                 refreshItems(textView: textView, delegate: delegate, cursorPosition: position)
             }
             return
@@ -316,7 +298,7 @@ final class SuggestionViewModel: ObservableObject {
         itemsRequestTask?.cancel()
         requestGeneration &+= 1
         let generation = requestGeneration
-        refreshGeneration = generation
+        refresh = (generation, cursorPosition)
         itemsRequestTask = Task {
             defer {
                 if self.requestGeneration == generation {
@@ -333,14 +315,7 @@ final class SuggestionViewModel: ObservableObject {
                   self.isPresented, self.activeTextView === textView else { return }
 
             guard let response else {
-                // Nothing for the prefix it ran on; a key typed meanwhile may still have answers. Only the range says
-                // the caret moved: a typed key reports no line or column, and the editor's own position has both.
-                if let liveCursor = textView.cursorPositions.first, liveCursor.range != cursorPosition.range,
-                   delegate.completionNeedsFreshItems(textView: textView, cursorPosition: liveCursor) {
-                    self.refreshItems(textView: textView, delegate: delegate, cursorPosition: liveCursor)
-                } else {
-                    self.onRequestClose?()
-                }
+                self.onRequestClose?()
                 return
             }
             guard let items = self.itemsForLiveEditor(response, textView: textView, delegate: delegate),
@@ -355,14 +330,15 @@ final class SuggestionViewModel: ObservableObject {
                 return
             }
 
-            let chosen = self.selectionIsChosen && self.rowIDs.indices.contains(self.selectedIndex)
-                ? self.rowIDs[self.selectedIndex] : nil
+            let chosen = self.selectionIsChosen ? self.selectedItem : nil
             self.items = items
-            if let chosen, let index = self.rowIDs.firstIndex(of: chosen) {
+            // Entries carry no identity, so a chosen row is found again by what it shows.
+            if let chosen, let index = items.firstIndex(where: { $0.label == chosen.label && $0.detail == chosen.detail }) {
                 self.selectedIndex = index
             } else {
                 self.resetSelection()
             }
+            self.syntaxHighlightedCache = [:]
             self.notifySelection()
             delegate.completionWindowDidShow(textView: textView, itemCount: items.count)
             self.refreshIfOvertaken(response, textView: textView, delegate: delegate)

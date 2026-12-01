@@ -167,8 +167,7 @@ struct DatabaseManagerQueryTimeoutHandoffTests {
         FakeMSSQLPluginRegistration.registerIfNeeded()
         let unique = UUID().uuidString
         let fileURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tablepro-session-adoption-\(unique)", isDirectory: true)
-            .appendingPathComponent("connections.json")
+            .appendingPathComponent("tablepro-session-adoption-\(unique).json")
         let suite = try EphemeralDefaults()
         let storage = ConnectionStorage(
             fileURL: fileURL,
@@ -176,7 +175,7 @@ struct DatabaseManagerQueryTimeoutHandoffTests {
             keychain: InMemoryKeychain()
         )
         let manager = DatabaseManager(connectionStorage: storage)
-        defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
+        defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let originalTag = UUID()
         let reconciledTag = UUID()
@@ -414,37 +413,10 @@ struct DatabaseManagerDatabaseSwitchTests {
         let adapter = PluginDriverAdapter(connection: connection, pluginDriver: pluginDriver)
 
         let warning = await DatabaseManager.shared.restoreSchemaAndDatabase(
-            on: adapter, savedSchema: "idb", savedDatabase: "ice", startupCommands: nil
+            on: adapter, savedSchema: "idb", savedDatabase: "ice"
         )
 
         #expect(pluginDriver.switches == ["database ice", "schema idb"])
         #expect(warning == nil)
-    }
-
-    // The reconnect asked the driver to land on the schema, and a second SET cost a round trip (#4544).
-    @Test("A reconnect that landed on the schema sends no switch of its own")
-    func reconnectOnTheSchemaSendsNoSwitch() async {
-        let connection = TestFixtures.makeConnection(type: .mssql)
-        let pluginDriver = DatabaseSwitchingDriver(currentSchema: "idb")
-        let adapter = PluginDriverAdapter(connection: connection, pluginDriver: pluginDriver)
-
-        _ = await DatabaseManager.shared.restoreSchemaAndDatabase(
-            on: adapter, savedSchema: "idb", savedDatabase: nil, startupCommands: nil
-        )
-
-        #expect(pluginDriver.switches.isEmpty)
-    }
-
-    @Test("A reconnect whose startup commands ran still moves the schema, which they may have moved")
-    func reconnectAfterStartupCommandsSwitches() async {
-        let connection = TestFixtures.makeConnection(type: .mssql)
-        let pluginDriver = DatabaseSwitchingDriver(currentSchema: "idb")
-        let adapter = PluginDriverAdapter(connection: connection, pluginDriver: pluginDriver)
-
-        _ = await DatabaseManager.shared.restoreSchemaAndDatabase(
-            on: adapter, savedSchema: "idb", savedDatabase: nil, startupCommands: "SET search_path = other"
-        )
-
-        #expect(pluginDriver.switches == ["schema idb"])
     }
 }

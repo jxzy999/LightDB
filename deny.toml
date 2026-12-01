@@ -39,8 +39,6 @@ allow = [
     "LGPL-2.1-or-later",
     "0BSD",
     "BSL-1.0",
-    # The EFF large word list in tablepro-keys, CC BY 3.0 US (core ADR 0056, Libraries).
-    "CC-BY-3.0",
 ]
 
 [licenses.private]
@@ -69,6 +67,5 @@ deny = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# tokio-postgres with the copy_in fix, and sqlx-mysql reading more than 4096 columns, until a
-# release has each (Cargo.toml, patch.crates-io).
-allow-git = ["https://github.com/TableProApp/rust-postgres", "https://github.com/TableProApp/sqlx"]
+# tokio-postgres with the copy_in fix, until a release has it (Cargo.toml, patch.crates-io).
+allow-git = ["https://github.com/TableProApp/rust-postgres"]

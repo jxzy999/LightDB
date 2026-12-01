@@ -205,7 +205,9 @@ struct ReadOnlySafeModeEntryPointTests {
         )
         let filter = TableFilter.rawCondition("purge_orders() IS NULL")
         tab.filterState.filters = [filter]
-        tab.filterState.applied = .checkedRows(of: [filter], logicMode: .and)
+        tab.filterState.commit = .all
+        tab.filterState.executedFilters = [filter]
+        tab.filterState.executedLogicMode = .and
         return tab
     }
 
@@ -447,7 +449,7 @@ struct ReadOnlySafeModeEntryPointTests {
         FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")
     }
 
-    @Test("A filtered export at Read-Only asks the gate with its filter before any row is read")
+    @Test("A filtered export at Read-Only asks the gate with its filter before any count or row is read")
     func filteredExportAsksTheGateFirst() async throws {
         let (connection, driver, adapter) = installReadOnlySession()
         defer { DatabaseManager.shared.removeSession(for: connection.id) }
@@ -474,8 +476,8 @@ struct ReadOnlySafeModeEntryPointTests {
         #expect(!format.wasAskedToWrite)
     }
 
-    @Test("An export at Read-Only reads its rows in the read-only mode and runs no count first")
-    func exportRowsCarryTheMode() async throws {
+    @Test("An export at Read-Only counts and reads its rows in the read-only mode")
+    func exportCountAndRowsCarryTheMode() async throws {
         let (connection, driver, adapter) = installReadOnlySession()
         defer { DatabaseManager.shared.removeSession(for: connection.id) }
         let format = ReadingExportFormat()
@@ -488,8 +490,9 @@ struct ReadOnlySafeModeEntryPointTests {
 
         try await service.export(objects: [ExportObjectItem(name: "order_cleanup", kind: .table)], config: config, to: url)
 
+        let count = try #require(driver.call(containing: "COUNT("))
         let rows = try #require(driver.calls.first { $0.entry == "streamRows" })
-        #expect(driver.call(containing: "COUNT(") == nil)
+        #expect(count.context?.enforcesReadOnly == true)
         #expect(rows.context?.enforcesReadOnly == true)
     }
 
@@ -598,7 +601,6 @@ struct ReadOnlySafeModeEntryPointTests {
                 gate: AlwaysAllowGate(),
                 forcesWrite: { _ in false },
                 safeModeLevel: { _ in .readOnly },
-                chartsAvailable: { false },
                 nullDisplay: { "NULL" },
                 storage: ServerDashboardTileStorage(defaults: { defaults })
             )

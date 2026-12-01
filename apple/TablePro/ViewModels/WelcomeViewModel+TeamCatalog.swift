@@ -1,9 +1,15 @@
+//
+//  WelcomeViewModel+TeamCatalog.swift
+//  TablePro
+//
+//  Publishing connections to the shared team catalog.
+//
+
 import AppKit
 
 extension WelcomeViewModel {
     func publishToTeamCatalog(_ connectionsToPublish: [DatabaseConnection]) {
-        guard FeatureAccess.shared.isAvailable(.teamCatalog),
-              !connectionsToPublish.isEmpty,
+        guard !connectionsToPublish.isEmpty,
               let folderURL = resolveTeamCatalogFolder() else {
             return
         }
@@ -40,8 +46,8 @@ extension WelcomeViewModel {
             format: String(
                 localized: "Choose a shared folder for your team's connection catalog. Teammates add this folder under Settings > %1$@ > %2$@ to see published connections."
             ),
-            SettingsPane.connections.title,
-            SettingsPage.linkedFolders.title
+            SettingsPane.general.title,
+            LinkedFoldersSection.title
         )
     }
 

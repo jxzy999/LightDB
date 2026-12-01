@@ -1,13 +1,11 @@
+//
+//  WindowOpener.swift
+//  TablePro
+//
+
 import AppKit
 import Combine
 import os
-
-internal enum SettingsRequest: Equatable, Sendable {
-    // nil opens the last-used pane.
-    case open(SettingsLocation?)
-    // A nil id asks for the first plugin that needs an update.
-    case revealPlugin(String?)
-}
 
 @MainActor
 internal final class WindowOpener: ObservableObject {
@@ -16,13 +14,15 @@ internal final class WindowOpener: ObservableObject {
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "WindowOpener")
 
     private var openWelcomeAction: (() -> Void)?
-    private var openConnectionFormAction: ((ConnectionFormRequest, ConnectionEditorFacetChoice?) -> Void)?
+    private var openConnectionFormAction: ((ConnectionFormRequest) -> Void)?
     private var openIntegrationsActivityAction: (() -> Void)?
-    private var openSettingsAction: ((SettingsRequest) -> Void)?
+    private var openCompareSyncAction: ((UUID?) -> Void)?
+    private var openSettingsAction: ((SettingsPane?) -> Void)?
     private var stagedDraftId: UUID?
     private var pendingCalls: [() -> Void] = []
 
-    // Not private so a test can exercise the queue on an instance with no presenters registered.
+    /// Not private so a test can exercise the queue on an instance with no presenters
+    /// registered. Production code uses `shared`.
     internal init() {}
 
     internal func openWelcome() {
@@ -34,22 +34,10 @@ internal final class WindowOpener: ObservableObject {
         }
     }
 
-    internal func openSettings(_ location: SettingsLocation? = nil) {
-        requestSettings(.open(location))
-    }
-
-    internal func openSettings(tab pane: SettingsPane?) {
-        openSettings(pane.map { SettingsLocation.root($0) })
-    }
-
-    internal func openSettings(revealingPlugin pluginId: String?) {
-        requestSettings(.revealPlugin(pluginId))
-    }
-
-    private func requestSettings(_ request: SettingsRequest) {
+    internal func openSettings(tab: SettingsPane? = nil) {
         perform { opener in
             guard let present = opener.openSettingsAction else { return false }
-            present(request)
+            present(tab)
             return true
         }
     }
@@ -60,18 +48,10 @@ internal final class WindowOpener: ObservableObject {
         }
     }
 
-    internal func openConnectionForm(editing connectionId: UUID, facet: ConnectionEditorFacetChoice? = nil) {
+    internal func openConnectionForm(editing connectionId: UUID) {
         perform { opener in
             guard let present = opener.openConnectionFormAction else { return false }
-            present(.edit(connectionId: connectionId), facet)
-            return true
-        }
-    }
-
-    internal func openTeamConnectionForm(teamID: String, itemID: String) {
-        perform { opener in
-            guard let present = opener.openConnectionFormAction else { return false }
-            present(.editTeamCopy(teamID: teamID, itemID: itemID), nil)
+            present(.edit(connectionId: connectionId))
             return true
         }
     }
@@ -94,7 +74,7 @@ internal final class WindowOpener: ObservableObject {
         stagedDraftId = nil
         perform { opener in
             guard let present = opener.openConnectionFormAction else { return false }
-            present(.create(draftId: draftId), nil)
+            present(.create(draftId: draftId))
             return true
         }
     }
@@ -121,12 +101,20 @@ internal final class WindowOpener: ObservableObject {
         }
     }
 
+    internal func openCompareSync(prefillSource connectionId: UUID? = nil) {
+        perform { opener in
+            guard let present = opener.openCompareSyncAction else { return false }
+            present(connectionId)
+            return true
+        }
+    }
+
     internal func setWelcomePresenter(_ present: @escaping () -> Void) {
         openWelcomeAction = present
         drainPendingCalls()
     }
 
-    internal func setConnectionFormPresenter(_ present: @escaping (ConnectionFormRequest, ConnectionEditorFacetChoice?) -> Void) {
+    internal func setConnectionFormPresenter(_ present: @escaping (ConnectionFormRequest) -> Void) {
         openConnectionFormAction = present
         drainPendingCalls()
     }
@@ -136,12 +124,19 @@ internal final class WindowOpener: ObservableObject {
         drainPendingCalls()
     }
 
-    internal func setSettingsPresenter(_ present: @escaping (SettingsRequest) -> Void) {
+    internal func setSettingsPresenter(_ present: @escaping (SettingsPane?) -> Void) {
         openSettingsAction = present
         drainPendingCalls()
     }
 
-    // A block returns false while its window has no presenter yet, which queues the call.
+    internal func setCompareSyncPresenter(_ present: @escaping (UUID?) -> Void) {
+        openCompareSyncAction = present
+        drainPendingCalls()
+    }
+
+    /// Returns false when the presenter for that window has not been registered yet, which
+    /// queues the call. Each window registers independently, so one that has already migrated
+    /// to AppKit never waits on one that has not.
     private func perform(_ block: @escaping (WindowOpener) -> Bool) {
         AppActivationPolicyController.shared.enterForeground()
         guard !block(self) else { return }

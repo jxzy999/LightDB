@@ -88,16 +88,14 @@ impl AppReader for Dbx {
         self.store().is_file()
     }
 
-    fn inventory(&self) -> Result<Inventory, ForeignImportError> {
-        let db = match self.open() {
-            Ok(db) => db,
-            Err(ForeignImportError::FileNotFound { .. }) => return Ok(Inventory::default()),
-            Err(error) => return Err(error),
+    fn inventory(&self) -> Inventory {
+        let Ok(db) = self.open() else {
+            return Inventory::default();
         };
-        Ok(Inventory {
-            connections: configs(&db)?.len(),
+        Inventory {
+            connections: configs(&db).map_or(0, |configs| configs.len()),
             saved_queries: store::saved_sql_count(&db),
-        })
+        }
     }
 
     fn collect(

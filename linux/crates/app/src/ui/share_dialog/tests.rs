@@ -9,7 +9,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_account::{
     Account, AccountSettings, AccountStatus, AppClient, BrowserLauncher, CallbackPage, DeviceDescription, Endpoints,
-    FixedServer, InstallId, MachineId, ServerSettings, Url, fakes,
+    MachineId, Url, fakes,
 };
 use tablepro_core::Value;
 use tablepro_core::column::{ColumnType, ResultColumn};
@@ -224,7 +224,6 @@ impl Harness {
         let handle = AccountHandle {
             status: receiver,
             start: watch::channel(AccountStart::Ready(account)).1,
-            restored: watch::channel(true).1,
             portal: stub.url.clone(),
         };
         let window = OwnedWindow::presented(adw::Window::builder().default_width(720).default_height(800).build());
@@ -340,24 +339,19 @@ impl Drop for Harness {
 fn settings(stub: &CloudStub, machine: MachineId, dir: &tempfile::TempDir) -> AccountSettings {
     AccountSettings {
         client: AppClient::LINUX,
-        server: ServerSettings::Fixed(FixedServer {
-            endpoints: Endpoints::new(&stub.url, &format!("{}/v2", stub.url)).expect("the endpoints"),
-            keys: fakes::keys().expect("the test key"),
-            issuer: fakes::ISSUER.to_owned(),
-        }),
+        endpoints: Endpoints::new(&stub.url, &format!("{}/v2", stub.url)).expect("the endpoints"),
         device: DeviceDescription {
             name: "Ada's laptop".to_owned(),
             app_version: "0.1.0".to_owned(),
             os_version: "Ubuntu 26.04".to_owned(),
         },
-        install_id: InstallId::derive(&machine, b"1000"),
         machine_id: machine,
+        keys: fakes::keys().expect("the test key"),
         account_file: dir.path().join("account.json"),
         callback_page: CallbackPage {
             finished: String::new(),
             unknown: String::new(),
         },
-        legacy_entitlement_file: None,
     }
 }
 

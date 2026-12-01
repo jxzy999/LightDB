@@ -10,12 +10,9 @@ import os
 import TableProMySQLCore
 import TableProPluginKit
 
-final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
+final class MySQLPluginDriver: PluginAtomicPrimaryKeyAlter, @unchecked Sendable {
     private let config: DriverConnectionConfig
     private var mariadbConnection: MariaDBPluginConnection?
-    // Outlives each server connection, so a Stop while a released one is taken back still holds back the statement
-    // waiting for it.
-    private let statementTickets = PluginStatementTickets()
     private var _serverVersion: String?
     private var _activeDatabase: String
 
@@ -50,11 +47,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     /// from the server's status flags; the rest is read from the statements that go through the
     /// driver, because MySQL will not answer those: measured on 8.4.11, an ordinary user is
     /// refused on every table that would report its own temporary tables, variables or locks.
-    private var footprint: MySQLSessionFootprint {
-        get { ledger.footprint }
-        set { ledger.footprint = newValue }
-    }
-    private var ledger = MySQLFootprintLedger()
+    private var footprint = MySQLSessionFootprint()
 
     /// Set by `applyQueryTimeout` so any reconnect can put it back. The server forgets it, and a
     /// silently untimed session is how a runaway query stopped being interruptible.
@@ -77,33 +70,6 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         set { sessionLock.withLock { _schemaNamesAreCaseSensitive = newValue } }
     }
 
-    // Catalog reads that run side by side share this one `lower_case_table_names` read.
-    private var _schemaNameCaseRead: Task<Bool?, Never>?
-
-    internal enum SchemaNameCase {
-        case known(Bool)
-        case reading(Task<Bool?, Never>)
-    }
-
-    internal func schemaNameCase(startingRead read: @escaping @Sendable () async -> Bool?) -> SchemaNameCase {
-        sessionLock.withLock {
-            if let known = _schemaNamesAreCaseSensitive { return .known(known) }
-            if let inFlight = _schemaNameCaseRead { return .reading(inFlight) }
-            let task = Task { await read() }
-            _schemaNameCaseRead = task
-            return .reading(task)
-        }
-    }
-
-    // A read a disconnect overtook or that failed stores nothing, so the next caller asks again.
-    internal func settleSchemaNameCaseRead(_ read: Task<Bool?, Never>, answer: Bool?) {
-        sessionLock.withLock {
-            guard _schemaNameCaseRead == read else { return }
-            _schemaNameCaseRead = nil
-            if let answer { _schemaNamesAreCaseSensitive = answer }
-        }
-    }
-
     /// Which `information_schema` columns this server has, keyed `TABLE.COLUMN`. Kept and cleared like
     /// `_schemaNamesAreCaseSensitive`.
     private var _catalogColumnPresence: [String: Bool] = [:]
@@ -117,7 +83,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     /// Guards `_flavor`, `footprint`, `appliedQueryTimeoutSeconds`, `isReleased`, `sessionLoss`,
-    /// `_schemaNamesAreCaseSensitive`, `_schemaNameCaseRead`, `_catalogColumnPresence` and `lastActivity`. The driver is
+    /// `_schemaNamesAreCaseSensitive`, `_catalogColumnPresence` and `lastActivity`. The driver is
     /// `@unchecked Sendable` and the idle timer runs on its own task, so the release decision and a
     /// query arriving would otherwise read and write them at the same time.
     /// Nothing calls into the connection while holding it: the connection asks the driver back under
@@ -280,8 +246,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             connectionEncoding: MySQLConnectionEncoding(additionalFields: config.additionalFields),
             connectTimeoutMilliseconds: connectTimeout.milliseconds,
             refreshPassword: config.refreshPassword,
-            kerberos: kerberos,
-            statementTickets: statementTickets
+            kerberos: kerberos
         )
 
         try await conn.connect(deadline: connectDeadline)
@@ -338,7 +303,6 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             _serverVersion = nil
             _flavor = initialFlavor
             _schemaNamesAreCaseSensitive = nil
-            _schemaNameCaseRead = nil
             _catalogColumnPresence = [:]
             isReleased = false
             isDisconnected = true
@@ -397,19 +361,6 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         _ = try await execute(query: flavor.beginTransactionStatement(mode: mode))
     }
 
-    // The host ends the transaction a Stop left open through these, so no Stop reaches them.
-    func commitTransaction() async throws {
-        _ = try await retryingAfterStop {
-            try await self.executeWithReconnect(query: "COMMIT", isRetry: false, isHostCleanup: true)
-        }
-    }
-
-    func rollbackTransaction() async throws {
-        _ = try await retryingAfterStop {
-            try await self.executeWithReconnect(query: "ROLLBACK", isRetry: false, isHostCleanup: true)
-        }
-    }
-
     /// No round trip: the transaction is the flag the server put in the reply to the last statement,
     /// and the table lock is what the footprint saw go past. The connection's flags are read before
     /// the lock is taken, which is the order `endOperation` writes them in.
@@ -440,31 +391,23 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func executeUserQuery(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginQueryResult {
-        try await statementTickets.ticketed { ticket in
-            try await runUserQuery(query: query, rowCap: rowCap, parameters: parameters, byteLimit: nil, ticket: ticket)
-        }
+        try await runUserQuery(query: query, rowCap: rowCap, parameters: parameters, byteLimit: nil)
     }
 
     private func runUserQuery(
         query: String,
         rowCap: Int?,
         parameters: [PluginCellValue]?,
-        kinds: [PluginColumnKind?]? = nil,
-        byteLimit: Int?,
-        ticket: PluginStatementTickets.Ticket? = nil
+        byteLimit: Int?
     ) async throws -> PluginQueryResult {
         let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
         guard let parameters else {
             return try await retryingAfterStop {
-                try await self.executeWithReconnect(
-                    query: query, isRetry: false, rowCap: cap, byteLimit: byteLimit, ticket: ticket
-                )
+                try await self.executeWithReconnect(query: query, isRetry: false, rowCap: cap, byteLimit: byteLimit)
             }
         }
         return try await retryingAfterStop {
-            try await self.executeParameterizedOnce(
-                query: query, parameters: parameters, kinds: kinds, rowCap: cap, byteLimit: byteLimit, ticket: ticket
-            )
+            try await self.executeParameterizedOnce(query: query, parameters: parameters, rowCap: cap, byteLimit: byteLimit)
         }
     }
 
@@ -475,12 +418,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
-        try await statementTickets.ticketed { ticket in
-            try await retryingAfterStop {
-                try await self.executeParameterizedOnce(
-                    query: query, parameters: parameters, rowCap: nil, byteLimit: nil, ticket: ticket
-                )
-            }
+        try await retryingAfterStop {
+            try await self.executeParameterizedOnce(query: query, parameters: parameters, rowCap: nil, byteLimit: nil)
         }
     }
 
@@ -498,25 +437,20 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private func executeParameterizedOnce(
         query: String,
         parameters: [PluginCellValue],
-        kinds: [PluginColumnKind?]? = nil,
         rowCap: Int?,
-        byteLimit: Int?,
-        ticket: PluginStatementTickets.Ticket? = nil
+        byteLimit: Int?
     ) async throws -> PluginQueryResult {
         let conn = try await requireConnection()
         defer { endOperation(on: conn) }
-        let noted = noteActivity(query)
-        let progress = MySQLStatementProgress()
+        noteActivity(query)
         let startTime = Date()
         let result: MariaDBPluginQueryResult
         do {
             result = try await conn.executeParameterizedQuery(
-                query, parameters: parameters, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket,
-                progress: progress
+                query, parameters: parameters, rowCap: rowCap, byteLimit: byteLimit
             )
         } catch {
-            noteFailure(query, noted: noted, wasSent: progress.wasSent)
-            if error is PluginStatementTickets.HeldBack { throw CancellationError() }
+            noteFailure(query)
             await refreshTransactionFlag(after: error, on: conn)
             throw error
         }
@@ -540,12 +474,12 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return answer
     }
 
-    // Read under the stop, so a statement admitted on a connection that was just taken back is cancelled there.
     func cancelQuery() throws {
-        statementTickets.stop {
-            guard let conn = sessionLock.withLock({ mariadbConnection }) else { return }
-            conn.cancelCurrentQuery(mayEndSession: true) { noteSessionMayEnd(on: ObjectIdentifier(conn)) }
+        guard let conn = sessionLock.withLock({ mariadbConnection }) else { return }
+        if conn.killTarget.endsSession {
+            noteSessionMayEnd(on: ObjectIdentifier(conn))
         }
+        conn.cancelCurrentQuery(mayEndSession: true)
     }
 
     var hasLostConnection: Bool {
@@ -570,22 +504,18 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         isRetry: Bool,
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
-        countsAsActivity: Bool = true,
-        ticket: PluginStatementTickets.Ticket? = nil,
-        isHostCleanup: Bool = false
+        countsAsActivity: Bool = true
     ) async throws -> PluginQueryResult {
         let startTime = Date()
 
         let conn = try await requireConnection()
         defer { endOperation(on: conn) }
-        let noted = countsAsActivity ? noteActivity(query) : nil
-        let progress = MySQLStatementProgress()
+        if countsAsActivity {
+            noteActivity(query)
+        }
 
         do {
-            let result = try await conn.executeQuery(
-                query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
-                isHostCleanup: isHostCleanup
-            )
+            let result = try await conn.executeQuery(query, rowCap: rowCap, byteLimit: byteLimit)
             return Self.pluginResult(result, startedAt: startTime)
         } catch let error as MariaDBPluginError where !isRetry
             && mysqlConnectionLossMayReplay(code: error.code, outlastedSocketTimeout: error.outlastedSocketTimeout)
@@ -596,15 +526,12 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 isRetry: true,
                 rowCap: rowCap,
                 byteLimit: byteLimit,
-                countsAsActivity: countsAsActivity,
-                ticket: ticket,
-                isHostCleanup: isHostCleanup
+                countsAsActivity: countsAsActivity
             )
         } catch {
-            if let noted {
-                noteFailure(query, noted: noted, wasSent: progress.wasSent)
+            if countsAsActivity {
+                noteFailure(query)
             }
-            if error is PluginStatementTickets.HeldBack { throw CancellationError() }
             await refreshTransactionFlag(after: error, on: conn)
             throw error
         }
@@ -633,7 +560,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         guard flightMayRun else { return nil }
         let conn = try await requireConnection()
         defer { endOperation(on: conn) }
-        statements.forEach { noteActivity($0) }
+        statements.forEach(noteActivity)
         let startTime = Date()
         let answers: [Result<MariaDBPluginQueryResult, MariaDBPluginError>]
         do {
@@ -654,13 +581,11 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // MARK: - Idle connection release
 
-    // Answers the statement's reading, for `noteFailure` to take back if the statement never goes out.
-    @discardableResult
-    private func noteActivity(_ sql: String) -> MySQLFootprintLedger.Reading {
+    private func noteActivity(_ sql: String) {
         let features = lexicalFeatures
-        return sessionLock.withLock {
+        sessionLock.withLock {
+            footprint.observe(sql, lexicalFeatures: features)
             lastActivity = ContinuousClock.now
-            return ledger.observe(sql, lexicalFeatures: features)
         }
     }
 
@@ -673,15 +598,9 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         sessionLock.withLock { footprint.observeFailure(of: sql, lexicalFeatures: features) }
     }
 
-    private func noteFailure(_ sql: String, noted reading: MySQLFootprintLedger.Reading, wasSent: Bool) {
-        guard !wasSent else { return noteFailure(sql) }
-        sessionLock.withLock { ledger.takeBack(reading) }
-    }
-
     private func mayReplay(_ query: String) -> Bool {
         sessionLock.withLock { mysqlMayReplay(query, on: footprint) }
     }
-
 
     /// A statement the driver runs on its own behalf, like the query timeout's `SET`: spelled for this session, and
     /// left out of the footprint and the idle clock.
@@ -1437,16 +1356,39 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func generateModifyPrimaryKeySQL(table: String, oldColumns: [String], newColumns: [String], constraintName: String?) -> [String]? {
         guard !flavor.isDatabend else { return nil }
-        let tableName = quoteIdentifier(table)
-        var stmts: [String] = []
+        var clauses: [String] = []
         if !oldColumns.isEmpty {
-            stmts.append("ALTER TABLE \(tableName) DROP PRIMARY KEY")
+            clauses.append("DROP PRIMARY KEY")
         }
         if !newColumns.isEmpty {
-            let cols = newColumns.map { quoteIdentifier($0) }.joined(separator: ", ")
-            stmts.append("ALTER TABLE \(tableName) ADD PRIMARY KEY (\(cols))")
+            let columns = newColumns.map(quoteIdentifier).joined(separator: ", ")
+            clauses.append("ADD PRIMARY KEY (\(columns))")
         }
-        return stmts.isEmpty ? nil : stmts
+        guard !clauses.isEmpty else { return nil }
+        return ["ALTER TABLE \(quoteIdentifier(table)) \(clauses.joined(separator: ", "))"]
+    }
+
+    func replacePrimaryKey(table: String, schema: String?, columns: [String], source: PluginPrimaryKeySource) -> String? {
+        guard !flavor.isDatabend, !columns.isEmpty, let key = mysqlReplacementPrimaryKeyClause(columns: columns, source: source) else { return nil }
+        return "ALTER TABLE \(qualifiedIdentifier(schema: schema, name: table)) DROP PRIMARY KEY, ADD PRIMARY KEY \(key)"
+    }
+
+    func combinePrimaryKeyAlter(table: String, schema: String?, statements: [String], protectsNullableKeyColumns: Bool) -> String? {
+        guard !flavor.isDatabend, !statements.isEmpty else { return nil }
+        let qualified = "ALTER TABLE \(qualifiedIdentifier(schema: schema, name: table)) "
+        let unqualified = "ALTER TABLE \(quoteIdentifier(table)) "
+        var clauses: [Substring] = []
+        for statement in statements {
+            let prefix = statement.hasPrefix(qualified) ? qualified : unqualified
+            guard statement.hasPrefix(prefix) else { return nil }
+            var clause = statement.dropFirst(prefix.count)
+            if clause.last == ";" { clause = clause.dropLast() }
+            guard !clause.isEmpty else { return nil }
+            clauses.append(clause)
+        }
+        // The COPY algorithm can silently replace existing NULL key values with type defaults.
+        if protectsNullableKeyColumns { clauses.append("ALGORITHM=INPLACE") }
+        return qualified + clauses.joined(separator: ", ")
     }
 
     // MARK: - Column Reorder DDL
@@ -1527,46 +1469,22 @@ extension MySQLPluginDriver {
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        try await statementTickets.ticketed { ticket in
-            guard let scope = readOnlyScope(context) else {
-                return try await runUserQuery(
-                    query: query, rowCap: rowCap, parameters: parameters, kinds: context.parameterKinds,
-                    byteLimit: context.resultByteLimit, ticket: ticket
-                )
-            }
-            return try await readOnlyRead(
-                query: query, parameters: parameters, kinds: context.parameterKinds, rowCap: rowCap,
-                byteLimit: context.resultByteLimit, scope: scope, ticket: ticket
-            )
-        }
-    }
-
-    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket, and one
-    // it marks as its cleanup runs where no Stop reaches it.
-    func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
-        if context.isHostCleanup {
-            return try await retryingAfterStop {
-                try await self.executeWithReconnect(query: query, isRetry: false, isHostCleanup: true)
-            }
-        }
-        guard context.isUserStatement else { return try await execute(query: query, context: context, ticket: nil) }
-        return try await statementTickets.ticketed { ticket in
-            try await execute(query: query, context: context, ticket: ticket)
-        }
-    }
-
-    private func execute(
-        query: String,
-        context: PluginStatementContext,
-        ticket: PluginStatementTickets.Ticket?
-    ) async throws -> PluginQueryResult {
         guard let scope = readOnlyScope(context) else {
             return try await runUserQuery(
-                query: query, rowCap: nil, parameters: nil, byteLimit: context.resultByteLimit, ticket: ticket
+                query: query, rowCap: rowCap, parameters: parameters, byteLimit: context.resultByteLimit
             )
         }
         return try await readOnlyRead(
-            query: query, parameters: nil, rowCap: nil, byteLimit: context.resultByteLimit, scope: scope, ticket: ticket
+            query: query, parameters: parameters, rowCap: rowCap, byteLimit: context.resultByteLimit, scope: scope
+        )
+    }
+
+    func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        guard let scope = readOnlyScope(context) else {
+            return try await runUserQuery(query: query, rowCap: nil, parameters: nil, byteLimit: context.resultByteLimit)
+        }
+        return try await readOnlyRead(
+            query: query, parameters: nil, rowCap: nil, byteLimit: context.resultByteLimit, scope: scope
         )
     }
 
@@ -1575,18 +1493,14 @@ extension MySQLPluginDriver {
         parameters: [PluginCellValue],
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        try await statementTickets.ticketed { ticket in
-            guard let scope = readOnlyScope(context) else {
-                return try await runUserQuery(
-                    query: query, rowCap: nil, parameters: parameters, kinds: context.parameterKinds,
-                    byteLimit: context.resultByteLimit, ticket: ticket
-                )
-            }
-            return try await readOnlyRead(
-                query: query, parameters: parameters, kinds: context.parameterKinds, rowCap: nil,
-                byteLimit: context.resultByteLimit, scope: scope, ticket: ticket
+        guard let scope = readOnlyScope(context) else {
+            return try await runUserQuery(
+                query: query, rowCap: nil, parameters: parameters, byteLimit: context.resultByteLimit
             )
         }
+        return try await readOnlyRead(
+            query: query, parameters: parameters, rowCap: nil, byteLimit: context.resultByteLimit, scope: scope
+        )
     }
 
     // A context the read-only mode does not cover goes back to the host as PluginKit's default sends it, so TiDB,
@@ -1600,18 +1514,13 @@ extension MySQLPluginDriver {
             guard !context.enforcesReadOnly, !context.readOnly, !context.readsCatalog,
                   context.allowsDestructive, context.allowsServerCode
             else { return nil }
-            return try await statementTickets.ticketed { ticket in
-                try await runUserQuery(
-                    query: query, rowCap: rowCap, parameters: nil, byteLimit: context.resultByteLimit, ticket: ticket
-                )
-            }
-        }
-        return try await statementTickets.ticketed { ticket in
-            try await readOnlyRead(
-                query: query, parameters: nil, rowCap: rowCap, byteLimit: context.resultByteLimit, scope: scope,
-                ticket: ticket
+            return try await runUserQuery(
+                query: query, rowCap: rowCap, parameters: nil, byteLimit: context.resultByteLimit
             )
         }
+        return try await readOnlyRead(
+            query: query, parameters: nil, rowCap: rowCap, byteLimit: context.resultByteLimit, scope: scope
+        )
     }
 
     private func readOnlyScope(_ context: PluginStatementContext) -> MySQLReadOnlyTransaction.Scope? {
@@ -1631,17 +1540,14 @@ extension MySQLPluginDriver {
     private func readOnlyRead(
         query: String,
         parameters: [PluginCellValue]?,
-        kinds: [PluginColumnKind?]? = nil,
         rowCap: Int?,
         byteLimit: Int?,
-        scope: MySQLReadOnlyTransaction.Scope,
-        ticket: PluginStatementTickets.Ticket? = nil
+        scope: MySQLReadOnlyTransaction.Scope
     ) async throws -> PluginQueryResult {
         let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
         return try await retryingAfterStop {
             try await self.executeReadOnly(
-                query: query, parameters: parameters, kinds: kinds, rowCap: cap, byteLimit: byteLimit, scope: scope,
-                isRetry: false, ticket: ticket
+                query: query, parameters: parameters, rowCap: cap, byteLimit: byteLimit, scope: scope, isRetry: false
             )
         }
     }
@@ -1650,24 +1556,20 @@ extension MySQLPluginDriver {
     private func executeReadOnly(
         query: String,
         parameters: [PluginCellValue]?,
-        kinds: [PluginColumnKind?]? = nil,
         rowCap: Int?,
         byteLimit: Int?,
         scope: MySQLReadOnlyTransaction.Scope,
-        isRetry: Bool,
-        ticket: PluginStatementTickets.Ticket?
+        isRetry: Bool
     ) async throws -> PluginQueryResult {
         let startTime = Date()
 
         let conn = try await requireConnection()
         defer { endOperation(on: conn) }
-        let noted = noteActivity(query)
-        let progress = MySQLStatementProgress()
+        noteActivity(query)
 
         do {
             let result = try await conn.executeReadOnly(
-                query, parameters: parameters, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit, scope: scope,
-                ticket: ticket, progress: progress
+                query, parameters: parameters, rowCap: rowCap, byteLimit: byteLimit, scope: scope
             )
             return Self.pluginResult(result, startedAt: startTime)
         } catch let error as MariaDBPluginError where !isRetry
@@ -1676,43 +1578,12 @@ extension MySQLPluginDriver {
             && mayReplay(query) {
             try await reconnect()
             return try await executeReadOnly(
-                query: query, parameters: nil, rowCap: rowCap, byteLimit: byteLimit, scope: scope, isRetry: true,
-                ticket: ticket
+                query: query, parameters: nil, rowCap: rowCap, byteLimit: byteLimit, scope: scope, isRetry: true
             )
         } catch {
-            noteFailure(query, noted: noted, wasSent: progress.wasSent)
-            if error is PluginStatementTickets.HeldBack { throw CancellationError() }
+            noteFailure(query)
             await refreshTransactionFlag(after: error, on: conn)
             throw error
-        }
-    }
-}
-
-// The session footprint and a count of every change to it. A statement that never went out changed nothing, so its
-// reading is taken back whole while nothing else has changed the footprint since. Equal values are not enough: a second
-// `LOCK TABLES` leaves the footprint as the first one did. Otherwise what the statement would have released stays held.
-struct MySQLFootprintLedger {
-    struct Reading {
-        fileprivate let earlier: MySQLSessionFootprint
-        fileprivate let revision: UInt64
-    }
-
-    var footprint = MySQLSessionFootprint() {
-        didSet { revision &+= 1 }
-    }
-    private var revision: UInt64 = 0
-
-    mutating func observe(_ sql: String, lexicalFeatures: SQLLexicalFeatures) -> Reading {
-        let earlier = footprint
-        footprint.observe(sql, lexicalFeatures: lexicalFeatures)
-        return Reading(earlier: earlier, revision: revision)
-    }
-
-    mutating func takeBack(_ reading: Reading) {
-        if revision == reading.revision {
-            footprint = reading.earlier
-        } else {
-            footprint.keepHolding(reading.earlier)
         }
     }
 }

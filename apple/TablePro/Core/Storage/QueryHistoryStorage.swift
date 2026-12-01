@@ -30,8 +30,6 @@ actor QueryHistoryStorage {
     private var cachedMaxDays: Int = 90
     private var cachedAutoCleanup: Bool = true
     private var insertsSinceCleanup: Int = 0
-    // Moves on each retention pass, so the core's copy knows the runs it dropped and drops them too.
-    private(set) var cleanupRuns = 0
     private var didBackfillFingerprints = false
 
     var rewindRevision = 0
@@ -52,7 +50,7 @@ actor QueryHistoryStorage {
     }
 
     static func defaultDatabaseURL() -> URL {
-        let dir = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("TablePro")
+        let dir = AppStorageEnvironment.shared.applicationSupportRoot.appendingPathComponent("LightDB")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("query_history.db")
     }
@@ -106,7 +104,6 @@ actor QueryHistoryStorage {
             return
         }
         createFingerprintIndex()
-        slimSearchIndexIfNeeded()
         createPlanSnapshotStorage()
         createRewindSnapshotStorage()
         protectDatabaseFiles(at: dbPath)
@@ -149,18 +146,14 @@ actor QueryHistoryStorage {
         );
         """
 
-    // No prefix tables: a prefix query reads the term index without them, about as fast. No size
-    // table: it serves only bm25, and the app orders by time. Each costs WAL frames on every insert.
     private static let ftsTableSql = """
         CREATE VIRTUAL TABLE IF NOT EXISTS history_fts USING fts5(
             query,
             content='history',
             content_rowid='rowid',
-            columnsize=0
+            prefix='2 3 4'
         );
         """
-
-    private static let slimSearchIndexMarker = "columnsize=0"
 
     private func createTables() {
         execute(Self.historyTableSql)
@@ -196,13 +189,23 @@ actor QueryHistoryStorage {
         return !results.contains(false)
     }
 
-    // Kept out of `createIndexes` because that runs before the migration, when a database written by
-    // an older release still has no `shape_hash` column to index. 0.87.0 creates the two
-    // `fingerprint_hash` indexes at its open; this build reads neither, and each costs a WAL frame per
-    // insert. Dropping an absent index writes nothing.
+    /// Kept out of `createIndexes` because that runs before the migration, when a database written
+    /// by an older release still has no `fingerprint_hash` column to index.
+    /// Composites rather than `fingerprint_hash` alone, because a representative lookup takes the
+    /// newest row of one shape under the panel's own filters. Unscoped, the first index answers that
+    /// in a single step. Scoped to a connection, only the second one does: without it `connection_id`
+    /// is a filter applied after the walk, so the lookup reads every row of that shape belonging to
+    /// every other connection before it reaches one it can return. The leftmost column still serves
+    /// the grouping, so the narrower index is redundant once these exist.
     private func createFingerprintIndex() {
-        execute("DROP INDEX IF EXISTS idx_history_fingerprint_executed;")
-        execute("DROP INDEX IF EXISTS idx_history_fingerprint_connection_executed;")
+        execute("""
+            CREATE INDEX IF NOT EXISTS idx_history_fingerprint_executed
+                ON history(fingerprint_hash, executed_at DESC);
+            """)
+        execute("""
+            CREATE INDEX IF NOT EXISTS idx_history_fingerprint_connection_executed
+                ON history(fingerprint_hash, connection_id, executed_at DESC);
+            """)
         execute("DROP INDEX IF EXISTS idx_history_fingerprint;")
         execute("""
             CREATE INDEX IF NOT EXISTS idx_history_shape_executed
@@ -212,45 +215,6 @@ actor QueryHistoryStorage {
             CREATE INDEX IF NOT EXISTS idx_history_shape_connection_executed
                 ON history(shape_hash, connection_id, executed_at DESC);
             """)
-    }
-
-    // Rebuilds a search index made by an older build (0.87.0's prefix tables, or the plain one before
-    // it) as `ftsTableSql`, once, in one transaction. 0.87.0 still reads the result: its create
-    // statements are no-ops on it and its delete trigger works on it. Any failure keeps the old index.
-    private func slimSearchIndexIfNeeded() {
-        guard let sql = searchIndexSql(), !sql.contains(Self.slimSearchIndexMarker) else { return }
-        guard beginTransaction() else { return }
-        let rebuilt = execute("DROP TRIGGER IF EXISTS history_ai;")
-            && execute("DROP TRIGGER IF EXISTS history_ad;")
-            && execute("DROP TRIGGER IF EXISTS history_au;")
-            && execute("DROP TABLE IF EXISTS history_fts;")
-            && execute(Self.ftsTableSql)
-            && createFtsTriggers()
-            && execute("INSERT INTO history_fts(history_fts) VALUES('rebuild');")
-        guard rebuilt else {
-            Self.logger.error("Query history search index rebuild failed and was rolled back")
-            rollbackTransaction()
-            return
-        }
-        commitTransaction()
-    }
-
-    private func searchIndexSql() -> String? {
-        guard db != nil else { return nil }
-        var statement: OpaquePointer?
-        defer { sqlite3_finalize(statement) }
-        guard sqlite3_prepare_v2(
-            db,
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'history_fts';",
-            -1,
-            &statement,
-            nil
-        ) == SQLITE_OK, sqlite3_step(statement) == SQLITE_ROW,
-            let text = sqlite3_column_text(statement, 0)
-        else {
-            return nil
-        }
-        return String(cString: text)
     }
 
     // MARK: - Migration
@@ -269,10 +233,7 @@ actor QueryHistoryStorage {
         else {
             return false
         }
-        // Setting the same value still writes a WAL frame, at every launch.
-        if userVersion() != 5 {
-            setUserVersion(5)
-        }
+        setUserVersion(5)
         return true
     }
 
@@ -537,7 +498,63 @@ actor QueryHistoryStorage {
     // MARK: - Writes
 
     func record(_ entry: QueryHistoryEntry) -> Bool {
-        guard insertRow(entry, ignoringExisting: false) else { return false }
+        guard let db else { return false }
+
+        let sql = """
+            INSERT INTO history (
+                id, query, connection_id, database_name, database_type, schema_name,
+                source, statement_type, executed_at, execution_time, row_count,
+                was_successful, error_message, shape_hash, first_row_time, server_time, fingerprint_hash
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """
+
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            logSqliteError(context: "prepare insert")
+            return false
+        }
+        defer { sqlite3_finalize(statement) }
+
+        let transient = QueryHistorySqlBinding.transient
+        sqlite3_bind_text(statement, 1, entry.id.uuidString, -1, transient)
+        sqlite3_bind_text(statement, 2, entry.query, -1, transient)
+        sqlite3_bind_text(statement, 3, entry.connectionId.uuidString, -1, transient)
+        sqlite3_bind_text(statement, 4, entry.databaseName, -1, transient)
+        sqlite3_bind_text(statement, 5, entry.databaseType.rawValue, -1, transient)
+        if let schemaName = entry.schemaName {
+            sqlite3_bind_text(statement, 6, schemaName, -1, transient)
+        } else {
+            sqlite3_bind_null(statement, 6)
+        }
+        sqlite3_bind_text(statement, 7, entry.source.rawValue, -1, transient)
+        sqlite3_bind_text(statement, 8, entry.statementType.rawValue, -1, transient)
+        sqlite3_bind_double(statement, 9, entry.executedAt.timeIntervalSince1970)
+        sqlite3_bind_double(statement, 10, entry.executionTime)
+        sqlite3_bind_int(statement, 11, Int32(clamping: entry.rowCount))
+        sqlite3_bind_int(statement, 12, entry.wasSuccessful ? 1 : 0)
+        if let errorMessage = entry.errorMessage {
+            sqlite3_bind_text(statement, 13, errorMessage, -1, transient)
+        } else {
+            sqlite3_bind_null(statement, 13)
+        }
+        sqlite3_bind_int64(statement, 14, SQLQueryFingerprint.hash(entry.query, databaseType: entry.databaseType))
+        if let firstRowTime = entry.firstRowTime {
+            sqlite3_bind_double(statement, 15, firstRowTime)
+        } else {
+            sqlite3_bind_null(statement, 15)
+        }
+        if let serverTime = entry.serverTime {
+            sqlite3_bind_double(statement, 16, serverTime)
+        } else {
+            sqlite3_bind_null(statement, 16)
+        }
+        sqlite3_bind_int64(statement, 17, SQLLegacyFingerprint.hash(entry.query, databaseType: entry.databaseType))
+
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            logSqliteError(context: "insert")
+            return false
+        }
+
         insertsSinceCleanup += 1
         if cachedAutoCleanup, insertsSinceCleanup >= Self.cleanupInsertInterval {
             insertsSinceCleanup = 0
@@ -659,20 +676,14 @@ actor QueryHistoryStorage {
         to clause: inout QueryHistorySqlClause,
         columnPrefix prefix: String
     ) {
-        switch cursor {
-        case nil:
-            return
-        case .local(let executedAt, let id)?:
-            clause.append(
-                " AND (\(prefix)executed_at < ? OR (\(prefix)executed_at = ? AND \(prefix)id < ?))",
-                .double(executedAt.timeIntervalSince1970),
-                .double(executedAt.timeIntervalSince1970),
-                .text(id.uuidString)
-            )
-        // The core's page names its own rows, which this store does not hold, so nothing follows it here.
-        case .core?:
-            clause.append(" AND 0")
-        }
+        guard let cursor else { return }
+        let executedAt = cursor.executedAt.timeIntervalSince1970
+        clause.append(
+            " AND (\(prefix)executed_at < ? OR (\(prefix)executed_at = ? AND \(prefix)id < ?))",
+            .double(executedAt),
+            .double(executedAt),
+            .text(cursor.id.uuidString)
+        )
     }
 
     /// FTS5 matches whole tokens, so an unadorned term never matches the word being typed, and a
@@ -781,9 +792,6 @@ actor QueryHistoryStorage {
     ) {
         if let connectionId = request.scope.connectionId {
             clause.append(" AND \(prefix)connection_id = ?", .text(connectionId.uuidString))
-        }
-        if let allowed = request.allowedConnectionIds {
-            clause.appendConnections(in: allowed, column: "\(prefix)connection_id")
         }
 
         let allSources = Set(QueryHistorySource.allCases)
@@ -1178,7 +1186,6 @@ actor QueryHistoryStorage {
     @discardableResult
     private func performCleanup() -> Bool {
         guard let db else { return false }
-        cleanupRuns += 1
 
         let changesBefore = sqlite3_total_changes(db)
         beginTransaction()
@@ -1271,122 +1278,5 @@ actor QueryHistoryStorage {
     private func optionalDouble(_ statement: OpaquePointer?, _ index: Int32) -> TimeInterval? {
         guard let statement, sqlite3_column_type(statement, index) != SQLITE_NULL else { return nil }
         return sqlite3_column_double(statement, index)
-    }
-}
-
-// Reads and writes the core's history needs, beside the store's own.
-extension QueryHistoryStorage {
-    // The local half of a clear the core's mirror noted: a connection's runs with its snapshots, as the connection's
-    // deletion takes them, or every run.
-    func clearLocally(connectionId: UUID?) -> Bool {
-        guard let connectionId else { return clear(matching: QueryHistoryFilter(scope: .all)) }
-        return deleteEverything(forConnection: connectionId)
-    }
-
-    // The runs `clear(matching:)` would delete, read first so their deletion can sync. Nil when the store is closed.
-    func ids(matching filter: QueryHistoryFilter) -> Set<UUID>? {
-        guard let db else { return nil }
-        guard !filter.matchesNothing else { return [] }
-        var clause = QueryHistorySqlClause()
-        if let searchText = filter.searchText, !searchText.isEmpty {
-            clause.append(
-                """
-                SELECT h.id FROM history h
-                INNER JOIN history_fts ON h.rowid = history_fts.rowid
-                WHERE history_fts MATCH ?
-                """,
-                .text(Self.ftsQuery(for: searchText))
-            )
-            appendFilters(filter, to: &clause, columnPrefix: "h.")
-        } else {
-            clause.append("SELECT id FROM history WHERE 1 = 1")
-            appendFilters(filter, to: &clause, columnPrefix: "")
-        }
-        clause.append(";")
-        var statement: OpaquePointer?
-        defer { sqlite3_finalize(statement) }
-        guard sqlite3_prepare_v2(db, clause.sql, -1, &statement, nil) == SQLITE_OK else {
-            logSqliteError(context: "prepare matching ids")
-            return nil
-        }
-        for (offset, binding) in clause.bindings.enumerated() {
-            binding.bind(to: statement, at: Int32(offset + 1))
-        }
-        var ids: Set<UUID> = []
-        while true {
-            switch sqlite3_step(statement) {
-            case SQLITE_ROW:
-                if let text = sqlite3_column_text(statement, 0), let id = UUID(uuidString: String(cString: text)) {
-                    ids.insert(id)
-                }
-            case SQLITE_DONE:
-                return ids
-            default:
-                logSqliteError(context: "matching ids")
-                return nil
-            }
-        }
-    }
-
-    // One row, with no retention pass: a run another device recorded comes in through it too. False for an id the
-    // store already holds when `ignoringExisting`, as for any failure otherwise.
-    func insertRow(_ entry: QueryHistoryEntry, ignoringExisting: Bool) -> Bool {
-        guard let db else { return false }
-
-        let sql = """
-            INSERT \(ignoringExisting ? "OR IGNORE " : "")INTO history (
-                id, query, connection_id, database_name, database_type, schema_name,
-                source, statement_type, executed_at, execution_time, row_count,
-                was_successful, error_message, shape_hash, first_row_time, server_time, fingerprint_hash
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-            """
-
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-            logSqliteError(context: "prepare insert")
-            return false
-        }
-        defer { sqlite3_finalize(statement) }
-
-        let transient = QueryHistorySqlBinding.transient
-        sqlite3_bind_text(statement, 1, entry.id.uuidString, -1, transient)
-        sqlite3_bind_text(statement, 2, entry.query, -1, transient)
-        sqlite3_bind_text(statement, 3, entry.connectionId.uuidString, -1, transient)
-        sqlite3_bind_text(statement, 4, entry.databaseName, -1, transient)
-        sqlite3_bind_text(statement, 5, entry.databaseType.rawValue, -1, transient)
-        if let schemaName = entry.schemaName {
-            sqlite3_bind_text(statement, 6, schemaName, -1, transient)
-        } else {
-            sqlite3_bind_null(statement, 6)
-        }
-        sqlite3_bind_text(statement, 7, entry.source.rawValue, -1, transient)
-        sqlite3_bind_text(statement, 8, entry.statementType.rawValue, -1, transient)
-        sqlite3_bind_double(statement, 9, entry.executedAt.timeIntervalSince1970)
-        sqlite3_bind_double(statement, 10, entry.executionTime)
-        sqlite3_bind_int(statement, 11, Int32(clamping: entry.rowCount))
-        sqlite3_bind_int(statement, 12, entry.wasSuccessful ? 1 : 0)
-        if let errorMessage = entry.errorMessage {
-            sqlite3_bind_text(statement, 13, errorMessage, -1, transient)
-        } else {
-            sqlite3_bind_null(statement, 13)
-        }
-        sqlite3_bind_int64(statement, 14, SQLQueryFingerprint.hash(entry.query, databaseType: entry.databaseType))
-        if let firstRowTime = entry.firstRowTime {
-            sqlite3_bind_double(statement, 15, firstRowTime)
-        } else {
-            sqlite3_bind_null(statement, 15)
-        }
-        if let serverTime = entry.serverTime {
-            sqlite3_bind_double(statement, 16, serverTime)
-        } else {
-            sqlite3_bind_null(statement, 16)
-        }
-        sqlite3_bind_int64(statement, 17, SQLLegacyFingerprint.hash(entry.query, databaseType: entry.databaseType))
-
-        guard sqlite3_step(statement) == SQLITE_DONE else {
-            logSqliteError(context: "insert")
-            return false
-        }
-        return sqlite3_changes(db) > 0
     }
 }

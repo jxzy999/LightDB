@@ -24,15 +24,14 @@ configs:
 # Project-wide and per-configuration build settings live in these files.
 # Per-target settings live below, next to the target that needs them.
 configFiles:
-  Debug: Configs/Debug.xcconfig
-  Release: Configs/Release.xcconfig
+  Debug: Configs/LightDB-Debug.xcconfig
+  Release: Configs/LightDB-Release.xcconfig
 
 settings:
   base:
     CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED: YES
     DEAD_CODE_STRIPPING: YES
-    # Local placeholders. A release passes the tag's version and build: RELEASING.md, Versions.
-    MARKETING_VERSION: 0.0.0-dev
+    MARKETING_VERSION: 1.0.0
     CURRENT_PROJECT_VERSION: 1
 
 fileGroups:
@@ -51,21 +50,9 @@ packages:
     path: Packages/TableProMacCore
   TableProOracle:
     path: Packages/TableProOracle
-  # The shared Rust core (core/docs/decisions/0010-macos-on-the-core.md). Its binary target comes from
-  # scripts/build-core.sh, which has to run before a package resolve or a build.
-  TableProFFI:
-    path: Packages/TableProFFI
-  # Exact, because .github/actions/setup-sparkle installs the feed signing tools from this pin.
-  Sparkle:
-    url: https://github.com/sparkle-project/Sparkle
-    exactVersion: 2.10.0
   Yams:
     url: https://github.com/jpsim/Yams
     majorVersion: 5.1.0
-  # Usage data (clients.md, macOS Telemetry). A build sends it only with POSTHOG_PROJECT_KEY set.
-  PostHog:
-    url: https://github.com/PostHog/posthog-ios
-    exactVersion: 3.92.7
   # Already in the graph through Packages/TableProOracle. Declared here so the Kafka plugin
   # can link them directly: Kafka is a length-prefixed binary protocol over TCP, and NIOSSL
   # reads the PEM paths SSLConfiguration already carries.
@@ -96,8 +83,6 @@ targetTemplates:
       - Plugins/Shared/PluginURLSessionTaskBox.swift
       - Plugins/Shared/PluginRedirectRefusingDelegate.swift
       - Plugins/Shared/PluginNameSpellings.swift
-      - Plugins/Shared/PluginRowBatcher.swift
-      - Plugins/Shared/PluginStatementTickets.swift
     dependencies:
       - target: TableProPluginKit
         embed: false
@@ -108,7 +93,6 @@ targetTemplates:
     settings:
       base:
         COMBINE_HIDPI_IMAGES: YES
-        DEVELOPMENT_TEAM: $(TABLEPRO_DEVELOPMENT_TEAM)
         ENABLE_HARDENED_RUNTIME: YES
         EXPORTED_SYMBOLS_FILE: $(SRCROOT)/Configs/NoExportedSymbols.exp
         GENERATE_INFOPLIST_FILE: YES
@@ -276,13 +260,10 @@ targetTemplates:
           - -force_load
           - $(SRCROOT)/Libs/libsqlite3_vendored.a
 
-  # An export spills what its reader has not taken yet, as SQLite's does.
   ClickHouseLinkage:
-    sources:
-      - Plugins/SharedSpill
     dependencies:
       - package: TableProCore
-        products: [TableProNumberFormatting, TableProSQLGrammar, TableProTLSClientIdentity, TableProWireIO]
+        products: [TableProNumberFormatting, TableProSQLGrammar, TableProTLSClientIdentity]
 
   # The SAP HANA driver runs go-hdb in tablepro-hana-helper, which scripts/build-hana.sh builds.
   # The plugin looks it up in Contents/MacOS, and the copy there signs it with the plugin's identity.
@@ -314,6 +295,7 @@ targets:
 
   TablePro:
     type: application
+    productName: LightDB
     platform: macOS
     sources:
       - path: TablePro
@@ -331,20 +313,13 @@ targets:
           # The tablepro shim, copied below to Contents/SharedSupport/bin. Contents/MacOS
           # cannot hold it: the volume is case-insensitive and TablePro already lives there.
           - CLI/tablepro
+      - path: ../LICENSE
+        buildPhase: resources
       - path: TablePro/Resources/ThirdPartyLicenses
         type: folder
         buildPhase: resources
       # The MCP client catalog, one file the Linux app reads too.
       - path: ../core/crates/mcp/clients.json
-        buildPhase: resources
-      # The AI model catalog, one file the Linux and Windows apps read too.
-      - path: ../core/crates/ai/ai-models.json
-        buildPhase: resources
-      # The sample database every app ships, one copy in the core.
-      - path: ../core/resources/Chinook.sqlite
-        buildPhase: resources
-      # The shortcut presets, one file the Linux and Windows apps read through the core.
-      - path: ../core/crates/core/keymaps.json
         buildPhase: resources
       - path: TablePro/CLI/tablepro
         buildPhase:
@@ -447,15 +422,12 @@ targets:
       - package: TableProEditor
         products: [TableProEditorKit, TableProTextEngine]
       - package: TableProGrammars
-      - package: Sparkle
       - package: Yams
-      - package: PostHog
       - package: TableProCore
         products: [TableProAutocomplete, TableProConnectionLibrary, TableProCoreTypes, TableProEtcdCore, TableProFirebaseCore, TableProGeometry, TableProGoogleCloud, TableProGzip, TableProHTTP, TableProImport, TableProInfluxDBCore, TableProLogRedaction, TableProMemcachedCore, TableProNumberFormatting, TableProProcess, TableProQdrantCore, TableProRedisCore, TableProSQLFile, TableProSQLGrammar, TableProSQLQuoting, TableProSQLVocabulary, TableProSSHTransport, TableProSyncTransport, TableProTLSClientIdentity, TableProTabular, TableProTabularIO, TableProTheme, TableProWeaviateCore]
       - package: TableProMacCore
         products: [TableProCloudAPI, TableProMCP, TableProMCPClients, TableProSSHConfig, TableProUtilities]
-      - package: TableProFFI
-    # Writes nothing for a version CHANGELOG.md has no section for, so a 0.0.0-dev build ships no notes.
+    # Writes nothing for a version CHANGELOG.md has no section for.
     postCompileScripts:
       - name: Write WhatsNew.md
         inputFiles:
@@ -470,8 +442,6 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
-        CODE_SIGN_IDENTITY: Apple Development
-        DEVELOPMENT_TEAM: $(TABLEPRO_DEVELOPMENT_TEAM)
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_PREVIEWS: YES
@@ -480,7 +450,7 @@ targets:
           - $(inherited)
           - $(SRCROOT)/TablePro/Core/SSH/CLibSSH2/include
         INFOPLIST_FILE: TablePro/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: TablePro
+        INFOPLIST_KEY_CFBundleDisplayName: LightDB
         INFOPLIST_KEY_CFBundleIconFile: AppIcon
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         LD_RUNPATH_SEARCH_PATHS:
@@ -499,17 +469,15 @@ targets:
           - -lssl.3
           - -lcrypto.3
           - -lz
-        PRODUCT_BUNDLE_IDENTIFIER: $(TABLEPRO_APP_BUNDLE_IDENTIFIER)
-        PRODUCT_NAME: $(TARGET_NAME)
-        PROVISIONING_PROFILE_SPECIFIER: $(TABLEPRO_PROVISIONING_PROFILE)
-        REGISTER_APP_GROUPS: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.zw.lightDB
+        PRODUCT_NAME: LightDB
+        PRODUCT_MODULE_NAME: TablePro
         SWIFT_APPROACHABLE_CONCURRENCY: YES
         SWIFT_EMIT_LOC_STRINGS: YES
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/TablePro/Core/SSH/CLibSSH2
         SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY: YES
       configs:
         Debug:
-          # Drops iCloud so a free Apple team can sign a local build.
           CODE_SIGN_ENTITLEMENTS: TablePro/TablePro.Debug.entitlements
         Release:
           CODE_SIGN_ENTITLEMENTS: TablePro/TablePro.entitlements
@@ -538,7 +506,7 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - $(inherited)
           - "@executable_path/../Frameworks"
-        PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.TableProPluginKit
+        PRODUCT_BUNDLE_IDENTIFIER: com.zw.lightDB.PluginKit
         PRODUCT_NAME: $(TARGET_NAME:c99extidentifier)
         SKIP_INSTALL: YES
         LOCALIZATION_EXPORT_SUPPORTED: NO
@@ -568,7 +536,7 @@ targets:
       base:
         ENABLE_HARDENED_RUNTIME: YES
         EXPORTED_SYMBOLS_FILE: $(SRCROOT)/Configs/NoExportedSymbols.exp
-        PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.tablepro-mcp
+        PRODUCT_BUNDLE_IDENTIFIER: com.zw.lightDB.mcp
         # The app embeds it; installed on its own it turns the app archive into a generic one.
         SKIP_INSTALL: YES
         PRODUCT_NAME: tablepro-mcp
@@ -590,7 +558,7 @@ targets:
       base:
         ENABLE_HARDENED_RUNTIME: YES
         EXPORTED_SYMBOLS_FILE: $(SRCROOT)/Configs/NoExportedSymbols.exp
-        PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.tablepro-cli
+        PRODUCT_BUNDLE_IDENTIFIER: com.zw.lightDB.cli
         # The app embeds it; installed on its own it turns the app archive into a generic one.
         SKIP_INSTALL: YES
         PRODUCT_NAME: tablepro-cli
@@ -613,7 +581,7 @@ targets:
     settings:
       base:
         ENABLE_HARDENED_RUNTIME: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.tablepro-imagerender
+        PRODUCT_BUNDLE_IDENTIFIER: com.zw.lightDB.imagerender
         # The app embeds it; installed on its own it turns the app archive into a generic one.
         SKIP_INSTALL: YES
         PRODUCT_NAME: tablepro-imagerender
@@ -640,7 +608,8 @@ targets:
         HEADER_SEARCH_PATHS:
           - $(inherited)
           - $(SRCROOT)/TablePro/Core/SSH/CLibSSH2/include
-        PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.TableProTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.zw.lightDB.tests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/LightDB.app/Contents/MacOS/LightDB
         PRODUCT_NAME: $(TARGET_NAME)
         STRING_CATALOG_GENERATE_SYMBOLS: NO
         SWIFT_APPROACHABLE_CONCURRENCY: YES
@@ -658,7 +627,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.TableProUITests
+        PRODUCT_BUNDLE_IDENTIFIER: com.zw.lightDB.uitests
         PRODUCT_NAME: $(TARGET_NAME)
         STRING_CATALOG_GENERATE_SYMBOLS: NO
         SWIFT_APPROACHABLE_CONCURRENCY: YES
@@ -755,9 +724,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.ParquetExportPlugin
         # DuckDB does the Parquet encoding, so this links the same static library the
         # DuckDB driver does. That is why the plugin is registry-only rather than bundled:
-        # 226MB universal is not worth adding to every app download for one export format.
-        # force_load is required: the static parquet and core_functions extensions register
-        # through an autoregister constructor nothing references, which a plain link drops.
+        # 149MB universal is not worth adding to every app download for one export format.
         HEADER_SEARCH_PATHS:
           - $(inherited)
           - $(SRCROOT)/Plugins/DuckDBDriverPlugin/CDuckDB/include
@@ -788,9 +755,6 @@ targets:
     templateAttributes:
       folder: XLSXExportPlugin
       principalClass: XLSXExportPlugin
-    dependencies:
-      - package: TableProCore
-        product: TableProGzip
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.TablePro.XLSXExportPlugin
@@ -888,9 +852,6 @@ targets:
     templates: [PluginTests, ClickHouseLinkage]
     templateAttributes:
       folder: ClickHouseDriverPlugin
-    dependencies:
-      - package: TableProCore
-        product: TableProTestSupport
 
   # The eleven bundled format plugins in one bundle: none links a C library, and no two declare the
   # same top-level name. SQLiteLinkage is for the round-trip tests, which need the SQLite the driver ships.
@@ -1029,8 +990,6 @@ targets:
     dependencies:
       - package: TableProCore
         product: TableProSQLGrammar
-      - package: TableProCore
-        product: TableProHTTP
 
   CloudflareR2SQLDriverPlugin:
     templates: [DriverPlugin]
@@ -1195,8 +1154,6 @@ targets:
         product: TableProSQLiteCore
       - package: TableProCore
         product: TableProWireIO
-      - package: TableProCore
-        product: TableProHTTP
     settings:
       base:
         OTHER_LDFLAGS:
@@ -1404,8 +1361,6 @@ targets:
         product: TableProQdrantClient
       - package: TableProCore
         product: TableProTLSClientIdentity
-      - package: TableProCore
-        product: TableProHTTP
 
   WeaviateDriverPlugin:
     templates: [DriverPlugin]

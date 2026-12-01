@@ -1,12 +1,19 @@
+//
+//  SidebarView.swift
+//  TablePro
+//
+//  Created by Ngo Quoc Dat on 16/12/25.
+//
+
 import SwiftUI
 import TableProPluginKit
 import TableProUtilities
 
 struct SidebarView: View {
-    @ObservedObject private var featureAccess = FeatureAccess.shared
     @StateObject private var viewModel: SidebarViewModel
-    @ObservedObject private var sidebarDisplay = SidebarDisplayPreferences.shared
+    @ObservedObject private var settingsManager = AppSettingsManager.shared
     @State private var showsSchemaProgress = false
+    /// See `presentedSchemaState`.
     @State private var showsLoadedCatalog = false
 
     @ObservedObject private var catalog: ConnectionSidebarCatalog
@@ -61,8 +68,7 @@ struct SidebarView: View {
                     connectionId: connectionId,
                     database: database,
                     schema: schema,
-                    searchText: searchText,
-                    filter: { viewModel.containerBuckets(database: database, schema: schema, source: $0) }
+                    searchText: searchText
                 )
             }
         )
@@ -76,7 +82,9 @@ struct SidebarView: View {
         }
     }
 
-    // Counted too, or a search matching only another schema shows No Results and never draws the outline.
+    /// The schemas the flat outline lists below its own sections. Counted here too, or a search
+    /// whose only matches are in another schema is shown as "No Results" and the outline that would
+    /// have listed them is never drawn.
     private var otherSchemaMatches: [String] {
         guard rootShape == .flat, !viewModel.filterQuery.isEmpty, let database = activeDatabase,
               DatabaseTreeMetadataService.listsTablesPerSchema(groupingStrategy) else { return [] }
@@ -89,7 +97,7 @@ struct SidebarView: View {
             database: database,
             browsedSchema: coordinator?.toolbarState.currentSchema,
             searchText: searchText,
-            hiddenSchemas: sidebarDisplay.options.showSystemContainers ? [] : systemSchemas,
+            hiddenSchemas: settingsManager.general.showSystemContainers ? [] : systemSchemas,
             listingMatches: viewModel.schemaListingMatches(database: database, searchText: searchText),
             keptSchemas: SidebarSchemaFilter().keptSchemas(connectionId: connectionId, database: database)?
                 .union(pending),
@@ -100,8 +108,7 @@ struct SidebarView: View {
                     database: database,
                     schema: schema,
                     searchText: searchText,
-                    listingMatches: listingMatches,
-                    filter: { viewModel.containerBuckets(database: database, schema: schema, source: $0) }
+                    listingMatches: listingMatches
                 )
             }
         )
@@ -111,13 +118,16 @@ struct SidebarView: View {
         PluginManager.shared.databaseGroupingStrategy(for: viewModel.databaseType)
     }
 
-    // The tree shows every schema as a node, so a picker there would name a schema the list is not filtered by.
+    /// Only the flat list is scoped to one schema. The tree already shows every schema as a node,
+    /// so a picker there would name a schema the list is not filtered by.
     private var supportsSchemaFooter: Bool {
         guard PluginManager.shared.supportsSchemaSwitching(for: viewModel.databaseType) else { return false }
         return rootShape == .flat
     }
 
-    // The outline's coordinator calls the same resolver, so the wrapper and the root never describe different sidebars.
+    /// The one derivation of the sidebar's shape. The outline's coordinator calls the same resolver
+    /// with the same inputs, so the wrapper this view picks and the root the outline builds can
+    /// never describe different sidebars.
     private var rootShape: SidebarRootShape {
         SidebarRootShapeResolver.resolve(
             groupingStrategy: groupingStrategy,
@@ -156,6 +166,8 @@ struct SidebarView: View {
         )
     }
 
+    // MARK: - Body
+
     var body: some View {
         VStack(spacing: 0) {
             switch sidebarState.selectedSidebarTab {
@@ -180,7 +192,7 @@ struct SidebarView: View {
 
             sidebarFooter
         }
-        .onChange(of: sidebarDisplay.options.showRecentTables) { _ in
+        .onChange(of: settingsManager.general.showRecentTables) { _ in
             sidebarState.reloadRecentTablesFromStore()
         }
         // A new session, or a database whose session is another connection, holds its own temporary tables.
@@ -228,7 +240,9 @@ struct SidebarView: View {
         }
     }
 
-    // Favorites draws its own bar, because its commands belong to that view.
+    // MARK: - Footer
+
+    /// The Tables tab's bar. Favorites draws its own, because its commands belong to that view.
     @ViewBuilder
     private var sidebarFooter: some View {
         if sidebarState.selectedSidebarTab == .tables {
@@ -237,7 +251,7 @@ struct SidebarView: View {
                 databaseType: viewModel.databaseType,
                 offersBrowsedFolders: rootShape == .flat
             )
-            if offersCreation || supportsSchemaFooter || featureAccess.supportAudience == .prospect {
+            if offersCreation || supportsSchemaFooter {
                 SidebarFooterBar {
                     if offersCreation {
                         SidebarAddButton(sections: { creationSections() }, isEnabled: isConnected)
@@ -268,6 +282,8 @@ struct SidebarView: View {
             hidesDatabaseWrites: false
         )
     }
+
+    // MARK: - Tables Content
 
     @ViewBuilder
     private var tablesContent: some View {
@@ -368,7 +384,9 @@ struct SidebarView: View {
         viewModel.databaseType.browsingRequiresSelectedDatabase && activeDatabase == nil
     }
 
-    // Resolved above the switch, so the pure, tested resolver decides every branch.
+    /// Asked above the switch rather than inside its loading branch, so which of the two the
+    /// column renders stays a decision of the pure resolver that already owns every other one,
+    /// and is tested there rather than buried in a view.
     @ViewBuilder
     private var flatContent: some View {
         let presentation = objectListPresentation
@@ -435,6 +453,8 @@ struct SidebarView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    // MARK: - Table List
+
     private var activeDatabase: String? {
         let name = coordinator?.browseDatabaseName ?? ""
         return name.isEmpty ? nil : name
@@ -459,10 +479,10 @@ struct SidebarView: View {
             activeDatabase: activeDatabase,
             activeSchema: coordinator?.toolbarState.currentSchema,
             selectedTables: windowState.selectedTables,
-            showRecentTables: sidebarDisplay.options.showRecentTables,
-            showSystemContainers: sidebarDisplay.options.showSystemContainers,
-            showsPartitions: sidebarDisplay.options.showPartitions,
-            rowSizePreference: sidebarDisplay.options.rowSize
+            showRecentTables: settingsManager.general.showRecentTables,
+            showSystemContainers: settingsManager.general.showSystemContainers,
+            showsPartitions: settingsManager.general.showPartitions,
+            rowSizePreference: settingsManager.general.sidebarRowSize
         )
     }
 
@@ -487,6 +507,8 @@ private struct TemporaryTableReadKey: Hashable {
     let database: String?
     let isConnected: Bool
 }
+
+// MARK: - Preview
 
 #Preview {
     SidebarView(

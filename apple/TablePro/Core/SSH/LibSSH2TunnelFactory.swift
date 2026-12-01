@@ -30,9 +30,8 @@ internal enum LibSSH2TunnelFactory {
     internal static let logger = Logger(subsystem: "com.TablePro", category: "LibSSH2TunnelFactory")
 
     // One session opens more than one connection through the tunnel: the query connection plus the
-    // metadata pool. A backlog that cannot hold them resets the overflow before the acceptor reaches it, and
-    // on a busy Mac the acceptor can fall a few dozen connects behind, so the backlog is the system's largest.
-    private static let listenBacklogSize: Int32 = SOMAXCONN
+    // metadata pool. A backlog that cannot hold them resets the overflow before the acceptor reaches it.
+    private static let listenBacklogSize: Int32 = 16
 
     // MARK: - Global Init
 
@@ -45,16 +44,39 @@ internal enum LibSSH2TunnelFactory {
 
     // MARK: - Public
 
-    // Dials, verifies and signs in on every hop, then hands the authenticated chain to a session the tunnels on
-    // this route share. The blocking steps run on the attempt's own queue.
-    static func createSharedSession(
-        chain resolvedChain: ResolvedSSHChain,
+    // Takes ownership of the listener: a failure closes it, success hands it to the tunnel.
+    static func createTunnel(
+        connectionId: UUID,
+        config: SSHConfiguration,
         credentials: SSHTunnelCredentials,
-        deadline: ConnectionDeadline,
-        label: String
-    ) async throws -> LibSSH2SharedSession {
+        destination: SSHForwardDestination,
+        listener: LocalTunnelListener,
+        deadline: ConnectionDeadline
+    ) async throws -> LibSSH2Tunnel {
+        do {
+            return try await makeTunnel(
+                connectionId: connectionId,
+                config: config,
+                credentials: credentials,
+                destination: destination,
+                listener: listener,
+                deadline: deadline
+            )
+        } catch {
+            Darwin.close(listener.descriptor)
+            throw error
+        }
+    }
+
+    private static func makeTunnel(
+        connectionId: UUID,
+        config: SSHConfiguration,
+        credentials: SSHTunnelCredentials,
+        destination: SSHForwardDestination,
+        listener: LocalTunnelListener,
+        deadline: ConnectionDeadline
+    ) async throws -> LibSSH2Tunnel {
         _ = initialized
-        let config = resolvedChain.config
         let endpoint = timeoutEndpoint(host: config.host, port: config.port ?? 22)
         let attempt = SSHConnectionAttempt(deadline: deadline, endpoint: endpoint)
         let watchdog = attempt.startWatchdog()
@@ -65,25 +87,53 @@ internal enum LibSSH2TunnelFactory {
 
         return try await withTaskCancellationHandler {
             let chain = try await buildAuthenticatedChain(
-                chain: resolvedChain,
+                config: config,
                 credentials: credentials,
-                queueLabel: "com.TablePro.ssh.hop.\(label)",
+                queueLabel: "com.TablePro.ssh.hop.\(connectionId.uuidString)",
                 deadline: deadline,
                 attempt: attempt
             )
+
             do {
+                try probeForwardDestination(
+                    session: chain.session,
+                    socketFD: chain.socketFD,
+                    destination: destination,
+                    deadline: deadline,
+                    attempt: attempt
+                )
                 try attempt.check(for: endpoint)
+
+                let tunnel = LibSSH2Tunnel(
+                    connectionId: connectionId,
+                    localPort: listener.port,
+                    session: chain.session,
+                    socketFD: chain.socketFD,
+                    listenFD: listener.descriptor,
+                    connectionDeadline: deadline,
+                    timeoutEndpoint: chain.timeoutEndpoint,
+                    jumpChain: chain.jumpHops.map { hop in
+                        LibSSH2Tunnel.JumpHop(
+                            session: hop.session,
+                            socket: hop.socket,
+                            channel: hop.channel,
+                            relay: hop.relay
+                        )
+                    },
+                    dialedRoute: chain.dialedRoute
+                )
+
+                logger.info(
+                    "Tunnel created: \(config.host) -> 127.0.0.1:\(listener.port) -> \(destination.logDescription)"
+                )
+
+                attempt.finish()
+                return tunnel
             } catch {
                 attempt.finish()
                 cleanupChain(chain, reason: "Error")
                 throw error
             }
-            // Ends the attempt's hold on the sockets, so its watchdog can no longer shut them down.
-            attempt.finish()
-            let session = LibSSH2SharedSession(chain: chain, label: label)
-            session.start()
-            logger.info("SSH session signed in to \(config.host)")
-            return session
         } onCancel: {
             attempt.cancel()
         }
@@ -98,7 +148,6 @@ internal enum LibSSH2TunnelFactory {
     ) async throws {
         _ = initialized
         let endpoint = timeoutEndpoint(host: config.host, port: config.port ?? 22)
-        let resolvedChain = await ResolvedSSHChain.current(config)
         let attempt = SSHConnectionAttempt(deadline: deadline, endpoint: endpoint)
         let watchdog = attempt.startWatchdog()
         defer {
@@ -108,7 +157,7 @@ internal enum LibSSH2TunnelFactory {
 
         try await withTaskCancellationHandler {
             let chain = try await buildAuthenticatedChain(
-                chain: resolvedChain,
+                config: config,
                 credentials: credentials,
                 queueLabel: "com.TablePro.ssh.test-hop",
                 deadline: deadline,
@@ -145,7 +194,7 @@ internal enum LibSSH2TunnelFactory {
     /// ends rather than recursing until the stack runs out.
     private static let maxJumpChainDepth = 10
 
-    internal struct ResolvedJump: Sendable {
+    internal struct ResolvedJump {
         let target: ResolvedSSHTarget
         // The form's jump host this hop is; nil for a hop only `~/.ssh/config` names, which signs
         // in through the agent like ssh does.
@@ -176,9 +225,8 @@ internal enum LibSSH2TunnelFactory {
         }
     }
 
-    // Signs in to the hops `chain` resolved, never reading `~/.ssh/config` again.
     internal static func buildAuthenticatedChain(
-        chain: ResolvedSSHChain,
+        config: SSHConfiguration,
         credentials: SSHTunnelCredentials,
         queueLabel: String,
         deadline: ConnectionDeadline,
@@ -186,11 +234,12 @@ internal enum LibSSH2TunnelFactory {
     ) async throws -> AuthenticatedChain {
         _ = initialized
 
-        let config = chain.config
         let configuredEndpoint = timeoutEndpoint(host: config.host, port: config.port ?? 22)
         try attempt.prepare(for: configuredEndpoint)
 
-        let resolved = try chain.resolution.get()
+        let document = await SSHConfigCache.shared.current()
+        try attempt.check(for: configuredEndpoint)
+        let resolved = try resolveChainConfiguration(config: config, document: document)
         let resolvedPrimary = resolved.primary
         let resolvedJumps = resolved.jumps.map(\.target)
 
@@ -206,9 +255,7 @@ internal enum LibSSH2TunnelFactory {
         let firstJump = resolved.jumps.first?.target.originalHost
         do {
             let session = try await onHop(firstJump) {
-                try await attempt.runBlocking {
-                    try createSession(socketFD: socketFD, endpoint: firstEndpoint, deadline: deadline, attempt: attempt)
-                }
+                try createSession(socketFD: socketFD, endpoint: firstEndpoint, deadline: deadline, attempt: attempt)
             }
             var jumpHops: [AuthenticatedChain.HopInfo] = []
             var currentSession = session
@@ -217,7 +264,7 @@ internal enum LibSSH2TunnelFactory {
             do {
                 try await onHop(firstJump) {
                     try await verifyHostKey(session: session, hostname: firstHop.host, port: firstHop.port, attempt: attempt)
-                    try await authenticateFirstHop(
+                    try authenticateFirstHop(
                         config: config,
                         credentials: credentials,
                         resolved: resolved,
@@ -236,7 +283,7 @@ internal enum LibSSH2TunnelFactory {
                         let nextEndpoint = timeoutEndpoint(host: nextResolved.host, port: nextResolved.port)
 
                         let channel = try await onHop(resolvedJumps[jumpIndex].originalHost) {
-                            try await openChannel(
+                            try openChannel(
                                 session: currentSession,
                                 socketFD: currentSocketFD,
                                 remoteHost: nextResolved.dialHost,
@@ -277,10 +324,7 @@ internal enum LibSSH2TunnelFactory {
                         let nextSession: OpaquePointer
                         do {
                             nextSession = try await onHop(nextJump?.originalHost) {
-                                let hopFD = fds[1]
-                                return try await attempt.runBlocking {
-                                    try createSession(socketFD: hopFD, endpoint: nextEndpoint, deadline: deadline, attempt: attempt)
-                                }
+                                try createSession(socketFD: fds[1], endpoint: nextEndpoint, deadline: deadline, attempt: attempt)
                             }
                         } catch {
                             Darwin.close(fds[1])
@@ -376,7 +420,7 @@ internal enum LibSSH2TunnelFactory {
         }
     }
 
-    internal struct ResolvedChainConfiguration: Sendable {
+    internal struct ResolvedChainConfiguration {
         let primary: ResolvedSSHTarget
         let jumps: [ResolvedJump]
 
@@ -429,7 +473,7 @@ internal enum LibSSH2TunnelFactory {
         config: SSHConfiguration,
         document: SSHConfigDocument,
         env: ResolverEnvironment = .live
-    ) throws(SSHTunnelError) -> ResolvedChainConfiguration {
+    ) throws -> ResolvedChainConfiguration {
         let primary = SSHConfigResolver.resolve(config, document: document, env: env)
         let formJumps = config.jumpHosts
         let jumps = resolveJumpChain(
@@ -464,16 +508,15 @@ internal enum LibSSH2TunnelFactory {
         endpoint: ConnectionTimeoutEndpoint,
         deadline: ConnectionDeadline,
         attempt: SSHConnectionAttempt
-    ) async throws {
+    ) throws {
         if let firstJump = resolved.jumps.first {
             let authenticator = try buildJumpAuthenticator(
                 jumpHost: firstJump.formHop ?? SSHJumpHost(),
                 resolved: firstJump.target,
-                credentials: credentials,
                 attempt: attempt,
                 timeoutEndpoint: endpoint
             )
-            try await authenticate(
+            try authenticate(
                 authenticator,
                 session: session,
                 socketFD: socketFD,
@@ -492,7 +535,7 @@ internal enum LibSSH2TunnelFactory {
             attempt: attempt,
             timeoutEndpoint: endpoint
         )
-        try await authenticate(
+        try authenticate(
             authenticator,
             session: session,
             socketFD: socketFD,
@@ -528,11 +571,10 @@ internal enum LibSSH2TunnelFactory {
             let authenticator = try buildJumpAuthenticator(
                 jumpHost: resolved.jumps[jumpIndex + 1].formHop ?? SSHJumpHost(),
                 resolved: nextTarget,
-                credentials: credentials,
                 attempt: attempt,
                 timeoutEndpoint: endpoint
             )
-            try await authenticate(
+            try authenticate(
                 authenticator,
                 session: session,
                 socketFD: socketFD,
@@ -551,7 +593,7 @@ internal enum LibSSH2TunnelFactory {
             attempt: attempt,
             timeoutEndpoint: endpoint
         )
-        try await authenticate(
+        try authenticate(
             authenticator,
             session: session,
             socketFD: socketFD,
@@ -656,31 +698,7 @@ internal enum LibSSH2TunnelFactory {
 
     // MARK: - Authentication
 
-    // A sign-in waits on the server and can wait on the user (a passphrase or a code), so it runs on the
-    // attempt's queue rather than holding a cooperative thread.
     private static func authenticate(
-        _ authenticator: any SSHAuthenticator,
-        session: OpaquePointer,
-        socketFD: Int32,
-        username: String,
-        endpoint: ConnectionTimeoutEndpoint,
-        deadline: ConnectionDeadline,
-        attempt: SSHConnectionAttempt
-    ) async throws {
-        try await attempt.runBlocking {
-            try authenticateBlocking(
-                authenticator,
-                session: session,
-                socketFD: socketFD,
-                username: username,
-                endpoint: endpoint,
-                deadline: deadline,
-                attempt: attempt
-            )
-        }
-    }
-
-    private static func authenticateBlocking(
         _ authenticator: any SSHAuthenticator,
         session: OpaquePointer,
         socketFD: Int32,
@@ -737,8 +755,7 @@ internal enum LibSSH2TunnelFactory {
         attempt: SSHConnectionAttempt? = nil,
         timeoutEndpoint: ConnectionTimeoutEndpoint? = nil
     ) throws -> any SSHAuthenticator {
-        let promptProvider = keyboardInteractivePromptProvider(
-            credentials: credentials,
+        let promptProvider = credentials.keyboardInteractivePromptProvider ?? PromptKeyboardInteractiveProvider(
             attempt: attempt,
             timeoutEndpoint: timeoutEndpoint
         )
@@ -810,7 +827,12 @@ internal enum LibSSH2TunnelFactory {
                         promptProvider: promptProvider
                     ),
                 ],
-                endsChainOn: agentSuppliedNoFirstFactor
+                endsChainOn: Set(
+                    AgentSocketOrigin.allCases.map(AuthFailureReason.agentUnavailable)
+                        + AgentSocketOrigin.allCases.map(AuthFailureReason.agentNoIdentities)
+                        + AgentSocketOrigin.allCases.map(AuthFailureReason.agentNoMatchingIdentity)
+                        + [.agentIdentityFileUnreadable, .agentServerClosedConnection]
+                )
             )
 
         case .keyboardInteractive:
@@ -823,24 +845,6 @@ internal enum LibSSH2TunnelFactory {
         case .none:
             return NoneAuthenticator()
         }
-    }
-
-    private static let agentSuppliedNoFirstFactor = Set(
-        AgentSocketOrigin.allCases.map(AuthFailureReason.agentUnavailable)
-            + AgentSocketOrigin.allCases.map(AuthFailureReason.agentNoIdentities)
-            + AgentSocketOrigin.allCases.map(AuthFailureReason.agentNoMatchingIdentity)
-            + [.agentIdentityFileUnreadable, .agentServerClosedConnection]
-    )
-
-    private static func keyboardInteractivePromptProvider(
-        credentials: SSHTunnelCredentials,
-        attempt: SSHConnectionAttempt?,
-        timeoutEndpoint: ConnectionTimeoutEndpoint?
-    ) -> any KeyboardInteractivePromptProvider {
-        credentials.keyboardInteractivePromptProvider ?? PromptKeyboardInteractiveProvider(
-            attempt: attempt,
-            timeoutEndpoint: timeoutEndpoint
-        )
     }
 
     private static func effectiveKeyPaths(for resolved: ResolvedSSHTarget) -> [String] {
@@ -976,31 +980,19 @@ internal enum LibSSH2TunnelFactory {
         }
     }
 
-    // A hop signs in on its own, so a bastion asking for a code after the key (publickey,keyboard-interactive)
-    // gets the same second step the SSH host does. A hop has no TOTP secret of its own, so the code is asked for.
-    internal static func buildJumpAuthenticator(
+    private static func buildJumpAuthenticator(
         jumpHost: SSHJumpHost,
         resolved: ResolvedSSHTarget,
-        credentials: SSHTunnelCredentials,
-        attempt: SSHConnectionAttempt? = nil,
-        timeoutEndpoint: ConnectionTimeoutEndpoint? = nil
+        attempt: SSHConnectionAttempt?,
+        timeoutEndpoint: ConnectionTimeoutEndpoint?
     ) throws -> any SSHAuthenticator {
-        let secondFactor = KeyboardInteractiveAuthenticator(
-            password: nil,
-            totpProvider: nil,
-            promptProvider: keyboardInteractivePromptProvider(
-                credentials: credentials,
-                attempt: attempt,
-                timeoutEndpoint: timeoutEndpoint
-            )
-        )
         switch jumpHost.authMethod {
         case .privateKey:
             let keyPaths = effectiveKeyPaths(for: resolved)
             guard !keyPaths.isEmpty else {
                 throw SSHTunnelError.authenticationFailed(reason: .privateKey)
             }
-            let authenticators: [any SSHAuthenticator] = keyPaths.map { path in
+            let authenticators = keyPaths.map { path in
                 KeyFileAuthenticator(
                     keyPath: path,
                     providedPassphrase: nil,
@@ -1010,13 +1002,15 @@ internal enum LibSSH2TunnelFactory {
                     timeoutEndpoint: timeoutEndpoint
                 )
             }
-            return CompositeAuthenticator(authenticators: authenticators + [secondFactor])
+            return authenticators.count == 1
+                ? authenticators[0]
+                : CompositeAuthenticator(authenticators: authenticators)
         case .sshAgent where resolved.agentDisabled:
             let keyPaths = jumpHost.privateKeyPath.isEmpty ? effectiveKeyPaths(for: resolved) : [jumpHost.privateKeyPath]
             guard !keyPaths.isEmpty else {
                 throw SSHTunnelError.authenticationFailed(reason: .agentDisabledByConfig)
             }
-            let authenticators: [any SSHAuthenticator] = keyPaths.map { path in
+            let authenticators = keyPaths.map { path in
                 KeyFileAuthenticator(
                     keyPath: path,
                     providedPassphrase: nil,
@@ -1026,7 +1020,9 @@ internal enum LibSSH2TunnelFactory {
                     timeoutEndpoint: timeoutEndpoint
                 )
             }
-            return CompositeAuthenticator(authenticators: authenticators + [secondFactor])
+            return authenticators.count == 1
+                ? authenticators[0]
+                : CompositeAuthenticator(authenticators: authenticators)
         case .sshAgent:
             let socketPath: String? = resolved.agentSocketPath.isEmpty ? nil : resolved.agentSocketPath
             let agent = AgentAuthenticator(
@@ -1035,18 +1031,18 @@ internal enum LibSSH2TunnelFactory {
                 identityFiles: resolved.identityFiles,
                 identitiesOnly: resolved.identitiesOnly
             )
-            guard !jumpHost.privateKeyPath.isEmpty else {
-                return CompositeAuthenticator(authenticators: [agent, secondFactor], endsChainOn: agentSuppliedNoFirstFactor)
+            if !jumpHost.privateKeyPath.isEmpty {
+                let keyAuth = KeyFileAuthenticator(
+                    keyPath: jumpHost.privateKeyPath,
+                    providedPassphrase: nil,
+                    useKeychain: resolved.useKeychain,
+                    addKeysToAgent: resolved.addKeysToAgent,
+                    attempt: attempt,
+                    timeoutEndpoint: timeoutEndpoint
+                )
+                return CompositeAuthenticator(authenticators: [agent, keyAuth])
             }
-            let keyAuth = KeyFileAuthenticator(
-                keyPath: jumpHost.privateKeyPath,
-                providedPassphrase: nil,
-                useKeychain: resolved.useKeychain,
-                addKeysToAgent: resolved.addKeysToAgent,
-                attempt: attempt,
-                timeoutEndpoint: timeoutEndpoint
-            )
-            return CompositeAuthenticator(authenticators: [agent, keyAuth, secondFactor])
+            return agent
         }
     }
 
@@ -1069,29 +1065,73 @@ internal enum LibSSH2TunnelFactory {
 
     // MARK: - Channel Operations
 
-    private static func openChannel(
+    /// Confirms the SSH server can actually reach the forward destination before a tunnel port
+    /// is handed back. Creating a tunnel otherwise only proves the SSH hop works: a destination
+    /// the server cannot reach stays invisible until the database driver dials the local port,
+    /// where it surfaces as an accepted socket that goes silent and the driver reports as a
+    /// greeting timeout naming no cause (#1981). Covers TCP as well as sockets, because the
+    /// common case is a database bound to 127.0.0.1 behind a host field holding the server's
+    /// public address, which no amount of driver-side timeout tuning can explain to the user.
+    /// Bounded by the same deadline and poll pattern a per-client open uses, so a destination
+    /// that never answers cannot hang tunnel creation.
+    private static func probeForwardDestination(
         session: OpaquePointer,
         socketFD: Int32,
-        remoteHost: String,
-        remotePort: Int,
-        endpoint: ConnectionTimeoutEndpoint,
+        destination: SSHForwardDestination,
         deadline: ConnectionDeadline,
         attempt: SSHConnectionAttempt
-    ) async throws -> OpaquePointer {
-        try await attempt.runBlocking {
-            try openChannelBlocking(
-                session: session,
-                socketFD: socketFD,
-                remoteHost: remoteHost,
-                remotePort: remotePort,
-                endpoint: endpoint,
-                deadline: deadline,
-                attempt: attempt
-            )
+    ) throws {
+        let endpoint = ConnectionTimeoutEndpoint.tunnel(destination.logDescription)
+        try attempt.prepare(for: endpoint)
+        _ = attempt.registerTransportInterrupt {
+            shutdown(socketFD, SHUT_RDWR)
         }
+        let probeQueue = DispatchQueue(label: "com.TablePro.ssh.probe")
+        probeQueue.sync { libssh2_session_set_blocking(session, 0) }
+        defer { probeQueue.sync { libssh2_session_set_blocking(session, 1) } }
+
+        let probePump = SSHSessionPump(transportFD: socketFD, queue: probeQueue)
+        defer { probePump.stop() }
+        let pump = SSHForwardChannelOpenPump(
+            opener: LibSSH2ForwardChannelOpener(
+                session: session,
+                destination: destination,
+                originPort: 0,
+                pump: probePump,
+                turn: SSHSendTurn(pump: probePump)
+            ),
+            isActive: { !deadline.isExpired && !Task.isCancelled },
+            deadline: .distantFuture,
+            pollForReadiness: { directions in
+                pollReady(
+                    fd: socketFD,
+                    directions: directions,
+                    timeoutMs: Int32(clamping: max(1, deadline.remainingMilliseconds))
+                )
+            }
+        )
+
+        let outcome = pump.run()
+        if case .opened(let channel) = outcome {
+            probeQueue.sync {
+                libssh2_channel_close(channel)
+                libssh2_channel_free(channel)
+            }
+            try attempt.check(for: endpoint)
+            return
+        }
+
+        try attempt.check(for: endpoint)
+
+        let error = outcome.forwardFailure(
+            destination: destination,
+            deadlineSeconds: deadline.configuredSeconds
+        )?.tunnelError ?? SSHTunnelError.channelOpenFailed
+        logger.error("Forward probe to \(destination.logDescription) failed: \(error.localizedDescription)")
+        throw error
     }
 
-    private static func openChannelBlocking(
+    private static func openChannel(
         session: OpaquePointer,
         socketFD: Int32,
         remoteHost: String,

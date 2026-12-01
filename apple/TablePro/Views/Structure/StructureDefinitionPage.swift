@@ -78,6 +78,7 @@ struct StructureSectionView: View {
     let hasData: Bool
     let notes: [StructureSectionNote]
     let onRetry: () -> Void
+    @State private var showsPrimaryKeyEditor = false
 
     private var adapter: StructureSectionAdapter { editor.adapter(for: section) }
     private var isExpanded: Bool { editor.isExpanded(section) }
@@ -134,20 +135,16 @@ struct StructureSectionView: View {
             } else {
                 emptyRow
             }
-            footer
-            if !notes.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(notes) { note in
-                        Label(note.text, systemImage: note.systemImage)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier(note.identifier)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+            ForEach(notes) { note in
+                Label(note.text, systemImage: note.systemImage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 6)
+                    .accessibilityIdentifier(note.identifier)
             }
+            footer
         }
     }
 
@@ -189,7 +186,7 @@ struct StructureSectionView: View {
     private var footer: some View {
         let labels = StructureFooterPolicy.labels(for: section)
         let reason = editor.refusal(adding: section)
-        return ListBar {
+        return HStack {
             AddRemoveControlGroup(
                 addLabel: labels.add,
                 removeLabel: labels.remove,
@@ -202,7 +199,21 @@ struct StructureSectionView: View {
                 onAdd: { editor.add(section) },
                 onRemove: { editor.removeSelection(in: section) }
             )
+            if section == .columns, editor.offersPrimaryKeyEditor {
+                Button(String(localized: "Edit Primary Key…")) {
+                    editor.commitPendingEdits()
+                    showsPrimaryKeyEditor = true
+                }
+                .controlSize(.small)
+                .disabled(!editor.canEditPrimaryKey)
+                .accessibilityIdentifier("structure-primary-key-edit")
+                .sheet(isPresented: $showsPrimaryKeyEditor) { StructurePrimaryKeyEditor(editor: editor) }
+            }
+            Spacer()
         }
+        .padding(.horizontal, 10)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
     }
 }
 

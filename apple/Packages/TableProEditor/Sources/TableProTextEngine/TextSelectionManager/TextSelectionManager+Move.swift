@@ -30,7 +30,7 @@ extension TextSelectionManager {
             )
         }
         updateSelectionViews()
-        setNeedsDisplayForSelections()
+        delegate?.setNeedsDisplay()
         notifySelectionChanged()
     }
 

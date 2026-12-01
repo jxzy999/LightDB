@@ -1,39 +1,20 @@
 import Foundation
 import zlib
 
-// zlib's gzip mode (window bits + 16) writes the header and the CRC and length trailer that gzip -d checks. The raw
-// mode (negative window bits) writes a bare deflate stream with neither, which is what a ZIP entry of method 8 holds.
+// zlib's gzip mode (window bits + 16) writes the header and the CRC and length trailer that gzip -d checks.
 public final class GzipDeflater {
-    public enum Container: Sendable {
-        case gzip
-        case raw
-    }
-
-    public enum Level: Sendable {
-        case standard
-        case fastest
-
-        var zlibLevel: Int32 {
-            switch self {
-            case .standard: Z_DEFAULT_COMPRESSION
-            case .fastest: Z_BEST_SPEED
-            }
-        }
-    }
-
     private let stream: UnsafeMutablePointer<z_stream>
     private let chunk: UnsafeMutableBufferPointer<UInt8>
     private var finished = false
 
     private static let chunkSize = 256 * 1_024
 
-    public init(container: Container = .gzip, level: Level = .standard) throws(GzipError) {
+    public init() throws(GzipError) {
         stream = .allocate(capacity: 1)
         stream.initialize(to: z_stream())
         chunk = .allocate(capacity: Self.chunkSize)
-        let windowBits = container == .gzip ? 16 + MAX_WBITS : -MAX_WBITS
         let status = deflateInit2_(
-            stream, level.zlibLevel, Z_DEFLATED, windowBits, 8, Z_DEFAULT_STRATEGY,
+            stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 16 + MAX_WBITS, 8, Z_DEFAULT_STRATEGY,
             ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)
         )
         guard status == Z_OK else {
@@ -65,15 +46,6 @@ public final class GzipDeflater {
             try drain(flush: Z_NO_FLUSH, into: sink)
             cursor += take
         }
-    }
-
-    // A sync flush writes out everything taken so far and keeps the window, so the bytes written are the
-    // stream's exact size up to here at the cost of a few bytes, not of the compression ratio.
-    public func flush(into sink: (UnsafeRawBufferPointer) throws -> Void) throws {
-        guard !finished else { throw GzipError.compressionFailed }
-        stream.pointee.next_in = nil
-        stream.pointee.avail_in = 0
-        try drain(flush: Z_SYNC_FLUSH, into: sink)
     }
 
     public func finish(into sink: (UnsafeRawBufferPointer) throws -> Void) throws {

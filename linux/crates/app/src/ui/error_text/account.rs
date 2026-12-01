@@ -1,4 +1,4 @@
-use tablepro_account::{AccountError, EntitlementError, OfflineFileError, ServerError};
+use tablepro_account::{AccountError, EntitlementError, OfflineFileError};
 
 use crate::i18n::{gettext, gettext_f, ngettext_f};
 use crate::services::account_service::AccountStart;
@@ -22,9 +22,6 @@ pub fn account_error_message(error: &AccountError) -> String {
         AccountError::SignInRefused { error, .. } => {
             gettext_f("The account service refused the sign-in ({code}).", &[("code", error)])
         }
-        AccountError::SignInIssuerMismatch => {
-            gettext("TablePro could not confirm that the sign-in came from its account service. Sign in again.")
-        }
         AccountError::SignedOut => gettext("You were signed out. Sign in again."),
         AccountError::DeviceRevoked => {
             gettext("This computer was removed from your account, so TablePro signed out here.")
@@ -41,15 +38,6 @@ pub fn account_error_message(error: &AccountError) -> String {
         AccountError::OtherAccount => gettext(
             "This file was made for another account. Make one with the account signed in here, or sign out first.",
         ),
-        AccountError::StepUpRequired(_) => {
-            gettext("This change needs you to confirm it is you. Confirm in the browser, then try again.")
-        }
-        AccountError::StepUpOtherAccount => gettext(
-            "The browser confirmed another account. Sign in there with the account signed in here, then try again.",
-        ),
-        AccountError::StepUpTimedOut => {
-            gettext("The confirmation in the browser timed out before it was finished. Try again.")
-        }
         AccountError::Refused { status, code, .. } => {
             share_refusal(error.code()).unwrap_or_else(|| refused_message(*status, code))
         }
@@ -71,24 +59,11 @@ pub fn account_error_message(error: &AccountError) -> String {
             gettext("The account service is busy. Try again in a few minutes.")
         }
         AccountError::Entitlement(error) => entitlement_message(error),
-        AccountError::Server(error) => server_message(error),
-        AccountError::License(_) => gettext("The account server’s TablePro license could not be verified."),
         AccountError::Storage { path, .. } => gettext_f(
             "TablePro could not keep the account’s state in {path}.",
             &[("path", path)],
         ),
         AccountError::Protocol(_) => gettext("TablePro could not read the account service’s answer. Try again later."),
-    }
-}
-
-fn server_message(error: &ServerError) -> String {
-    match error {
-        ServerError::NotAUrl(_) => gettext("This is not a server address."),
-        ServerError::Insecure(_) => gettext("A company server’s address starts with https://."),
-        ServerError::NotTablePro(..) => gettext("No TablePro server answers at this address."),
-        ServerError::Mismatch(_) => gettext("The server’s answer does not match the address you entered."),
-        ServerError::Managed => gettext("Your organization manages which server TablePro signs in to."),
-        ServerError::Unsupported(_) => gettext("Your organization’s TablePro server does not offer this."),
     }
 }
 
@@ -176,11 +151,6 @@ fn refused_message(status: u16, code: &str) -> String {
         "temporarily_unavailable" => gettext("The account service is busy. Try again in a few minutes."),
         "account_locked" => gettext("Your account is locked. Contact TablePro support."),
         "not_found" => gettext("The account service no longer has it. Refresh and try again."),
-        // A device of an account with end-to-end keys goes only with a proof from a device that holds them, which
-        // this app never does.
-        "device_not_approved" => gettext(
-            "Your account has end-to-end keys, so a device is removed from TablePro on a Mac or Windows computer that holds them.",
-        ),
         "revoke" => gettext("TablePro signed out here, but could not tell the account service."),
         _ if status >= 500 => gettext_f(
             "The account service had a problem (error {status}). Try again later.",
@@ -211,12 +181,8 @@ fn entitlement_message(error: &EntitlementError) -> String {
         EntitlementError::Malformed(_)
         | EntitlementError::Algorithm(_)
         | EntitlementError::Type(_)
-        | EntitlementError::Critical
-        | EntitlementError::Revoked(_)
         | EntitlementError::Signature
-        | EntitlementError::Audience
-        | EntitlementError::Issuer
-        | EntitlementError::Lifetime => gettext("This is not a TablePro entitlement, or it was changed."),
+        | EntitlementError::Audience => gettext("This is not a TablePro entitlement, or it was changed."),
     }
 }
 
@@ -249,17 +215,10 @@ mod tests {
                 error: "invalid_scope".to_owned(),
                 description: Some("secret detail".to_owned()),
             },
-            AccountError::SignInIssuerMismatch,
             AccountError::SignedOut,
             AccountError::DeviceRevoked,
             AccountError::DeviceLimitReached { devices: Vec::new() },
             AccountError::OtherAccount,
-            AccountError::StepUpRequired(tablepro_account::StepUpChallenge {
-                acr_values: vec!["urn:tablepro:acr:passkey".to_owned()],
-                max_age_secs: Some(300),
-            }),
-            AccountError::StepUpOtherAccount,
-            AccountError::StepUpTimedOut,
             refused(409, "offline_file_active"),
             AccountError::RateLimited {
                 retry_after: Some(std::time::Duration::from_secs(30)),
@@ -267,7 +226,6 @@ mod tests {
             AccountError::RateLimited { retry_after: None },
             refused(403, "account_locked"),
             refused(404, "not_found"),
-            refused(403, "device_not_approved"),
             refused(400, "revoke"),
             refused(503, "unavailable"),
             refused(422, "validation_failed"),
@@ -325,7 +283,6 @@ mod tests {
             last_seen_at: Utc::now(),
             licensed_at: Some(Utc::now()),
             offline_until: None,
-            key_device: None,
         };
         let limited = account_error_message(&AccountError::DeviceLimitReached {
             devices: vec![device.clone(), device],

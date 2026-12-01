@@ -13,12 +13,7 @@ internal sealed partial class Workbench : IDisposable
     private Task<TableProAccount?>? _account;
     // Set once the account has read its file and the keyring: until then its status is the core's first SignedOut.
     private TableProAccount? _readAccount;
-    // The account once opened, whose server the page names and the portal follows.
-    private TableProAccount? _opened;
-    private Uri _portal = AccountSetup.ProductionPortal;
-    private bool _developmentStack;
     private CancellationTokenSource? _signingIn;
-    private readonly ScopeWatch _scope = new();
 
     public Workbench(TableProCore core, string folder)
     {
@@ -28,33 +23,14 @@ internal sealed partial class Workbench : IDisposable
         Sessions = new SessionStore(Path.Combine(folder, "session.json"));
         TableFilters = new TableFilterMemory(Path.Combine(folder, "table-filters.json"));
         ColumnLayouts = new ColumnLayoutMemory(Path.Combine(folder, "table-columns.json"));
-        var loaded = _settings.Load();
-        Settings = loaded.WithDefaultModel(Core.Assistant.DefaultModel);
-        if (Settings != loaded)
-        {
-            SaveSettings();
-        }
-
+        Settings = _settings.Load();
         DisplaySettings.Update(Settings);
     }
 
     public event EventHandler? SettingsChanged;
 
-    // Only after a pull wrote them, so a page reads them again without disturbing the control being edited.
-    public event EventHandler<SettingsSyncedEventArgs>? SettingsSynced;
-
     // Raised after this app changed the saved connections, so every list rebuilds from a new snapshot.
     public event EventHandler? LibraryChanged;
-
-    // Raised after the project list changed, so every switcher lists it again. Never the signal for scope.
-    public event EventHandler? ProjectChanged;
-
-    // The one signal for scope: the active project or the connections in it changed, by a switch, a move, a delete
-    // or an import. Every list narrowed to the project reads again on it.
-    public event EventHandler? ScopeChanged;
-
-    // Raised when the scope could not be read, after the setting is back on the project the lists show.
-    public event EventHandler<ScopeReadFailedEventArgs>? ScopeReadFailed;
 
     // Raised after Settings cleared the query history, so an open history pane reads it again.
     public event EventHandler? HistoryCleared;
@@ -82,19 +58,6 @@ internal sealed partial class Workbench : IDisposable
     public ColumnLayoutMemory ColumnLayouts { get; }
 
     public AppSettings Settings { get; private set; }
-
-    // The project the Connections page shows, kept in settings.json; null is all connections.
-    public Guid? ActiveProject => Settings.ActiveProjectId;
-
-    // The project and the connections in scope as the last read found them.
-    public ScopedSet Scope => _scope.Current;
-
-    // As the last scope read listed them.
-    public IReadOnlyList<ConnectionProject> Projects { get; private set; } = [];
-
-    // Null for all connections, and until the first snapshot is read.
-    public ConnectionProject? ActiveProjectRecord =>
-        ActiveProject is { } id ? Projects.FirstOrDefault(project => project.Id == id) : null;
 
     // The one update check, which every window's Help menu, the primary's bar and Settings show.
     public Updater Updates { get; } = new();
@@ -143,20 +106,11 @@ internal sealed partial class Workbench : IDisposable
     public AccountPanel AccountPanel =>
         AccountFailure is null ? AccountPanel.For(AccountStatus, IsSigningIn) : AccountPanel.Unavailable;
 
-    // The account service of the server signed in to: account.tablepro.app, a company server's, or a development
-    // build's local one. A company server's is known once its discovery ran; its API origin stands in until then.
-    public Uri Portal => _opened?.Server is { } server ? server.AccountOrigin ?? server.ApiOrigin : _portal;
+    // account.tablepro.app, or a development build's local account service.
+    public Uri Portal { get; private set; } = AccountSetup.ProductionPortal;
 
-    // A company server's license once this app verified it; null on tablepro.app.
-    public ServerLicense? ServerLicense => _opened?.License;
-
-    public AccountServerPanel AccountServerPanel =>
-        _opened is { } account
-            ? AccountServerPanel.For(account.Server, AccountPanel.Stage, _developmentStack, account.License)
-            : AccountServerPanel.None;
-
-    // The core's answer; null until the account has read what this computer holds, and when it could not start.
-    public bool? HasPaid => _readAccount is null ? null : AccountStatus.HasPaid;
+    // Null until the account has read what this computer holds, and when it could not start.
+    public bool? HasLicense => _readAccount is null ? null : LicenseAsk.HasLicense(AccountStatus);
 
     // The one gate every paid feature asks: the core's answer for its code (core ADR 0016), and what to show instead,
     // null when the feature is available. AccountChanged says when to ask again.
@@ -172,74 +126,18 @@ internal sealed partial class Workbench : IDisposable
     public void UpdateSettings(Func<AppSettings, AppSettings> change)
     {
         ArgumentNullException.ThrowIfNull(change);
-        var before = Settings;
-        if (Commit(change(Settings)))
-        {
-            EndKeptSettings(before, Settings);
-            // After the write landed, so the next pass reads the categories it changed (core ADR 0060).
-            _ = _sync?.RecordSettingsChangesAsync(SettingsCatalog.Changed(before, Settings));
-        }
-    }
-
-    // On disk before anything sees it, so a write that fails leaves the settings as they were; nothing is told back.
-    public void ApplySyncedSettings(AppSettings settings)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        var next = settings.WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
+        var next = change(Settings).Normalized();
         if (next == Settings)
         {
-            // The engine commits its base once this returns, so settings a failed save left in memory go to disk now.
-            if (_settingsUnsaved)
-            {
-                _settings.Save(Settings);
-                _settingsUnsaved = false;
-            }
-
             return;
-        }
-
-        var before = Settings;
-        _settings.Save(next);
-        Commit(next, saved: true);
-        SettingsSynced?.Invoke(this, new SettingsSyncedEventArgs(SettingsCatalog.Changed(before, Settings)));
-    }
-
-    // A kept file that will not write keeps the change in memory, and the next pass writes it.
-    private void EndKeptSettings(AppSettings before, AppSettings after)
-    {
-        try
-        {
-            _settingsHost?.Edited(before, after);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            CrashLog.Note("sync settings kept", exception.GetType().Name);
-        }
-    }
-
-    private bool Commit(AppSettings changed, bool saved = false)
-    {
-        var next = changed.WithDefaultModel(Core.Assistant.DefaultModel).Normalized();
-        if (next == Settings)
-        {
-            return false;
         }
 
         var pruneAgain = next.HistoryRetentionDays != Settings.HistoryRetentionDays
             || next.HistoryMaxEntries != Settings.HistoryMaxEntries;
         var serverMoved = next.McpServerEnabled != Settings.McpServerEnabled
             || next.McpServerPort != Settings.McpServerPort;
-        var before = Settings;
         Settings = next;
-        if (saved)
-        {
-            _settingsUnsaved = false;
-        }
-        else
-        {
-            SaveSettings();
-        }
-
+        SaveSettings();
         DisplaySettings.Update(next);
         SettingsChanged?.Invoke(this, EventArgs.Empty);
         if (serverMoved)
@@ -251,9 +149,6 @@ internal sealed partial class Workbench : IDisposable
         {
             _ = PruneHistoryAsync(history);
         }
-
-        ApplySyncSettings(before, next);
-        return true;
     }
 
     public void SaveUnsavedSettings()
@@ -278,99 +173,14 @@ internal sealed partial class Workbench : IDisposable
         }
     }
 
-    public void NotifyLibraryChanged()
-    {
-        LibraryChanged?.Invoke(this, EventArgs.Empty);
-        _ = ReadScopeAsync();
-    }
-
-    // App-wide: open connections stay open, and links, restored sessions and MCP calls by id are not narrowed.
-    public void SetActiveProject(Guid? projectId)
-    {
-        if (projectId == ActiveProject)
-        {
-            return;
-        }
-
-        UpdateSettings(settings => settings with { ActiveProjectId = projectId });
-        TellMcpTheProject();
-        _ = ReadScopeAsync();
-    }
-
-    // On the UI thread, after anything that can change what is in scope. The core narrows, so the scope is its
-    // snapshot's; a read a later one overtook is dropped.
-    public async Task ReadScopeAsync()
-    {
-        var read = _scope.Start();
-        var asked = ActiveProject;
-        LibrarySnapshot snapshot;
-        try
-        {
-            snapshot = await Library.GetSnapshotAsync(asked).ConfigureAwait(true);
-        }
-        catch (TableProException exception)
-        {
-            CrashLog.Write(exception);
-            ShowFailedScopeRead(_scope.Fail(read, asked), exception.Error);
-            return;
-        }
-
-        if (!_scope.IsLatest(read))
-        {
-            return;
-        }
-
-        // A project deleted while active: the setting follows, and the snapshot is all connections already.
-        if (ActiveProject is not null && snapshot.Scope is null)
-        {
-            UpdateSettings(settings => settings with { ActiveProjectId = null });
-            TellMcpTheProject();
-        }
-
-        ShowProjects(snapshot.Projects);
-        if (_scope.Show(read, snapshot))
-        {
-            ScopeChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    // A switch whose lists never loaded is undone, so the switchers and the MCP server name the project shown.
-    private void ShowFailedScopeRead(FailedScopeRead failure, CoreError error)
-    {
-        if (failure == FailedScopeRead.Overtaken)
-        {
-            return;
-        }
-
-        var reverted = failure == FailedScopeRead.Reverted;
-        if (reverted)
-        {
-            UpdateSettings(settings => settings with { ActiveProjectId = _scope.Current.Project });
-            TellMcpTheProject();
-        }
-
-        ScopeReadFailed?.Invoke(this, new ScopeReadFailedEventArgs(error, reverted));
-    }
-
-    private void ShowProjects(IReadOnlyList<ConnectionProject> projects)
-    {
-        if (Projects.SequenceEqual(projects))
-        {
-            return;
-        }
-
-        Projects = projects;
-        ProjectChanged?.Invoke(this, EventArgs.Empty);
-    }
+    public void NotifyLibraryChanged() => LibraryChanged?.Invoke(this, EventArgs.Empty);
 
     public void NotifySavedQueriesChanged() => SavedQueriesChanged?.Invoke(this, EventArgs.Empty);
 
     // Once, at launch, on the UI thread: the account restores the last sign-in and keeps the entitlement fresh.
     public void StartAccount(AccountConfiguration configuration, IAccountBrowser browser, Uri portal)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-        _portal = portal;
-        _developmentStack = configuration.AccountUrl is not null;
+        Portal = portal;
         _account ??= OpenAccountAsync(configuration, browser);
     }
 
@@ -407,25 +217,6 @@ internal sealed partial class Workbench : IDisposable
 
     public void CancelSignIn() => _signingIn?.Cancel();
 
-    // Signed out only: the core checks the address, runs its discovery and keeps the choice beside the account file.
-    // A failure throws TableProException with its account.* code.
-    public async Task ChooseServerAsync(Uri? apiOrigin)
-    {
-        if (await GetAccountAsync().ConfigureAwait(true) is not { } account)
-        {
-            return;
-        }
-
-        try
-        {
-            await account.ChooseServerAsync(apiOrigin).ConfigureAwait(true);
-        }
-        finally
-        {
-            ShowAccount(account.Status);
-        }
-    }
-
     // After a call that changes the account, so a list or a dialog reads the status it left.
     public void ShowAccount(AccountStatus status)
     {
@@ -444,16 +235,7 @@ internal sealed partial class Workbench : IDisposable
         {
             AccountFailure = exception.Error;
             AccountChanged?.Invoke(this, EventArgs.Empty);
-            // TablePro Sync then says why it cannot run.
-            FollowSignIn(AccountStatus.SignedOut);
             return null;
-        }
-
-        _opened = account;
-        // Values that changed while it opened were read after its configuration was made.
-        if (configuration.Policy != Policy)
-        {
-            account.ApplyPolicy(Policy);
         }
 
         ShowAccount(account.Status);
@@ -470,7 +252,6 @@ internal sealed partial class Workbench : IDisposable
             {
                 _readAccount = account;
                 ShowAccount(status);
-                FollowSignIn(status);
             }
         }
         catch (OperationCanceledException)
@@ -528,15 +309,19 @@ internal sealed partial class Workbench : IDisposable
         return true;
     }
 
-    // A store apart from the history, so null only when the saved queries' own store cannot open.
+    // Kept in the history's database, so null when the history cannot open.
     public Task<SavedQueries?> GetSavedQueriesAsync() => _savedQueries ??= OpenSavedQueriesAsync();
 
     private async Task<SavedQueries?> OpenSavedQueriesAsync()
     {
+        if (await GetHistoryAsync().ConfigureAwait(true) is not { } history)
+        {
+            return null;
+        }
+
         try
         {
-            using var database = await Core.OpenSavedQueryDatabaseAsync().ConfigureAwait(true);
-            return database.OpenSavedQueries();
+            return history.OpenSavedQueries();
         }
         catch (TableProException)
         {
@@ -544,21 +329,12 @@ internal sealed partial class Workbench : IDisposable
         }
     }
 
-    // A deleted connection's saved queries, folders and favourites go with it, and its runs when the user asked, as
-    // on Linux. A store that did not open is counted in the cleanup, so the page says what stayed.
-    public async Task PurgeDeletedAsync(Guid connectionId, bool deleteHistory, DeletedConnectionCleanup cleanup)
+    // A deleted connection's saved queries, folders and favourites go with it, as on Linux; none are kept without a store.
+    public async Task ForgetSavedQueriesAsync(Guid connectionId)
     {
-        ArgumentNullException.ThrowIfNull(cleanup);
-        var savedQueries = await GetSavedQueriesAsync().ConfigureAwait(true);
-        var history = deleteHistory ? await GetHistoryAsync().ConfigureAwait(true) : null;
-        await cleanup.PurgeAsync(
-            connectionId,
-            deleteHistory,
-            savedQueries is null ? null : id => savedQueries.DeleteForConnectionAsync(id),
-            history is null ? null : id => history.DeleteForConnectionAsync(id)).ConfigureAwait(true);
-        if (deleteHistory && history is not null)
+        if (await GetSavedQueriesAsync().ConfigureAwait(true) is { } savedQueries)
         {
-            HistoryCleared?.Invoke(this, EventArgs.Empty);
+            await savedQueries.DeleteForConnectionAsync(connectionId).ConfigureAwait(true);
         }
     }
 
@@ -590,7 +366,6 @@ internal sealed partial class Workbench : IDisposable
 
     public void Dispose()
     {
-        StopPolicy();
         _lifetime.Cancel();
         _signingIn?.Cancel();
         _readAccount = null;
@@ -604,8 +379,6 @@ internal sealed partial class Workbench : IDisposable
             history.Dispose();
         }
 
-        // Before the account, whose sign-in the service holds.
-        CloseSync();
         if (_account is { IsCompletedSuccessfully: true, Result: { } account })
         {
             account.Dispose();
@@ -614,12 +387,4 @@ internal sealed partial class Workbench : IDisposable
         _lifetime.Dispose();
         Core.Dispose();
     }
-}
-
-internal sealed class ScopeReadFailedEventArgs(CoreError error, bool reverted) : EventArgs
-{
-    public CoreError Error { get; } = error;
-
-    // The active project went back to the one the lists show.
-    public bool Reverted { get; } = reverted;
 }

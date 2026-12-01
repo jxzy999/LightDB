@@ -105,9 +105,9 @@ final class AppEvents {
     // A query tab's edit history was written. The tab's id, or nil after a purge or Clear History.
     let queryTabVersionsDidUpdate = PassthroughSubject<UUID?, Never>()
 
-    // MARK: - License & Sync
+    // MARK: - Sync
 
-    let licenseStatusDidChange = PassthroughSubject<Void, Never>()
+    let syncChangeTracked = PassthroughSubject<Void, Never>()
 
     // MARK: - MCP
 

@@ -14,10 +14,6 @@ enum HelpMenuBuilder {
     static func build() -> NSMenuItem {
         MenuItemFactory.menu(String(localized: "Help"), items: [
             MenuItemFactory.item(
-                String(localized: "TablePro Website"),
-                action: #selector(AppDelegate.openWebsite(_:))
-            ),
-            MenuItemFactory.item(
                 String(localized: "Documentation"),
                 action: #selector(AppDelegate.openDocumentation(_:))
             ),
@@ -35,8 +31,8 @@ enum HelpMenuBuilder {
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
-                String(localized: "Setup Guide"),
-                action: #selector(AppDelegate.showSetupGuide(_:))
+                String(localized: "Getting Started"),
+                action: #selector(AppDelegate.showWelcomeSheet(_:))
             ),
             MenuItemFactory.item(
                 String(localized: "Open Sample Database"),
@@ -52,10 +48,6 @@ enum HelpMenuBuilder {
                 action: #selector(AppDelegate.reportAnIssue(_:))
             ),
             MenuItemFactory.separator,
-            MenuItemFactory.item(
-                String(localized: "Support TablePro"),
-                action: #selector(AppDelegate.showSupport(_:))
-            ),
             MenuItemFactory.item(
                 String(localized: "Acknowledgements"),
                 action: #selector(AppDelegate.showAcknowledgements(_:))

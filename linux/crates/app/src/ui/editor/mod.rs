@@ -531,8 +531,6 @@ impl SqlEditor {
         // can move to another engine before it ends.
         let dialect = session.current_dialect();
         let ran_on = session.clone();
-        // Where the run begins, before a typed USE moves the tab.
-        let ran_in = imp.slot.database().or_else(|| session.database().map(str::to_owned));
         let started_at = SystemTime::now();
         let cancel = CancellationToken::new();
         let (events, mut received) = tokio::sync::mpsc::channel(8);
@@ -567,7 +565,7 @@ impl SqlEditor {
                 editor.apply_event(event);
                 if finished {
                     let dialect = dialect.or_else(|| ran_on.current_dialect());
-                    editor.finish_run(query, &metadata, started_at, dialect, ran_in);
+                    editor.finish_run(query, &metadata, started_at, dialect);
                     return;
                 }
             }
@@ -576,7 +574,7 @@ impl SqlEditor {
             if let Some(editor) = weak.upgrade() {
                 editor.apply_event(RunEvent::Finished);
                 let dialect = dialect.or_else(|| ran_on.current_dialect());
-                editor.finish_run(query, &metadata, started_at, dialect, ran_in);
+                editor.finish_run(query, &metadata, started_at, dialect);
             }
         });
         imp.running.replace(Some(RunningScript { cancel, drain }));
@@ -691,7 +689,6 @@ impl SqlEditor {
         metadata: &tablepro_session::ConnectionMetadata,
         started_at: SystemTime,
         dialect: Option<Arc<dyn SqlDialect>>,
-        ran_in: Option<String>,
     ) {
         let imp = self.imp();
         drop(imp.running.take());
@@ -707,7 +704,7 @@ impl SqlEditor {
                 log.summary(),
                 RunTransaction::of(log),
                 log.first_to_show(),
-                run_history::history_entry(query, metadata, started_at, log, ran_in),
+                run_history::history_entry(query, metadata, started_at, log),
                 log.outcome(),
             )
         };
@@ -882,9 +879,6 @@ impl SqlEditor {
             }
         });
         imp.menu_button.set_icon_name(crate::ui::icons::VIEW_MORE);
-        if let Some(menu) = imp.menu_button.menu_model().and_downcast::<gtk4::gio::Menu>() {
-            crate::application::keymap::follow_menu(&menu);
-        }
     }
 
     /// Each result's page, built when its line is first shown.

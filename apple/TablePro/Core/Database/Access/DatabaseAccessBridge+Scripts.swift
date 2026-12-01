@@ -87,7 +87,7 @@ extension DatabaseAccessBridge {
         let outcome = try await runBatches(
             batches,
             of: script.sql,
-            approved: operation,
+            scope: scope,
             databaseType: databaseType,
             rowCap: maxRows,
             timeoutSeconds: timeoutSeconds,
@@ -128,7 +128,7 @@ extension DatabaseAccessBridge {
     private func runBatches(
         _ batches: [ExecutableBatch],
         of text: String,
-        approved operation: ApprovedOperation,
+        scope: DatabaseScope,
         databaseType: DatabaseType,
         rowCap: Int,
         timeoutSeconds: Int,
@@ -137,7 +137,6 @@ extension DatabaseAccessBridge {
         budget: ExternalAnswerBudget?,
         reach: DriverReach
     ) async throws -> ScriptOutcome {
-        let scope = operation.scope
         let classification = QueryClassifier.classify(text, databaseType: databaseType)
         let connectionId = scope.connectionId
         let owner = DriverLeaseOwner()
@@ -175,7 +174,6 @@ extension DatabaseAccessBridge {
         do {
             run = try await runRacingTimeout(
                 scope: scope,
-                approvedGeneration: operation.driverGeneration,
                 route: route,
                 policy: policy,
                 owner: owner,

@@ -17,11 +17,7 @@ extension PluginMetadataRegistry {
     /// KingbaseES runs PostgreSQL's catalogs and wire protocol, so its entry is PostgreSQL's with its own identity
     /// and without the cloud and Kerberos sign-in fields, which its servers do not offer.
     static func kingbaseESDefaults(postgreSQL: PluginMetadataSnapshot) -> [(typeId: String, snapshot: PluginMetadataSnapshot)] {
-        // Its Oracle mode has not been run against the head and size reads or the keyed page seek.
-        var capabilities = postgreSQL.capabilities
-        capabilities.largeValueFunctions = nil
-        capabilities.seeksKeyedPages = false
-        return [("KingbaseES", PluginMetadataSnapshot(
+        [("KingbaseES", PluginMetadataSnapshot(
             displayName: "KingbaseES", iconName: "cylinder", defaultPort: 54_321,
             requiresAuthentication: true, supportsForeignKeys: postgreSQL.supportsForeignKeys,
             supportsSchemaEditing: postgreSQL.supportsSchemaEditing, isDownloadable: true,
@@ -32,18 +28,11 @@ extension PluginMetadataRegistry {
             brandColorHex: "#C9141E", queryLanguageName: "SQL", editorLanguage: .sql,
             connectionMode: .network, supportsDatabaseSwitching: postgreSQL.supportsDatabaseSwitching,
             structureEditing: postgreSQL.structureEditing,
-            capabilities: capabilities, schema: postgreSQL.schema, editor: postgreSQL.editor,
+            capabilities: postgreSQL.capabilities, schema: postgreSQL.schema, editor: postgreSQL.editor,
             connection: PluginMetadataSnapshot.ConnectionConfig(
                 additionalConnectionFields: postgreSQL.connection.additionalConnectionFields.filter {
-                    $0.id == "usePgpass"
-                } + [
-                    ConnectionField(
-                        id: "connectionOptions",
-                        label: String(localized: "Connection Options"),
-                        fieldType: .text,
-                        section: .advanced
-                    )
-                ],
+                    ["usePgpass", "connectionOptions"].contains($0.id)
+                },
                 category: .relational,
                 tagline: String(localized: "PostgreSQL and Oracle compatible SQL")
             )

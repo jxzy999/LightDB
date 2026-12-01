@@ -24,16 +24,10 @@ internal enum TeamLibraryPublishing {
         switch result {
         case .published, .unchanged, .conflicts:
             return nil
-        case .publishedWithoutPasswords(_, let leftOut):
-            return Message(
-                title: String(localized: "Published without passwords"),
-                text: passwordsText(leftOut),
-                isError: false
-            )
         case .queued(let failure):
             return Message(
                 title: String(localized: "Not published yet"),
-                text: String(format: String(localized: "%@ TablePro publishes your changes once the team library answers again."), failureText(failure)),
+                text: String(format: String(localized: "%@ LightDB will retry when the shared folder is available."), failureText(failure)),
                 isError: false
             )
         }
@@ -44,7 +38,7 @@ internal enum TeamLibraryPublishing {
         case .notWritable:
             return Message(
                 title: String(localized: "Couldn't publish to the team library"),
-                text: String(localized: "Only the team's owner, admins and editors publish to its library."),
+                text: String(localized: "You need write access to the shared folder."),
                 isError: true
             )
         case .failed(let failure):
@@ -56,57 +50,39 @@ internal enum TeamLibraryPublishing {
         }
     }
 
-    static func passwordsText(_ leftOut: TeamPasswordsLeftOut) -> String {
-        switch leftOut {
-        case .off:
-            return String(localized: "Your team doesn't sync passwords, so teammates enter their own.")
-        case .notConfirmed:
-            return String(localized: "Passwords go to the team once an owner or admin confirms your keys. Publish again after that.")
-        case .rotationDue:
-            return String(localized: "The team's key is being replaced, so passwords wait. Publish again in a moment.")
-        case .role:
-            return String(localized: "Your role in this team doesn't share passwords.")
-        }
-    }
-
     static func failureText(_ failure: TeamLibraryFailure) -> String {
         switch failure {
         case .offline:
-            return String(localized: "TablePro couldn't reach the team library.")
-        case .rateLimited:
-            return String(localized: "The team library is busy right now.")
-        case .server:
-            return String(localized: "The team library had a problem on its side.")
-        case .signedOut:
-            return String(localized: "Sign in again to sync the team library.")
+            return String(localized: "The shared library folder is unavailable or busy.")
         case .unreadable:
-            return String(localized: "Your account no longer has a seat in this team's library.")
+            return String(localized: "The library file could not be read. Check the file and its permissions.")
+        case .fileConflict:
+            return String(localized: "The file provider has conflicting versions of the library. Resolve the conflict in the shared folder, then sync again.")
+        case .folderChanged:
+            return String(localized: "The library in this folder has changed. Choose the folder again to open its library.")
         case .writeForbidden:
-            return String(localized: "Only the team's owner, admins and editors publish to its library.")
-        case .licenseExpired:
-            return String(localized: "The server's TablePro license has expired, so it takes no changes. They stay on this Mac until your administrator renews the license.")
-        case .refused:
+            return String(localized: "You need write access to the shared folder.")
+        case .refused(let item?):
+            return String(
+                format: String(localized: "The team library refused “%@”. It may be too large or hold a field the library never stores."),
+                item
+            )
+        case .refused(nil):
             return String(localized: "The team library refused the change. It may be too large or hold a field the library never stores.")
-        case .deletePending:
-            return String(localized: "TablePro is still deleting the Team Library data of the last account on this Mac. Team Library stays off until it is gone.")
-        case .stateUnreadable:
-            return String(localized: "TablePro couldn't read this Mac's sync data for the account.")
-        case .unavailable:
-            return String(localized: "Team Library isn't available on this Mac right now.")
         }
     }
 
-    // Returns once the message is read, so a quit that waits on a publish never goes before it.
     @MainActor
-    static func present(_ message: Message, in window: NSWindow? = nil) async {
-        let alert = message.isError
-            ? AlertHelper.errorAlert(title: message.title, message: message.text)
-            : AlertHelper.infoAlert(title: message.title, message: message.text)
-        _ = await AlertHelper.response(to: alert, in: window)
+    static func present(_ message: Message, in window: NSWindow? = nil) {
+        if message.isError {
+            AlertHelper.showErrorSheet(title: message.title, message: message.text, window: window)
+        } else {
+            AlertHelper.showInfoSheet(title: message.title, message: message.text, window: window)
+        }
     }
 
     @MainActor
-    static func present(_ outcome: TeamLibraryPublishOutcome, showConflicts: () -> Void) async {
+    static func present(_ outcome: TeamLibraryPublishOutcome, showConflicts: () -> Void) {
         switch outcome {
         case .declined:
             return
@@ -114,10 +90,10 @@ internal enum TeamLibraryPublishing {
             showConflicts()
         case .finished(let result):
             if let message = message(for: result) {
-                await present(message)
+                present(message)
             }
         case .failed(let error):
-            await present(message(for: error))
+            present(message(for: error))
         }
     }
 }

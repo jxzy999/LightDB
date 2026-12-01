@@ -32,8 +32,9 @@ struct ERDiagramVectorExportTests {
             id: UUID(),
             fkName: "orders_user_id_fkey",
             fromTable: "orders",
+            fromColumn: "user_id",
             toTable: usersName,
-            columns: [ERColumnPair(from: "user_id", to: "id")],
+            toColumn: "id",
             cardinality: .zeroOrManyToOne
         )
         return ERDiagramScene(

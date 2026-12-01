@@ -11,19 +11,18 @@ extension DatabaseManager {
     internal func buildRemoteSQLiteEffectiveConnection(
         for connection: DatabaseConnection,
         sshPasswordOverride: String? = nil,
-        approvedSSHChain: ResolvedSSHChain?,
         deadline: ConnectionDeadline
     ) async throws -> DatabaseConnection {
+        let sshConfig = connection.resolvedSSHConfig
         guard let field = pluginManager.localFilePathField(for: connection.type) else {
             throw ConnectionTunnelError.remoteFileUnsupported(connection.type.displayName)
         }
-        guard !connection.resolvedSSHConfig.remoteFilePath.isEmpty else { throw ConnectionTunnelError.remoteFilePathMissing }
-        let credentials = await sshCredentials(for: connection, passwordOverride: sshPasswordOverride)
-        let chain = try await sshChain(for: connection, approved: approvedSSHChain)
-        let sshConfig = chain.config
+        guard !sshConfig.remoteFilePath.isEmpty else { throw ConnectionTunnelError.remoteFilePathMissing }
+
+        let credentials = sshCredentials(for: connection, passwordOverride: sshPasswordOverride)
         let endpoint = try await RemoteSQLiteTransportManager.shared.createTunnel(
             connectionId: connection.id,
-            chain: chain,
+            config: sshConfig,
             credentials: credentials,
             deadline: deadline
         )

@@ -19,7 +19,7 @@ internal enum ConnectionURLFilter: Equatable, Sendable {
     }
 
     internal var filterState: TabFilterState {
-        TabFilterState.applying([tableFilter], logicMode: .and)
+        TabFilterState(filters: [tableFilter], commit: .all, isVisible: true, filterLogicMode: .and)
     }
 
     private var tableFilter: TableFilter {

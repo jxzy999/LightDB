@@ -1,3 +1,5 @@
 // When to raise each, and how the build stamps them: .claude/rules/plugin-system.md, ABI.
-TABLEPRO_PLUGINKIT_VERSION = 48
+TABLEPRO_PLUGINKIT_VERSION = 49
 TABLEPRO_PLUGINKIT_MINIMUM_VERSION = 19
+// The public upstream registry builds after this ABI may require APIs absent from the fork.
+LIGHTDB_UPSTREAM_PLUGINKIT_MAXIMUM_VERSION = 46

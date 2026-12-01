@@ -103,16 +103,11 @@ actor RemoteFileTransportManager: TunnelManaging {
     private var sessions: [UUID: LibSSH2SFTPSession] = [:]
     private var sessionRequestIds: [UUID: UUID] = [:]
 
-    // The server a cached session was opened against, so a session is not reused after the connection is edited to
-    // point at a different host, port, user or key, or `~/.ssh/config` routes its hops another way. The path and the
-    // access mode are cleared first, because they name the file, not the server, and a live session to the right
-    // server serves any file on it.
-    private var sessionServerKeys: [UUID: SessionServer] = [:]
-
-    private struct SessionServer: Equatable {
-        let config: SSHConfiguration
-        let hops: [SSHSessionRoute.Hop]?
-    }
+    /// The server a cached session was opened against, so a session is not reused after the
+    /// connection is edited to point at a different host, port, user or key. The path and the
+    /// access mode are cleared first, because they name the file, not the server, and a live session
+    /// to the right server serves any file on it.
+    private var sessionServerKeys: [UUID: SSHConfiguration] = [:]
 
     // MARK: - TunnelManaging
 
@@ -141,19 +136,22 @@ actor RemoteFileTransportManager: TunnelManaging {
         materialized[connectionId]
     }
 
-    // `forceRefetch` is what an explicit Download Again does. Every other caller, including every reconnect, gets the
-    // copy that is already there.
+    /// Returns the local path the driver should open, fetching the file if this connection has not
+    /// already got it.
+    ///
+    /// `forceRefetch` is what an explicit Download Again does. Every other caller, including every
+    /// reconnect, gets the copy that is already there.
     func materialize(
         connectionId: UUID,
         identity: RemoteFileIdentity,
-        chain: ResolvedSSHChain,
+        config: SSHConfiguration,
         credentials: SSHTunnelCredentials,
         layout: DatabaseFileLayout,
         forceRefetch: Bool,
         progress: (@Sendable (UInt64, UInt64) -> Void)? = nil,
         deadline: ConnectionDeadline = ConnectionDeadline(configuredSeconds: nil)
     ) async throws -> MaterializedRemoteFile {
-        let timeoutEndpoint = ConnectionTimeoutEndpoint.remoteFile("\(chain.config.host):\(chain.config.port ?? 22)")
+        let timeoutEndpoint = ConnectionTimeoutEndpoint.remoteFile("\(config.host):\(config.port ?? 22)")
         try Task.checkCancellation()
         try deadline.check(endpoint: timeoutEndpoint)
         if !forceRefetch, let existing = materialized[connectionId], existing.identity == identity {
@@ -186,7 +184,7 @@ actor RemoteFileTransportManager: TunnelManaging {
         do {
             session = try await self.session(
                 for: connectionId,
-                chain: chain,
+                config: config,
                 credentials: credentials,
                 deadline: deadline
             )
@@ -440,13 +438,12 @@ actor RemoteFileTransportManager: TunnelManaging {
 
     private func session(
         for connectionId: UUID,
-        chain: ResolvedSSHChain,
+        config: SSHConfiguration,
         credentials: SSHTunnelCredentials,
         deadline: ConnectionDeadline
     ) async throws -> LibSSH2SFTPSession {
-        let config = chain.config
         try deadline.check(endpoint: .remoteFile("\(config.host):\(config.port ?? 22)"))
-        let key = SessionServer(config: Self.serverKey(config), hops: chain.hops)
+        let key = Self.serverKey(config)
         if let existing = sessions[connectionId],
            sessionServerKeys[connectionId] == key,
            existing.canBeReused {
@@ -458,7 +455,7 @@ actor RemoteFileTransportManager: TunnelManaging {
         let opened: LibSSH2SFTPSession
         do {
             opened = try await LibSSH2SFTPSession.open(
-                chain: chain,
+                config: config,
                 credentials: credentials,
                 label: connectionId.uuidString,
                 deadline: deadline

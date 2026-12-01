@@ -31,9 +31,14 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
     @Published var workingIndexes: [EditableIndexDefinition] = []
     @Published var workingForeignKeys: [EditableForeignKeyDefinition] = []
     @Published var workingCheckConstraints: [EditableCheckConstraintDefinition] = []
-    // Derived from the columns after every change: the ones that stay and are marked Primary Key, the loaded members in
-    // the loaded key's order, new ones after them in column order. A key nobody changed follows a rename by itself.
+    // Column identities keep an edited key in order through renames, independent of the order of the grid rows.
+    private var primaryKeyOrder: [UUID]?
     @Published private(set) var workingPrimaryKey: [String] = []
+    private let rebuildsDroppedKeyMembers: Bool
+
+    init(rebuildsDroppedKeyMembers: Bool = false) {
+        self.rebuildsDroppedKeyMembers = rebuildsDroppedKeyMembers
+    }
 
     @Published var tableName: String?
 
@@ -231,6 +236,7 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
         workingIndexes = currentIndexes
         workingForeignKeys = currentForeignKeys
         workingCheckConstraints = currentCheckConstraints
+        primaryKeyOrder = nil
         workingPrimaryKey = currentPrimaryKey
     }
 
@@ -927,8 +933,12 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
             || baseline.options.original != tableOptions.original
         guard baselineMoved else { return false }
 
+        let hasStagedKey = pendingChanges[.primaryKey] != nil
         currentColumns = rebasedColumns.current
-        workingColumns = StructureRebase.keepingKeyFlags(of: rebasedColumns.working, from: workingColumns)
+        workingColumns = StructureRebase.keepingKeyFlags(
+            of: rebasedColumns.working, from: hasStagedKey ? workingColumns : currentColumns
+        )
+        if !hasStagedKey { primaryKeyOrder = nil }
         currentIndexes = rebasedIndexes.current
         workingIndexes = rebasedIndexes.working
         currentForeignKeys = rebasedForeignKeys.current
@@ -1103,8 +1113,8 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
             applyAdditionUndo(constraint, using: Self.checkConstraintOperations)
         case .checkConstraintDelete(let constraint, let at):
             applyDeletionUndo(constraint, at: at, using: Self.checkConstraintOperations)
-        case .primaryKeyChange:
-            restagePrimaryKey()
+        case .primaryKeyOrder(let order):
+            changePrimaryKeyOrder(to: order)
         case .tableCommentEdit(let old, let new):
             applyTableCommentUndo(old: old, new: new)
         case .tableOptionsEdit(let old, let new):
@@ -1181,8 +1191,62 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
 
     // MARK: - Primary key
 
+    private var loadedPrimaryKeyIDs: [UUID] {
+        currentPrimaryKey.compactMap { name in currentColumns.first { $0.name == name }?.id }
+    }
+
+    var hasResolvedPrimaryKey: Bool { loadedPrimaryKeyIDs.count == currentPrimaryKey.count }
+
+    var workingPrimaryKeyColumns: [EditableColumnDefinition] {
+        let members = workingColumns.filter { $0.isPrimaryKey && !isPendingDeletion(.column($0.id)) }
+        let order = primaryKeyOrder ?? loadedPrimaryKeyIDs
+        let membersByID = Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let orderedIDs = Set(order)
+        return order.compactMap { membersByID[$0] } + members.filter { !orderedIDs.contains($0.id) }
+    }
+
+    var primaryKeyCandidates: [EditableColumnDefinition] {
+        workingColumns.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isPendingDeletion(.column($0.id)) }
+    }
+
+    var createTablePrimaryKeyOrder: [UUID]? { primaryKeyOrder.map { _ in workingPrimaryKeyColumns.map(\.id) } }
+
+    var primaryKeySource: PluginPrimaryKeySource? {
+        guard pendingChanges[.primaryKey] != nil, let index = currentIndexes.first(where: { $0.isPrimary }) else { return nil }
+        let names = Dictionary(currentColumns.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        var sourceNames: [String: String] = [:]
+        for member in workingPrimaryKeyColumns { sourceNames[member.name] = names[member.id] }
+        return PluginPrimaryKeySource(index: index.toPlugin(), sourceNames: sourceNames)
+    }
+
+    func setPrimaryKeyColumns(_ ids: [UUID], clearingImplicitKey: Bool = false) {
+        let members = Set(ids)
+        guard !isHeldForSave, hasResolvedPrimaryKey, members.count == ids.count,
+              members.isSubset(of: Set(primaryKeyCandidates.map(\.id))), ids != workingPrimaryKeyColumns.map(\.id) || clearingImplicitKey
+        else { return }
+        performAsOneUndoStep {
+            for var column in workingColumns where !isPendingDeletion(.column(column.id)) {
+                let included = members.contains(column.id)
+                guard included != column.isPrimaryKey else { continue }
+                column.isPrimaryKey = included
+                if included { column.setNullable(false) }
+                updateColumn(id: column.id, with: column)
+            }
+            changePrimaryKeyOrder(to: ids)
+            workingCopyDidChange()
+        }
+    }
+
+    private func changePrimaryKeyOrder(to order: [UUID]?) {
+        let previous = primaryKeyOrder
+        registerUndo(String(localized: "Edit Primary Key")) { target in
+            target.applySchemaUndo(.primaryKeyOrder(previous))
+        }
+        primaryKeyOrder = order
+    }
+
     private func restagePrimaryKey() {
-        let loadedIDs = currentPrimaryKey.compactMap { name in currentColumns.first { $0.name == name }?.id }
+        let loadedIDs = loadedPrimaryKeyIDs
         let key = SchemaChangeIdentifier.primaryKey
         // A key naming a column that was not read (a failed read, an expression key) is left as it was loaded.
         guard loadedIDs.count == currentPrimaryKey.count else {
@@ -1191,14 +1255,12 @@ final class StructureChangeManager: ObservableObject, ChangeManaging {
             untrackChangeKey(key)
             return
         }
-        let members = workingColumns.filter { $0.isPrimaryKey && !isPendingDeletion(.column($0.id)) }
-        let ordered = loadedIDs.compactMap { id in members.first { $0.id == id } }
-            + members.filter { !loadedIDs.contains($0.id) }
+        let ordered = workingPrimaryKeyColumns
         workingPrimaryKey = ordered.map(\.name)
-        // A key that only loses columns being dropped needs no statement: the database takes them out with the column,
-        // and on MySQL an AUTO_INCREMENT key cannot be dropped before its column.
+        // ALTER engines drop a key member with its column. A rebuild engine must change both in the copied table.
         let survivingLoadedIDs = loadedIDs.filter { !isPendingDeletion(.column($0)) }
-        if ordered.map(\.id) == loadedIDs || ordered.map(\.id) == survivingLoadedIDs {
+        let memberIDs = ordered.map(\.id)
+        if memberIDs == loadedIDs || (!rebuildsDroppedKeyMembers && memberIDs == survivingLoadedIDs) {
             pendingChanges.removeValue(forKey: key)
             untrackChangeKey(key)
         } else {
@@ -1276,7 +1338,7 @@ enum SchemaUndoAction {
     )
     case checkConstraintAdd(constraint: EditableCheckConstraintDefinition)
     case checkConstraintDelete(constraint: EditableCheckConstraintDefinition, at: Int?)
-    case primaryKeyChange(old: [String], new: [String])
+    case primaryKeyOrder([UUID]?)
     /// The field's raw text, so undo restores exactly what was typed.
     case tableCommentEdit(old: String, new: String)
     case tableOptionsEdit(old: TableOptions, new: TableOptions)

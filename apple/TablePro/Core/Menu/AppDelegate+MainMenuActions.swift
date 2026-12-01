@@ -1,6 +1,4 @@
 import AppKit
-import TableProFFI
-import TableProHTTP
 
 /// Commands that belong to the app rather than to any one window. They sit on the
 /// app delegate because it is the last link in the responder chain, so they stay
@@ -14,29 +12,20 @@ extension AppDelegate: NSMenuItemValidation {
         AcknowledgementsWindowController.present()
     }
 
-    @objc func showSupport(_ sender: Any?) {
-        SupportWindowController.present(from: .support)
-    }
-
-    @objc func showSetupGuide(_ sender: Any?) {
-        SetupGuidePresenter.shared.presentFromMenu()
+    @objc func showWelcomeSheet(_ sender: Any?) {
+        WelcomeRouter.shared.route(.showWelcomeSheet)
     }
 
     @objc func checkForUpdates(_ sender: Any?) {
         UpdateCenter.shared.performPrimaryAction()
     }
 
-    @objc func manageSharedLinks(_ sender: Any?) {
-        guard ShareAvailability.isAvailable else { return }
-        _ = WebPageOpener.open(AccountServices.shared.portal.portalSharedLinks, scope: .httpsOrLoopbackHTTP)
+    @objc func openSharedFile(_ sender: Any?) {
+        SharedLinkOpener.shared.chooseFile()
     }
 
-    // The sender names its team in `representedObject`. Conflicts open in the welcome window, which every window reaches.
-    @objc func publishSavedQueriesToTeam(_ sender: NSMenuItem) {
-        guard let teamID = sender.representedObject as? String else { return }
-        TeamLibrarySavedQueriesPublishing.publish(to: teamID) {
-            WelcomeRouter.shared.route(.resolveTeamLibraryConflicts)
-        }
+    @objc func manageTeamLibraryFolders(_ sender: Any?) {
+        TeamLibrarySync.shared.manageFolders()
     }
 
     @objc func openMCPActivity(_ sender: Any?) {
@@ -68,7 +57,7 @@ extension AppDelegate: NSMenuItemValidation {
     }
 
     @objc func compareAndSyncDatabases(_ sender: Any?) {
-        CompareSyncLauncher.open()
+        WindowOpener.shared.openCompareSync()
     }
 
     @objc func reopenClosedTab(_ sender: Any?) {
@@ -99,29 +88,12 @@ extension AppDelegate: NSMenuItemValidation {
         WelcomeRouter.shared.route(.openProjectFolder)
     }
 
-    // The sender names its project in `representedObject`; All Connections carries none.
-    @objc func selectConnectionProject(_ sender: NSMenuItem) {
-        ConnectionScope.shared.setActiveProject(sender.representedObject as? UUID)
-    }
-
-    @objc func newConnectionProject(_ sender: Any?) {
-        WelcomeRouter.shared.route(.newProject)
-    }
-
-    @objc func manageConnectionProjects(_ sender: Any?) {
-        WelcomeRouter.shared.route(.manageProjects)
-    }
-
     @objc func openSampleDatabase(_ sender: Any?) {
         SampleDatabaseLauncher.open()
     }
 
     @objc func resetSampleDatabase(_ sender: Any?) {
         SampleDatabaseLauncher.reset()
-    }
-
-    @objc func openWebsite(_ sender: Any?) {
-        open(MainMenuLink.website)
     }
 
     @objc func openDocumentation(_ sender: Any?) {
@@ -133,7 +105,7 @@ extension AppDelegate: NSMenuItemValidation {
     }
 
     @objc func openChangelog(_ sender: Any?) {
-        WhatsNewWindowController.present()
+        open(MainMenuLink.changelog)
     }
 
     @objc func openGitHubRepository(_ sender: Any?) {
@@ -170,8 +142,6 @@ extension AppDelegate: NSMenuItemValidation {
             return UpdateCenter.shared.isPrimaryActionEnabled
         case #selector(reopenClosedTab(_:)):
             return !RecentlyClosedTabStore.shared.entries.isEmpty
-        case #selector(manageSharedLinks(_:)):
-            return ShareAvailability.isAvailable
         default:
             return true
         }
@@ -179,12 +149,11 @@ extension AppDelegate: NSMenuItemValidation {
 }
 
 enum MainMenuLink {
-    static let changelog = "https://docs.tablepro.app/changelog"
-    static let website = "https://tablepro.app"
+    static let changelog = "https://github.com/jxzy999/LightDB/releases"
     static let documentation = "https://docs.tablepro.app"
     static let integrations = "https://tablepro.app/integrations"
-    static let repository = "https://github.com/TableProApp/TablePro"
-    static let issues = "https://github.com/TableProApp/TablePro/issues"
+    static let repository = "https://github.com/jxzy999/LightDB"
+    static let issues = "https://github.com/jxzy999/LightDB/issues"
 }
 
 /// The About panel's credits line, kept out of the delegate so the menu action stays
@@ -197,10 +166,9 @@ enum AboutPanelCredits {
         ]
         let credits = NSMutableAttributedString()
         let links: [(String, String)] = [
-            (String(localized: "Website"), MainMenuLink.website),
             ("GitHub", MainMenuLink.repository),
-            (String(localized: "Documentation"), MainMenuLink.documentation),
-            (String(localized: "Sponsor"), SupportLinks.sponsors(.about).absoluteString)
+            ("AGPL-3.0-or-later", MainMenuLink.repository + "/blob/lightdb/LICENSE"),
+            (String(localized: "Documentation"), MainMenuLink.documentation)
         ]
         for (index, link) in links.enumerated() {
             if index > 0 {

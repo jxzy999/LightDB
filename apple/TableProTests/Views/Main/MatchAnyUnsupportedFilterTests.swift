@@ -9,7 +9,9 @@ import Testing
 
 @testable import TablePro
 
-// A restored Match Any on an engine without OR becomes Match All at the first build, so rows, count and cell filters agree.
+/// Cassandra has no `OR`, so its filter bar offers no Match Any. A logic restored from before that, from a
+/// saved filter set or a persisted tab, is written back as Match All the first time the table's query is
+/// built, so the rows, Count Exactly and the cell filters all read the same thing.
 @MainActor
 struct MatchAnyUnsupportedFilterTests {
     private func makeTableCoordinator(type: DatabaseType) -> (MainContentCoordinator, QueryTabManager, Int) {
@@ -21,10 +23,12 @@ struct MatchAnyUnsupportedFilterTests {
         )
         var tab = QueryTab(title: "events", query: "SELECT * FROM events", tabType: .table)
         tab.tableContext.tableName = "events"
-        tab.filterState = .applying([
+        tab.filterState.filters = [
             TableFilter(columnName: "a", filterOperator: .equal, value: "1"),
             TableFilter(columnName: "b", filterOperator: .equal, value: "2")
-        ], logicMode: .or)
+        ]
+        tab.filterState.commit = .all
+        tab.filterState.filterLogicMode = .or
         tabManager.tabs.append(tab)
         tabManager.selectedTabId = tab.id
         return (coordinator, tabManager, tabManager.tabs.count - 1)
@@ -39,7 +43,6 @@ struct MatchAnyUnsupportedFilterTests {
         coordinator.rebuildTableQuery(at: index)
 
         #expect(tabManager.tabs[index].filterState.filterLogicMode == .and)
-        #expect(tabManager.tabs[index].filterState.applied?.logicMode != .or)
         #expect(!tabManager.tabs[index].content.query.contains(" OR "))
     }
 
@@ -50,7 +53,6 @@ struct MatchAnyUnsupportedFilterTests {
         coordinator.rebuildTableQuery(at: index)
 
         #expect(tabManager.tabs[index].filterState.filterLogicMode == .or)
-        #expect(tabManager.tabs[index].filterState.applied?.logicMode == .or)
         #expect(tabManager.tabs[index].content.query.contains(" OR "))
     }
 }

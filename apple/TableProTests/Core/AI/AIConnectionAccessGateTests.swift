@@ -101,22 +101,21 @@ internal struct AIConnectionAccessGateSavedPolicyTests {
         let unique = UUID().uuidString
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-tests")
-            .appendingPathComponent("connections_\(unique)", isDirectory: true)
-            .appendingPathComponent("connections.json")
+            .appendingPathComponent("connections_\(unique).json")
         try? FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
         let defaults = try EphemeralDefaults()
         let syncDefaults = try EphemeralDefaults()
-        let tracker = SyncJournalRecorder()
+        let tracker = SyncChangeTracker(metadataStorage: SyncMetadataStorage(userDefaults: syncDefaults.defaults))
         self.fileURL = fileURL
         self.defaults = defaults
         self.syncDefaults = syncDefaults
         self.storage = ConnectionStorage(
             fileURL: fileURL,
             userDefaults: defaults.defaults,
-            syncJournal: tracker.journal,
+            syncTracker: tracker,
             keychain: InMemoryKeychain()
         )
     }
@@ -339,16 +338,15 @@ internal struct AIConnectionAccessGateSavedPolicyTests {
             tagStorage: live.tagStorage,
             sshProfileStorage: live.sshProfileStorage,
             credentialProfileStorage: live.credentialProfileStorage,
-            featureAccess: live.featureAccess,
+            syncMetadataStorage: live.syncMetadataStorage,
             favoritesExpansionState: live.favoritesExpansionState,
             linkedFolderWatcher: live.linkedFolderWatcher,
             queryHistoryManager: live.queryHistoryManager,
             dateFormattingService: live.dateFormattingService,
             copilotService: live.copilotService,
             mcpServerManager: live.mcpServerManager,
-            syncJournal: live.syncJournal,
-            welcomeRouter: live.welcomeRouter,
-            telemetry: live.telemetry
+            syncTracker: live.syncTracker,
+            welcomeRouter: live.welcomeRouter
         )
     }
 }

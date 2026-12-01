@@ -3,7 +3,6 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use gio::prelude::SettingsExt as _;
 use tablepro_core::AiProvider;
 use tablepro_core::export::{CsvDecimal, CsvDelimiter, CsvLineBreak, CsvOptions, CsvQuote};
 use tablepro_linux_platform::settings::keys;
@@ -60,9 +59,6 @@ async fn defaults_match_schema() -> TestResult {
     assert_eq!(fixture.settings.usage_days(), 0);
     assert!(fixture.settings.share_usage_data());
     assert_eq!(fixture.settings.license_ask_day(), "");
-    assert_eq!(fixture.settings.completed_queries(), 0);
-    assert!(fixture.settings.license_ask_days().is_empty());
-    assert_eq!(fixture.settings.license_ask_usage_days(), 0);
     Ok(())
 }
 
@@ -95,25 +91,17 @@ async fn usage_data_turns_off_and_on_again() -> TestResult {
 }
 
 #[glib::async_test]
-async fn the_days_of_use_and_the_asks_keep_what_was_written() -> TestResult {
+async fn a_day_of_use_counts_once() -> TestResult {
     let fixture = Fixture::new()?;
 
-    fixture.settings.set_usage_days(1, "2026-11-05")?;
-    fixture.settings.set_usage_days(2, "2026-11-06")?;
-    fixture.settings.set_completed_queries(12)?;
-    let asked = ["2026-11-06".to_owned(), "2026-11-20".to_owned()];
-    fixture.settings.set_license_asks(&asked, 2)?;
+    fixture.settings.record_usage_day("2026-11-05")?;
+    fixture.settings.record_usage_day("2026-11-05")?;
+    fixture.settings.record_usage_day("2026-11-06")?;
+    fixture.settings.set_license_asked("2026-11-06")?;
 
     assert_eq!(fixture.settings.usage_days(), 2);
     assert_eq!(fixture.settings.last_usage_day(), "2026-11-06");
-    assert_eq!(fixture.settings.completed_queries(), 12);
-    assert_eq!(fixture.settings.license_ask_days(), asked);
-    assert_eq!(fixture.settings.license_ask_usage_days(), 2);
-    assert_eq!(
-        fixture.settings.license_ask_day(),
-        "2026-11-20",
-        "the previous release reads the latest ask"
-    );
+    assert_eq!(fixture.settings.license_ask_day(), "2026-11-06");
     Ok(())
 }
 
@@ -148,8 +136,7 @@ async fn the_assistant_starts_off_and_keeps_each_providers_model() -> TestResult
     let fixture = Fixture::new()?;
     assert_eq!(fixture.settings.ai_provider(), None);
     assert!(!fixture.settings.ai_inline_suggestions());
-    // Empty until first use, when the app saves the model catalog's default.
-    assert_eq!(fixture.settings.ai_model(AiProvider::Anthropic), "");
+    assert_eq!(fixture.settings.ai_model(AiProvider::Anthropic), "claude-opus-5-5");
     assert_eq!(fixture.settings.ai_model(AiProvider::OpenAi), "");
     assert_eq!(
         fixture.settings.ai_base_url(AiProvider::OpenAiCompatible),
@@ -165,7 +152,7 @@ async fn the_assistant_starts_off_and_keeps_each_providers_model() -> TestResult
 
     assert_eq!(fixture.settings.ai_provider(), Some(AiProvider::OpenAiCompatible));
     assert_eq!(fixture.settings.ai_model(AiProvider::OpenAiCompatible), "llama3.2");
-    assert_eq!(fixture.settings.ai_model(AiProvider::Anthropic), "");
+    assert_eq!(fixture.settings.ai_model(AiProvider::Anthropic), "claude-opus-5-5");
     assert_eq!(
         fixture.settings.ai_base_url(AiProvider::OpenAiCompatible),
         "http://gpu-box:11434/v1"
@@ -188,37 +175,6 @@ async fn restore_session_round_trip() -> TestResult {
     fixture.settings.set_restore_session(false)?;
 
     assert!(!fixture.settings.restore_session());
-    Ok(())
-}
-
-#[glib::async_test]
-async fn the_active_project_starts_as_all_connections_and_round_trips() -> TestResult {
-    let fixture = Fixture::new()?;
-    assert_eq!(fixture.settings.active_project(), None);
-    let project = uuid::Uuid::new_v4();
-    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let sink = seen.clone();
-    fixture
-        .settings
-        .connect_active_project_changed(move |project| sink.borrow_mut().push(project));
-
-    fixture.settings.set_active_project(Some(project))?;
-    assert_eq!(fixture.settings.active_project(), Some(project));
-    fixture.settings.set_active_project(None)?;
-
-    assert_eq!(fixture.settings.active_project(), None);
-    assert_eq!(fixture.settings.gio().string(keys::ACTIVE_PROJECT), "");
-    assert_eq!(*seen.borrow(), [Some(project), None]);
-    Ok(())
-}
-
-#[glib::async_test]
-async fn an_active_project_that_is_no_id_reads_as_all_connections() -> TestResult {
-    let fixture = Fixture::new()?;
-
-    fixture.settings.gio().set_string(keys::ACTIVE_PROJECT, "not an id")?;
-
-    assert_eq!(fixture.settings.active_project(), None);
     Ok(())
 }
 

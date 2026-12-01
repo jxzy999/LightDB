@@ -94,13 +94,13 @@ extension MainContentCoordinator {
 
     /// Applied filters wait for the schema because no rows have arrived to type their values, and
     /// an untyped value is guessed from its text: `123` goes to a text column as a number, which
-    /// PostgreSQL rejects and MySQL answers by comparing numerically. An engine that defers large
+    /// PostgreSQL rejects and MySQL answers by comparing numerically. An engine that defers binary
     /// values needs the column types to leave them out of the first page.
     func firstLoadNeedsSchemaColumns(for tab: QueryTab, hint: DefaultSortHint) -> Bool {
         wantsDefaultSort(for: tab, hint: hint)
-            || defersLargeValues
+            || defersBinaryValues
             || !tab.columnLayout.hiddenColumns.isEmpty
-            || tab.filterState.isFiltering
+            || tab.filterState.hasAppliedFilters
             || tab.pendingRestoredSort != nil
             || tab.restoredPage != nil
     }

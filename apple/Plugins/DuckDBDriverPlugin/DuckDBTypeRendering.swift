@@ -6,7 +6,7 @@
 import Foundation
 import TableProSQLQuoting
 
-nonisolated enum DuckDBLogicalType: String, CaseIterable, Sendable {
+enum DuckDBLogicalType: String, CaseIterable, Sendable {
     case boolean = "BOOLEAN"
     case tinyint = "TINYINT"
     case smallint = "SMALLINT"
@@ -47,7 +47,7 @@ nonisolated enum DuckDBLogicalType: String, CaseIterable, Sendable {
     var displayName: String { rawValue }
 }
 
-nonisolated extension DuckDBLogicalType {
+extension DuckDBLogicalType {
     static let typesTheValueAPICannotRender: Set<DuckDBLogicalType> = [
         .timestampSeconds,
         .timestampMilliseconds,
@@ -87,7 +87,7 @@ nonisolated extension DuckDBLogicalType {
     }
 }
 
-nonisolated enum DuckDBProjectedQuery {
+enum DuckDBProjectedQuery {
     static func sourceAlias(at index: Int) -> String {
         "c\(index + 1)"
     }

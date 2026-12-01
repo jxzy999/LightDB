@@ -63,15 +63,8 @@ struct ConnectionURLFormatter {
     }
 
     private static func formatDuckDB(_ connection: DatabaseConnection, sshPassword: String?) -> String {
-        let mode = connection.additionalFields["duckdbMode"]
-        if mode == "remote" {
+        if connection.additionalFields["duckdbMode"] == "remote" {
             return formatDuckDBRemote(connection, sshPassword: sshPassword)
-        }
-        // MotherDuck's own connection string, which other DuckDB clients open as is. The token never goes in it.
-        if mode == "motherduck" {
-            let database = (connection.additionalFields["duckdbMotherDuckDatabase"] ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return "md:\(database)"
         }
         let database = connection.additionalFields["duckdbFilePath"].flatMap { $0.isEmpty ? nil : $0 }
             ?? connection.database
@@ -345,11 +338,9 @@ struct ConnectionURLFormatter {
         colorHex(connection.color).map { "statusColor=\($0)" }
     }
 
-    // The stored name, which ConnectionURLParser.environment(named:) reads back in any language.
     private static func envParameter(_ connection: DatabaseConnection) -> String? {
-        let environment = ConnectionEnvironment.stored(in: connection.additionalFields)
-        guard environment != .none else { return nil }
-        return "env=\(environment.rawValue)"
+        guard let tagId = connection.tagIds.first, let tag = TagStorage.shared.tag(for: tagId) else { return nil }
+        return "env=\(formEncode(tag.name))"
     }
 
     // The standard option names, so the URL opens in other MongoDB tools as well as here: the fields, then the typed

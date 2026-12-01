@@ -144,7 +144,7 @@ internal final class SampleDatabaseService {
 
     nonisolated internal static func defaultBaseDirectory() -> URL {
         AppStorageEnvironment.shared.applicationSupportRoot
-            .appendingPathComponent("TablePro", isDirectory: true)
+            .appendingPathComponent("LightDB", isDirectory: true)
             .appendingPathComponent("Samples", isDirectory: true)
     }
 }

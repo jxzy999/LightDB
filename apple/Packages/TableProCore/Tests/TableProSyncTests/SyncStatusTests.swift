@@ -17,8 +17,7 @@ struct SyncStatusTests {
         DisableReason.licenseRequired,
         DisableReason.licenseExpired,
         DisableReason.licenseUnverified,
-        DisableReason.userDisabled,
-        DisableReason.managedPolicy
+        DisableReason.userDisabled
     ])
     func disabledIsNotEnabled(_ reason: DisableReason) {
         #expect(!SyncStatus.disabled(reason).isEnabled)

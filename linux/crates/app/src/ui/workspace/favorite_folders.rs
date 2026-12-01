@@ -11,27 +11,27 @@ use super::WorkspaceShell;
 use crate::i18n::{gettext, gettext_f};
 
 impl WorkspaceShell {
-    pub(crate) fn move_favorite(&self, id: Uuid, folder: Option<Uuid>) {
+    pub(crate) fn move_favorite(&self, id: i64, folder: Option<i64>) {
         self.change_favorites_with(
-            async move |saved| saved.saved_queries().set_folder(id, folder).await,
+            async move |history| history.saved_queries().set_folder(id, folder).await,
             gettext("Could not move that saved query."),
             move_failure_text,
         );
     }
 
     #[cfg(test)]
-    pub(crate) fn create_folder(&self, name: String, parent: Option<Uuid>) {
+    pub(crate) fn create_folder(&self, name: String, parent: Option<i64>) {
         if let Some(connection) = self.front().and_then(|front| front.connection_id()) {
             self.create_folder_for(connection, name, parent);
         }
     }
 
-    fn create_folder_for(&self, connection: Uuid, name: String, parent: Option<Uuid>) {
+    fn create_folder_for(&self, connection: Uuid, name: String, parent: Option<i64>) {
         self.change_favorites_with(
-            async move |saved| {
-                saved
+            async move |history| {
+                history
                     .saved_query_folders()
-                    .create(Some(connection), &name, parent)
+                    .create(connection, &name, parent)
                     .await
                     .map(drop)
             },
@@ -40,28 +40,27 @@ impl WorkspaceShell {
         );
     }
 
-    fn rename_folder(&self, id: Uuid, name: String) {
+    fn rename_folder(&self, id: i64, name: String) {
         self.change_favorites_with(
-            async move |saved| saved.saved_query_folders().rename(id, &name).await,
+            async move |history| history.saved_query_folders().rename(id, &name).await,
             gettext("Could not rename that folder."),
             folder_failure_text,
         );
     }
 
-    pub(crate) fn delete_folder(&self, id: Uuid) {
+    pub(crate) fn delete_folder(&self, id: i64) {
         self.change_favorites_with(
-            async move |saved| saved.saved_query_folders().delete(id).await,
+            async move |history| history.saved_query_folders().delete(id).await,
             gettext("Could not delete that folder."),
             folder_failure_text,
         );
     }
 
     pub(super) fn ask_folder_name(&self, parent: Option<SavedQueryFolder>, rename: Option<SavedQueryFolder>) {
-        // A folder with no connection shows in every connection; one made inside it belongs to this one.
         let Some(connection) = rename
             .as_ref()
             .or(parent.as_ref())
-            .and_then(|folder| folder.connection_id)
+            .map(|folder| folder.connection_id)
             .or_else(|| self.front().and_then(|front| front.connection_id()))
         else {
             return;
@@ -192,7 +191,7 @@ impl WorkspaceShell {
     }
 }
 
-fn destination(folders: &[(Uuid, String)], selected: u32) -> Option<Option<Uuid>> {
+fn destination(folders: &[(i64, String)], selected: u32) -> Option<Option<i64>> {
     if selected == 0 {
         Some(None)
     } else {
@@ -228,15 +227,15 @@ mod tests {
     use crate::ui::session_window::tests::{TestWindow, WAIT};
     use crate::workspace::{answer, visible_alert};
 
-    fn ready(test: &TestWindow) -> tablepro_storage::SavedQueryDatabase {
+    fn ready(test: &TestWindow) -> tablepro_storage::QueryHistory {
         let availability = test.services.history().availability();
         wait_until(WAIT, || availability.borrow().is_ready()).expect("history ready");
         wait_until(WAIT, || test.hold.live() == 0).expect("initial work finished");
-        test.services.history().saved().expect("saved queries")
+        test.services.history().store().expect("history")
     }
 
     fn folders(test: &TestWindow, owner: Uuid) -> Vec<SavedQueryFolder> {
-        let history = test.services.history().saved().expect("saved queries");
+        let history = test.services.history().store().expect("history");
         let task = test
             .services
             .tasks
@@ -255,11 +254,11 @@ mod tests {
         let shell = test.window.shell().expect("shell");
         let (release, released) = tokio::sync::oneshot::channel();
         shell.change_favorites_with(
-            move |saved| async move {
+            move |history| async move {
                 released.await.expect("release write");
-                saved
+                history
                     .saved_query_folders()
-                    .create(Some(owner), "Reports", None)
+                    .create(owner, "Reports", None)
                     .await
                     .map(drop)
             },
@@ -299,7 +298,7 @@ mod tests {
         let saved = folders(&test, owner);
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].name, "Reports");
-        assert_eq!(saved[0].connection_id, Some(owner));
+        assert_eq!(saved[0].connection_id, owner);
     }
 
     #[gtk4::test]
@@ -314,7 +313,7 @@ mod tests {
                     .save(tablepro_storage::saved_queries::NewSavedQuery {
                         name: name.to_owned(),
                         query: "SELECT 1".to_owned(),
-                        connection_id: Some(owner),
+                        connection_id: owner,
                         connection_name: "local".to_owned(),
                     })
                     .await
@@ -326,7 +325,7 @@ mod tests {
         let favorite = before.queries[0].clone();
         let shell = test.window.shell().expect("shell");
         shell.imp().favorites.get().expect("pane").show(before.clone());
-        let history = test.services.history().saved().expect("saved queries");
+        let history = test.services.history().store().expect("history");
         let changes = history.saved_queries().changes();
         shell.ask_folder_for(favorite.clone());
         let dialog = visible_alert(&test.window).expect("move prompt");
@@ -355,17 +354,14 @@ mod tests {
         let owner = test.workspace().connection_id().expect("owner");
         let task = test.services.tasks.spawn_task(async move {
             let folders = history.saved_query_folders();
-            let parent = folders.create(Some(owner), "Reports", None).await.expect("parent");
-            let child = folders
-                .create(Some(owner), "Monthly", Some(parent))
-                .await
-                .expect("child");
+            let parent = folders.create(owner, "Reports", None).await.expect("parent");
+            let child = folders.create(owner, "Monthly", Some(parent)).await.expect("child");
             let saved = history
                 .saved_queries()
                 .save(tablepro_storage::saved_queries::NewSavedQuery {
                     name: "Report".to_owned(),
                     query: "SELECT 1".to_owned(),
-                    connection_id: Some(owner),
+                    connection_id: owner,
                     connection_name: "local".to_owned(),
                 })
                 .await
@@ -400,7 +396,7 @@ mod tests {
         assert_eq!(test.hold.live(), 1);
         wait_until(WAIT, || test.hold.live() == 0).expect("deleted");
         assert!(folders(&test, owner).is_empty());
-        let history = test.services.history().saved().expect("saved queries");
+        let history = test.services.history().store().expect("history");
         let task = test
             .services
             .tasks
@@ -416,14 +412,10 @@ mod tests {
 
     #[test]
     fn a_destination_never_converts_an_invalid_selection_into_the_root() {
-        let (first, second) = (Uuid::from_u128(42), Uuid::from_u128(7));
-        let choices = vec![
-            (first, "/No Folder".to_owned()),
-            (second, "/Reports/Monthly".to_owned()),
-        ];
+        let choices = vec![(42, "/No Folder".to_owned()), (7, "/Reports/Monthly".to_owned())];
         assert_eq!(destination(&choices, 0), Some(None));
-        assert_eq!(destination(&choices, 1), Some(Some(first)));
-        assert_eq!(destination(&choices, 2), Some(Some(second)));
+        assert_eq!(destination(&choices, 1), Some(Some(42)));
+        assert_eq!(destination(&choices, 2), Some(Some(7)));
         assert_eq!(destination(&choices, 3), None);
         assert_eq!(destination(&choices, gtk::INVALID_LIST_POSITION), None);
     }

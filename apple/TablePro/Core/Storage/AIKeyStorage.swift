@@ -1,3 +1,11 @@
+//
+//  AIKeyStorage.swift
+//  TablePro
+//
+//  Keychain storage for AI provider API keys.
+//  Follows ConnectionStorage.swift Keychain pattern.
+//
+
 import Foundation
 import os
 
@@ -12,10 +20,9 @@ final class AIKeyStorage: Sendable {
         self.keychain = keychain
     }
 
-    @discardableResult
-    func saveAPIKey(_ apiKey: String, for providerID: UUID) -> Bool {
+    func saveAPIKey(_ apiKey: String, for providerID: UUID) {
         let key = "com.TablePro.aikey.\(providerID.uuidString)"
-        return keychain.writeString(apiKey, forKey: key)
+        keychain.writeString(apiKey, forKey: key)
     }
 
     func loadAPIKey(for providerID: UUID) -> String? {

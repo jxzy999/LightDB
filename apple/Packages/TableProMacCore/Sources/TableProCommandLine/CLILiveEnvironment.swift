@@ -54,15 +54,15 @@ enum CLILive {
         case .serverTurnedOff?:
             return CLIFailure(
                 .refused,
-                "TablePro's MCP server is turned off, and the tablepro command reaches TablePro through it. Turn it on under Settings > MCP."
+                "LightDB's MCP server is turned off, and the lightdb command reaches LightDB through it. Turn it on under Settings > MCP."
             )
         case .serverFailedToStart?:
             return CLIFailure(
                 .failure,
-                "TablePro's MCP server is on but could not start. Open Settings > MCP in TablePro to see why, then run the command again."
+                "LightDB's MCP server is on but could not start. Open Settings > MCP in LightDB to see why, then run the command again."
             )
         case .launchFailed?, .timeout?, nil:
-            return CLIFailure(.failure, "TablePro did not start its MCP server: \(error.localizedDescription)")
+            return CLIFailure(.failure, "LightDB did not start its MCP server: \(error.localizedDescription)")
         }
     }
 
@@ -107,16 +107,16 @@ enum CLILive {
         do {
             try await openInApp([link], app: target)
         } catch {
-            throw CLIFailure(.failure, "Could not open TablePro to pair: \(error.localizedDescription)")
+            throw CLIFailure(.failure, "Could not open LightDB to pair: \(error.localizedDescription)")
         }
 
         switch await listener.waitForCallback(timeout: pairingTimeout) {
         case .approved(let code):
             return try await CLIServerClient.exchange(code: code, verifier: request.verifier, socketPath: server.socketPath, serverPID: server.serverPID)
         case .denied:
-            throw CLIFailure(.refused, "Pairing was declined in TablePro.")
+            throw CLIFailure(.refused, "Pairing was declined in LightDB.")
         case .failed:
-            throw CLIFailure(.failure, "TablePro could not issue a token for the tablepro command. TablePro shows why; run the command again.")
+            throw CLIFailure(.failure, "LightDB could not issue a token for the lightdb command. LightDB shows why; run the command again.")
         case .ignored, nil:
             throw CLIFailure(.refused, "Pairing was not approved in time.")
         }
@@ -124,12 +124,12 @@ enum CLILive {
 
     static func open(_ targets: [URL], app: CLIHostApp) async throws {
         guard let appURL = app.url else {
-            throw CLIFailure(.failure, "This command runs only from inside TablePro.app, so it cannot tell which TablePro to open.")
+            throw CLIFailure(.failure, "This command runs only from inside LightDB.app, so it cannot tell which LightDB to open.")
         }
         do {
             try await openInApp(targets, app: appURL)
         } catch {
-            throw CLIFailure(.failure, "Could not open TablePro: \(error.localizedDescription)")
+            throw CLIFailure(.failure, "Could not open LightDB: \(error.localizedDescription)")
         }
     }
 
@@ -164,7 +164,7 @@ enum CLILive {
         } catch MCPSocketHttpError.peerChanged {
             throw MCPSocketHttpError.peerChanged
         } catch {
-            throw CLIFailure(.failure, "The local MCP server did not prove it is TablePro: \(error.localizedDescription)")
+            throw CLIFailure(.failure, "The local MCP server did not prove it is LightDB: \(error.localizedDescription)")
         }
         let appPath = MCPHandshakeTrust.executablePath(forPid: handshake.pid)
             .flatMap(MCPHandshakeTrust.appBundleRoot(forExecutable:))

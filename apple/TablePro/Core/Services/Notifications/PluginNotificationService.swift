@@ -132,7 +132,6 @@ final class PluginNotificationService {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.sound = .default
         content.categoryIdentifier = Self.updateFailedCategoryId
         if let pluginId {
             content.userInfo = [Self.pluginIdKey: pluginId]
@@ -166,7 +165,7 @@ final class PluginNotificationService {
 
 extension PluginNotificationService: NotificationHandling {
     func presentationOptions(for notification: UNNotification) -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        [.banner, .list]
     }
 
     func handle(_ response: UNNotificationResponse) {
@@ -174,6 +173,7 @@ extension PluginNotificationService: NotificationHandling {
         guard action == Self.openPluginSettingsActionId || action == UNNotificationDefaultActionIdentifier
         else { return }
         let pluginId = response.notification.request.content.userInfo[Self.pluginIdKey] as? String
-        WindowOpener.shared.openSettings(revealingPlugin: pluginId)
+        PluginsSettingsNavigation.shared.reveal(pluginId: pluginId)
+        WindowOpener.shared.openSettings(tab: .plugins)
     }
 }

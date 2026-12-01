@@ -13,13 +13,12 @@ extension GlobalStateSuites {
             let paneKey = PreferenceKeys.selectedSettingsPane.name
             let storedPane = defaults.string(forKey: paneKey)
             let registry = try OfflineRegistry()
-            let split = SettingsSplitViewController(registryClient: registry.client)
-            let window = NSWindow(contentViewController: split)
+            let panes = SettingsPaneTabViewController(registryClient: registry.client)
+            let window = NSWindow(contentViewController: panes)
             window.isReleasedWhenClosed = false
-            window.setContentSize(SettingsSplitViewController.minimumContentSize)
             defer {
                 window.contentViewController = nil
-                window.orderOut(nil)
+                window.close()
                 if let storedPane {
                     defaults.set(storedPane, forKey: paneKey)
                 } else {
@@ -27,8 +26,7 @@ extension GlobalStateSuites {
                 }
             }
 
-            split.navigate(to: .plugins)
-            window.layoutIfNeeded()
+            panes.select(.plugins)
             try await waitUntil { registry.client.isManifestCurrent }
 
             #expect(registry.requestCount == 1)

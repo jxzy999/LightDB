@@ -26,8 +26,6 @@ struct SingleRunRequest {
     var bypassRowLimit = false
     var anchor: StatementAnchor?
     var install: ResultInstall = .newResult
-    // Sent instead of `sql` with the key bound; `sql` is still what the result, history and a re-read keep.
-    var keyedPage: KeyedPageStatement?
 }
 
 extension QueryExecutionCoordinator {
@@ -76,6 +74,7 @@ extension QueryExecutionCoordinator {
         parent.traceExecutionStarted(traceToken, epoch: run.claim.epoch, isAutoLoad: isAutoLoad)
 
         let statement = resolveStatement(sql: sql, tabType: tab.tabType, bypassLimit: request.bypassRowLimit)
+        let rowCap = statement.rowCap
         let (tableName, isEditable) = parent.resolveTableEditability(tab: tab, sql: sql)
 
         let needsDefinition = parent.tabSessionRegistry.needsDefinition(tabId)
@@ -94,7 +93,7 @@ extension QueryExecutionCoordinator {
         }
         let isTableTab = tab.tabType == .table
         let readsView = tab.tableContext.knowsView(named: tableName)
-        let (grammar, unloadedLayout) = (parent.lexicalGrammar, parent.unloadedValueLayout(for: tab, sql: sql))
+        let (grammar, lengthColumns) = (parent.lexicalGrammar, parent.unloadedValueLengthColumns(for: tab, sql: sql))
         let safeModeIsReadOnly = parent.runsAtReadOnly
         let held = parent.manualCommitRun(skipped: isTableTab || isAutoLoad)
         let bound = request.bound
@@ -112,23 +111,10 @@ extension QueryExecutionCoordinator {
             // A run that ends before it needs the read withdraws from it, as a cancelled open does from its own.
             defer { confirmation?.cancel() }
             let schemaTask = confirmation.map {
-                parent.startSchemaFetch(
-                    tableName, uncached: needsMetadataFetch, isView: readsView, scope: scope,
-                    rereadsDefinition: needsDefinition, columnsFrom: $0
-                )
+                parent.startSchemaFetch(tableName, uncached: needsMetadataFetch, isView: readsView, scope: scope, columnsFrom: $0)
             } ?? parent.startSchemaFetch(
-                tableName, uncached: needsMetadataFetch, isView: readsView, scope: scope,
-                rereadsDefinition: needsDefinition, knownColumns: knownColumns
+                tableName, uncached: needsMetadataFetch, isView: readsView, scope: scope, knownColumns: knownColumns
             )
-
-            let keyedPage = isTableTab
-                ? await parent.confirmedKeyedPage(request.keyedPage, table: tableName, scope: scope)
-                : nil
-            let sent = keyedPage.map { self.resolveStatement(sql: $0.sql, tabType: .table) } ?? statement
-            // The last page has no key, so it goes the way an offset page does.
-            let keyValues = keyedPage.flatMap { $0.keyValues.isEmpty ? nil : $0.keyValues }
-            // A keyed page read backward comes in reverse key order.
-            let reversesRows = keyedPage?.readsBackward == true
 
             let leaseTiming = traceToken == nil ? nil : TableLoadLeaseTiming()
             let fetchBeganAt = ContinuousClock.now
@@ -140,27 +126,26 @@ extension QueryExecutionCoordinator {
                         lease: run.lease
                     ) { [queryExecutor = parent.queryExecutor, manager = parent.services.databaseManager] driver in
                         leaseTiming?.noteQueryStarted()
-                        var fetched = try await held.running([sent.sql], on: driver) {
+                        let fetched = try await held.running([statement.sql], on: driver) {
                             // Before it runs, so a statement that fails or a connection lost under it is still noted.
-                            if !isAutoLoad { await manager.noteSessionStatements([sent.sql], ranOn: driver, scope: scope) }
+                            if !isAutoLoad { await manager.noteSessionStatements([statement.sql], ranOn: driver, scope: scope) }
                             return try await queryExecutor.executeQuery(
                                 driver: driver,
-                                sql: sent.sql,
-                                parameters: bound?.values ?? keyValues?.map { $0 as Any? },
-                                rowCap: sent.rowCap,
+                                sql: statement.sql,
+                                parameters: bound?.values,
+                                rowCap: rowCap,
                                 safeModeIsReadOnly: safeModeIsReadOnly,
                                 capturingOutputInto: isTableTab ? nil : failureOutput
                             )
                         }
                         let edits = isAutoLoad ? nil : await SucceededStatements.single(
-                            sent.sql, scope: scope, databaseType: conn.type, grammar: grammar, ranOn: driver
+                            statement.sql, scope: scope, databaseType: conn.type, grammar: grammar, ranOn: driver
                         )
-                        fetched.foldUnloadedValues(unloadedLayout)
-                        return (reversesRows ? fetched.reversingRows() : fetched, edits)
+                        return (fetched.foldingUnloadedValues(lengthColumns: lengthColumns), edits)
                     }
                 }
                 let fetchEndedAt = ContinuousClock.now
-                if !isAutoLoad { MainContentCoordinator.postStatementRan(sent.sql, on: conn, succeeded: tableEdits) }
+                if !isAutoLoad { MainContentCoordinator.postStatementRan(statement.sql, on: conn, succeeded: tableEdits) }
 
                 guard !Task.isCancelled else {
                     schemaTask?.cancel()
@@ -256,7 +241,6 @@ extension QueryExecutionCoordinator {
                 parent.launchPhase2AfterApply(
                     tableName: tableName,
                     isEditable: isEditable,
-                    isTableTab: isTableTab,
                     tabId: tabId,
                     trigger: trigger,
                     needsMetadataFetch: needsMetadataFetch,
@@ -266,7 +250,7 @@ extension QueryExecutionCoordinator {
                 )
             } catch {
                 schemaTask?.cancel()
-                if !isAutoLoad { MainContentCoordinator.postStatementRan(sent.sql, on: conn) }
+                if !isAutoLoad { MainContentCoordinator.postStatementRan(statement.sql, on: conn) }
                 let judgesFailure = catalogCheck?.awaitsConfirmation == true
                     && !DatabaseCancellationDiagnosis.isCancellation(error) && !Task.isCancelled
                 let confirmedColumns = judgesFailure ? await parent.confirmedColumns(for: catalogCheck, from: confirmation) : nil

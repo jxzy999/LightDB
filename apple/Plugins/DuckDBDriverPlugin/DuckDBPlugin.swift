@@ -12,7 +12,7 @@ import TableProSQLGrammar
 import TableProSQLQuoting
 import TableProSQLVocabulary
 
-nonisolated final class DuckDBPlugin: NSObject, TableProPlugin, DriverPlugin {
+final class DuckDBPlugin: NSObject, TableProPlugin, DriverPlugin {
     static let pluginName = "DuckDB Driver"
     static let pluginVersion = "1.1.0"
     static let pluginDescription = "DuckDB analytical database support"
@@ -36,7 +36,7 @@ nonisolated final class DuckDBPlugin: NSObject, TableProPlugin, DriverPlugin {
     // never dials, and every connection saved before it stores Disabled while Quack uses HTTPS.
     static let supportsSSL = false
     // The app forwards duckdbHost and duckdbPort and rewrites them to the loopback, so every tunnel kind
-    // carries a Remote connection. Local File and MotherDuck have no host field, and the app offers none there.
+    // carries a Remote connection. Local File dials nothing, and the app offers none there.
     static let supportsSSH = true
     // DuckDB has no switch for foreign key checks: `PRAGMA foreign_keys=OFF` is accepted and changes
     // nothing, so a Drop prompt offering to ignore them would add no statement.
@@ -50,8 +50,7 @@ nonisolated final class DuckDBPlugin: NSObject, TableProPlugin, DriverPlugin {
             defaultValue: "local",
             fieldType: .dropdown(options: [
                 ConnectionField.DropdownOption(value: "local", label: String(localized: "Local File")),
-                ConnectionField.DropdownOption(value: "remote", label: String(localized: "Remote (Quack, experimental)")),
-                ConnectionField.DropdownOption(value: "motherduck", label: "MotherDuck")
+                ConnectionField.DropdownOption(value: "remote", label: String(localized: "Remote (Quack, experimental)"))
             ]),
             section: .authentication
         ),
@@ -126,23 +125,6 @@ nonisolated final class DuckDBPlugin: NSObject, TableProPlugin, DriverPlugin {
             section: .authentication,
             visibleWhen: FieldVisibilityRule(fieldId: "duckdbSSLMode", values: [QuackSSLMode.verifyFingerprint.rawValue])
         ),
-        // Not Token: a hidden field keeps its value across a mode switch, which would send a Quack token here.
-        ConnectionField(
-            id: "duckdbMotherDuckToken",
-            label: String(localized: "Access Token"),
-            required: true,
-            fieldType: .secure,
-            section: .authentication,
-            hidesPassword: true,
-            visibleWhen: FieldVisibilityRule(fieldId: "duckdbMode", values: ["motherduck"])
-        ),
-        ConnectionField(
-            id: "duckdbMotherDuckDatabase",
-            label: String(localized: "Database"),
-            placeholder: String(localized: "All databases"),
-            section: .authentication,
-            visibleWhen: FieldVisibilityRule(fieldId: "duckdbMode", values: ["motherduck"])
-        ),
         /// Named for what it does to the file rather than to TablePro, to keep it apart from
         /// Safe Mode's own Read-Only level: that one is a policy this app applies to itself and
         /// can be changed while connected, this one is how the file is opened and is fixed for
@@ -163,7 +145,7 @@ nonisolated final class DuckDBPlugin: NSObject, TableProPlugin, DriverPlugin {
             section: .advanced,
             visibleWhen: FieldVisibilityRule(fieldId: "duckdbMode", values: ["local"])
         ),
-        .attachedDatabases(visibleWhen: FieldVisibilityRule(fieldId: "duckdbMode", values: ["local", "motherduck"]))
+        .attachedDatabases(visibleWhen: FieldVisibilityRule(fieldId: "duckdbMode", values: ["local"]))
     ]
     static let fileExtensions: [String] = DuckDBFileKinds.all
     static let brandColorHex = "#FFD900"
@@ -171,7 +153,6 @@ nonisolated final class DuckDBPlugin: NSObject, TableProPlugin, DriverPlugin {
 
     static let supportsDatabaseSwitching = true
     static let supportsSchemaSwitching = true
-    static let schemaSwitchScopesUnqualifiedNames = true
     static let supportsRoutines = true
     static let databaseGroupingStrategy: GroupingStrategy = .bySchema
     static let defaultSchemaName = "main"
@@ -234,7 +215,7 @@ nonisolated final class DuckDBPlugin: NSObject, TableProPlugin, DriverPlugin {
     }
 }
 
-nonisolated private extension SQLOperatorDescriptor {
+private extension SQLOperatorDescriptor {
     init?(vocabulary entry: SQLEngineVocabulary.Operator) {
         guard let category = Category(rawValue: entry.category),
               let placement = Placement(rawValue: entry.placement) else { return nil }
@@ -250,12 +231,10 @@ nonisolated private extension SQLOperatorDescriptor {
 
 // MARK: - DuckDB Plugin Driver
 
-nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
+final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let config: DriverConnectionConfig
-    private let liveConnection: DuckDBLiveConnectionBox
+    private let liveConnection = DuckDBLiveConnectionBox()
     private let connectionActor: DuckDBConnectionActor
-    // A transfer connection's reads are handed out a batch per pull, so the session sharing its executor runs between.
-    private let pullsReads: Bool
     private let idleReleaseTimer = DuckDBIdleReleaseTimer()
     private let trustBundleFile = DuckDBTrustBundleFile()
     private let stateLock = NSLock()
@@ -304,44 +283,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     init(config: DriverConnectionConfig) {
         self.config = config
-        let liveConnection = DuckDBLiveConnectionBox()
-        self.liveConnection = liveConnection
         self.connectionActor = DuckDBConnectionActor(liveConnection: liveConnection)
-        pullsReads = false
-    }
-
-    private init(
-        config: DriverConnectionConfig,
-        transferOn connectionActor: DuckDBConnectionActor,
-        liveConnection: DuckDBLiveConnectionBox,
-        database: String?,
-        schema: String
-    ) {
-        self.config = config
-        self.liveConnection = liveConnection
-        self.connectionActor = connectionActor
-        pullsReads = true
-        _currentDatabase = database
-        _currentSchema = schema
-    }
-
-    // A driver on a connection of its own to this session's database, for a transfer: open already, on the session's
-    // catalog and schema, and its disconnect ends only that connection.
-    func openTransferDriver() async throws -> DuckDBPluginDriver {
-        let live = DuckDBLiveConnectionBox()
-        let transfer = try await connectionActor.openTransferConnection(liveConnection: live)
-        let (database, schema) = stateLock.withLock { (_currentDatabase, _currentSchema) }
-        if let database, !database.isEmpty {
-            do {
-                _ = try await transfer.executeQuery(DuckDBSchemaQueries.useSchema(schema, in: database))
-            } catch {
-                await transfer.close()
-                throw error
-            }
-        }
-        return DuckDBPluginDriver(
-            config: config, transferOn: transfer, liveConnection: live, database: database, schema: schema
-        )
     }
 
     /// The timer's task holds the connection actor, not the driver, so a driver dropped without
@@ -369,12 +311,8 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     // MARK: - Connection
 
-    private var mode: DuckDBConnectionMode? {
-        DuckDBConnectionMode(fieldValue: config.additionalFields[DuckDBConnectionMode.fieldId])
-    }
-
     private var isRemoteMode: Bool {
-        mode == .remote
+        config.additionalFields["duckdbMode"] == "remote"
     }
 
     private var remoteAlias: String? {
@@ -389,18 +327,10 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     func connect() async throws {
-        switch mode {
-        case .local:
-            try await connectLocal()
-        case .remote:
+        if isRemoteMode {
             try await connectRemote()
-        case .motherDuck:
-            try await connectMotherDuck()
-        case nil:
-            throw DuckDBPluginError.connectionFailed(String(localized: """
-                This connection uses a Connection Type this version of the DuckDB plugin does not have. \
-                Update the DuckDB plugin.
-                """))
+        } else {
+            try await connectLocal()
         }
     }
 
@@ -539,113 +469,6 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
     }
 
-    private func connectMotherDuck() async throws {
-        let plan: MotherDuckConnectPlan
-        do {
-            plan = try MotherDuckConnectPlan(MotherDuckConnectRequest(
-                token: config.additionalFields["duckdbMotherDuckToken"] ?? "",
-                database: config.additionalFields["duckdbMotherDuckDatabase"] ?? ""
-            ))
-        } catch {
-            throw Self.motherDuckConnectFailure(error)
-        }
-        let attempt = DuckDBConnectAttempt(
-            additionalFields: config.additionalFields,
-            interrupt: { [liveConnection] in liveConnection.interrupt() }
-        )
-        let timeoutTask = Task.detached { [attempt] in
-            do {
-                try await ContinuousClock().sleep(until: attempt.deadline)
-            } catch {
-                return
-            }
-            attempt.expire()
-        }
-
-        // As in `connectRemote`: nothing upstream closes a driver whose connect failed.
-        do {
-            try await withTaskCancellationHandler(
-                operation: {
-                    try attempt.check()
-                    try await connectionActor.open(spec: DuckDBOpenSpec(
-                        path: ":memory:", accessMode: .readWrite, allowsPersistentSecrets: false
-                    ))
-                    try attempt.check()
-                    try await enableExtensionAutoloading(during: attempt)
-                    try await QuackExtensionLoader.load(MotherDuckConnectPlan.extensionName) { statement in
-                        try await executeRemoteConnectStatement(statement, during: attempt)
-                    }
-                    for statement in plan.settingStatements {
-                        try await executeRemoteConnectStatement(statement, during: attempt)
-                    }
-                    try await executeRemoteConnectStatement(
-                        MotherDuckConnectPlan.connectionTimeoutStatement(
-                            remaining: ContinuousClock.now.duration(to: attempt.deadline)
-                        ),
-                        during: attempt
-                    )
-                    try await executeRemoteConnectStatement(plan.attachStatement, during: attempt)
-                    let position = try await motherDuckPosition(plan, during: attempt)
-                    try attempt.finish {
-                        stateLock.withLock {
-                            _currentDatabase = position.catalog
-                            _currentSchema = position.schema
-                        }
-                    }
-                },
-                onCancel: {
-                    attempt.cancel()
-                }
-            )
-        } catch {
-            timeoutTask.cancel()
-            let attemptError = attempt.stop()
-            resetCurrentPosition()
-            await connectionActor.close()
-            if attemptError is DuckDBConnectAttemptError {
-                throw DuckDBPluginError.connectionFailed(MotherDuckConnectError.timedOut.localizedDescription)
-            }
-            if let attemptError { throw attemptError }
-            throw Self.motherDuckConnectFailure(error)
-        }
-        timeoutTask.cancel()
-        // After the catalog is current, so a file that fails to attach is a warning, as on a Local File connection.
-        await attachConfiguredDatabases(readOnly: false)
-    }
-
-    // An ATTACH from an in-memory DuckDB leaves the session on memory.
-    private func motherDuckPosition(
-        _ plan: MotherDuckConnectPlan,
-        during attempt: DuckDBConnectAttempt
-    ) async throws -> (catalog: String, schema: String) {
-        if plan.database == nil {
-            do {
-                try await executeRemoteConnectStatement(MotherDuckConnectPlan.useDefaultStatement, during: attempt)
-                let position = try await readPosition()
-                if let named = position.catalog, let catalog = await canonicalCatalogName(matching: named) {
-                    return (catalog, position.schema ?? "main")
-                }
-            } catch {
-                try attempt.check()
-                Self.logger.warning("MotherDuck's default database could not be used: \(error.localizedDescription)")
-            }
-        }
-        let result = try await connectionActor.executeQuery(MotherDuckConnectPlan.motherDuckCatalogsQuery)
-        try attempt.check()
-        let catalogs = result.rows.compactMap { $0[safe: 0]?.asText }
-        guard let catalog = plan.catalogToUse(among: catalogs) else {
-            throw MotherDuckConnectError.noDatabase(name: plan.database)
-        }
-        try await executeRemoteConnectStatement(DuckDBSchemaQueries.useDatabase(catalog), during: attempt)
-        let landedSchema = try? await readPosition().schema
-        return (catalog, landedSchema.flatMap { $0 } ?? "main")
-    }
-
-    private static func motherDuckConnectFailure(_ error: any Error) -> any Error {
-        guard let classified = MotherDuckConnectErrorClassifier.classify(error) else { return error }
-        return DuckDBPluginError.connectionFailed(classified.localizedDescription)
-    }
-
     /// curl's TLS texts name no field, and one of them mentions an SSH key, so they are replaced by
     /// messages that name the SSL Mode, CA Certificate or Certificate Fingerprint to change.
     private static func remoteConnectFailure(_ error: any Error, tunneled: Bool) -> any Error {
@@ -728,16 +551,15 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     private func enableExtensionAutoloading() async {
         do {
-            for statement in DuckDBExtensionPolicy.sessionStatements {
-                try await connectionActor.executeQuery(statement)
-            }
+            try await connectionActor.executeQuery("SET autoinstall_known_extensions=1")
+            try await connectionActor.executeQuery("SET autoload_known_extensions=1")
         } catch {
             Self.logger.warning("Failed to enable DuckDB extension autoloading: \(error.localizedDescription)")
         }
     }
 
     private func enableExtensionAutoloading(during attempt: DuckDBConnectAttempt) async throws {
-        for statement in DuckDBExtensionPolicy.sessionStatements {
+        for statement in ["SET autoinstall_known_extensions=1", "SET autoload_known_extensions=1"] {
             do {
                 try await executeRemoteConnectStatement(statement, during: attempt)
             } catch {
@@ -772,10 +594,10 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     // MARK: - Idle file-lock release
 
     /// Only a file-backed DuckDB database holds a lock worth giving up. `:memory:`, which the
-    /// Quack and MotherDuck modes open, holds none and is destroyed by a close, and the Parquet, CSV and
+    /// remote Quack mode opens, holds none and is destroyed by a close, and the Parquet, CSV and
     /// JSON readers are never written back to.
     private var canReleaseFile: Bool {
-        guard mode == .local else { return false }
+        guard !isRemoteMode else { return false }
         return DuckDBAccessMode.carriesAccessMode(path: resolvedFilePath)
     }
 
@@ -787,7 +609,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     /// The statements that put a reopened session back where it was. Recomputed rather than
     /// appended to, so a session that has switched database a dozen times replays one `USE`.
     private func refreshSessionSetup() async {
-        var statements = DuckDBExtensionPolicy.sessionStatements
+        var statements = ["SET autoinstall_known_extensions=1", "SET autoload_known_extensions=1"]
         let (database, schema, attachSetup) = stateLock.withLock { (_currentDatabase, _currentSchema, _attachSetup) }
         statements += attachSetup
         if let database, !database.isEmpty {
@@ -841,22 +663,12 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     func disconnect() {
-        let closing = beginClose()
-        Task { await closing() }
-    }
-
-    // The disconnect that returns once the file is closed, for a caller that hands the file on next.
-    func close() async {
-        await beginClose()()
-    }
-
-    private func beginClose() -> @Sendable () async -> Void {
         liveConnection.interrupt()
         resetCurrentPosition()
         let actor = connectionActor
         let timer = idleReleaseTimer
         let trustBundle = trustBundleFile.take()
-        return {
+        Task {
             await timer.stop()
             await actor.close()
             // Only once the instance is closed, so no request of it reads a bundle that is gone.
@@ -870,7 +682,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     /// prove that would take the lock straight back off whatever the release handed it to.
     func ping() async throws {
         guard !(await connectionActor.hasReleasedFile) else { return }
-        try await connectionActor.pingQuery()
+        _ = try await connectionActor.pingQuery()
     }
 
     func applyQueryTimeout(_ seconds: Int) async throws {
@@ -883,16 +695,10 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         Self.queryResult(try await connectionActor.executeQuery(query))
     }
 
-    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's checks for one.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
-        guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
-            return Self.queryResult(try await connectionActor.executePrepared(
-                query, parameters: [], isUserStatement: context.isUserStatement
-            ))
-        }
+        guard let reason = DuckDBReadOnlyStatement.reason(for: context) else { return try await execute(query: query) }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: [], byteLimit: context.resultByteLimit, reason: reason,
-            isUserStatement: context.isUserStatement
+            query, parameters: [], byteLimit: context.resultByteLimit, reason: reason
         ))
     }
 
@@ -900,7 +706,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         query: String,
         parameters: [PluginCellValue]
     ) async throws -> PluginQueryResult {
-        Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters, isUserStatement: true))
+        Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters))
     }
 
     func executeParameterized(
@@ -912,7 +718,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             return try await executeParameterized(query: query, parameters: parameters)
         }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: parameters, byteLimit: context.resultByteLimit, reason: reason, isUserStatement: true
+            query, parameters: parameters, byteLimit: context.resultByteLimit, reason: reason
         ))
     }
 
@@ -935,16 +741,13 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
         guard rowCap > 0 else { return nil }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: [], rowCap: rowCap, byteLimit: context.resultByteLimit, reason: reason,
-            isUserStatement: true
+            query, parameters: [], rowCap: rowCap, byteLimit: context.resultByteLimit, reason: reason
         ))
     }
 
     func executeUserQuery(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginQueryResult {
         guard let cap = rowCap, cap > 0 else {
-            return Self.queryResult(try await connectionActor.executePrepared(
-                query, parameters: parameters ?? [], isUserStatement: true
-            ))
+            return Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters ?? []))
         }
         return Self.queryResult(try await connectionActor.executeBounded(query, parameters: parameters ?? [], rowCap: cap))
     }
@@ -960,8 +763,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
         let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
         return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason,
-            isUserStatement: true
+            query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason
         ))
     }
 
@@ -983,7 +785,6 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     // MARK: - Streaming
 
     func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        guard !pullsReads else { return pulledRows(query: query, context: PluginStatementContext()) }
         let actor = connectionActor
 
         return AsyncThrowingStream(bufferingPolicy: .bufferingOldest(DuckDBBoundedStream.bufferedBatches)) { continuation in
@@ -998,7 +799,6 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        guard !pullsReads else { return pulledRows(query: query, context: context) }
         guard let reason = DuckDBReadOnlyStatement.reason(for: context) else { return streamRows(query: query) }
         let actor = connectionActor
         return AsyncThrowingStream(bufferingPolicy: .bufferingOldest(DuckDBBoundedStream.bufferedBatches)) { continuation in
@@ -1010,49 +810,6 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
                 }
             }
         }
-    }
-
-    // The rows a batch per pull, so the connection's executor runs other work between batches. Any other statement on
-    // the connection ends the read.
-    func pulledRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        let cursor = pulledCursor(query: query, context: context) { _, value in value.pluginValue }
-        return AsyncThrowingStream(unfolding: {
-            switch try await cursor.next() {
-            case .header(let header): return .header(header)
-            case .rows(let rows): return .rows(rows)
-            case nil: return nil
-            }
-        })
-    }
-
-    // The same read with each value made by `read` from the chunk in place, so a host that cuts a value for display
-    // never copies the rest of it.
-    func pulledValues<Value: Sendable>(
-        query: String,
-        context: PluginStatementContext,
-        reading read: @escaping DuckDBValueReader<Value>
-    ) -> AsyncThrowingStream<DuckDBPulledElement<Value>, Error> {
-        let cursor = pulledCursor(query: query, context: context, reading: read)
-        return AsyncThrowingStream(unfolding: { try await cursor.next() })
-    }
-
-    private func pulledCursor<Value: Sendable>(
-        query: String,
-        context: PluginStatementContext,
-        reading read: @escaping DuckDBValueReader<Value>
-    ) -> DuckDBPulledRows<Value> {
-        DuckDBPulledRows(
-            actor: connectionActor,
-            query: query,
-            reason: DuckDBReadOnlyStatement.reason(for: context),
-            live: liveConnection,
-            read: read
-        )
-    }
-
-    // Gives up the read `pulledRows` handed out, for a consumer that stopped before its end.
-    func endPulledRows() async {
-        await connectionActor.endPulledRead()
     }
 
     // MARK: - Schema Operations
@@ -1223,12 +980,8 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         DuckDBSchemaQueries.quoteIdentifier(name)
     }
 
-    // DuckDB reads statement text as a C string, which ends at a NUL, so each one is joined in with chr(0).
     func escapeStringLiteral(_ value: String) -> String {
-        guard value.utf8.contains(0) else { return SQLQuoting.stringLiteralBody(value) }
-        return value.unicodeScalars.split(separator: "\0", omittingEmptySubsequences: false)
-            .map { SQLQuoting.stringLiteralBody(String(Substring($0))) }
-            .joined(separator: "'||chr(0)||'")
+        SQLQuoting.stringLiteralBody(value)
     }
 
     func objectCommentStatement(name: String, objectType: String, schema: String?, comment: String?) -> String? {
@@ -1293,8 +1046,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         if let remoteAlias {
             return [remoteAlias]
         }
-        let query = mode == .motherDuck ? DuckDBSchemaQueries.listMotherDuckSessionDatabases : DuckDBSchemaQueries.listDatabases
-        let result = try await execute(query: query)
+        let result = try await execute(query: DuckDBSchemaQueries.listDatabases)
         return result.rows.compactMap { row in
             row[safe: 0]?.asText
         }
@@ -1457,67 +1209,5 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             stmts.append("ALTER TABLE \(qt) ADD PRIMARY KEY (\(cols))")
         }
         return stmts.isEmpty ? nil : stmts
-    }
-}
-
-// The pull side of a read handed out a batch at a time. A stream dropped before its end gives the read up.
-nonisolated private final class DuckDBPulledRows<Value: Sendable>: @unchecked Sendable {
-    private let actor: DuckDBConnectionActor
-    private let query: String
-    private let reason: DuckDBReadOnlyStatement.Reason?
-    private let live: DuckDBLiveConnectionBox
-    private let read: DuckDBValueReader<Value>
-    private let lock = NSLock()
-    private var generation: UInt64?
-    private var ended = false
-
-    init(
-        actor: DuckDBConnectionActor,
-        query: String,
-        reason: DuckDBReadOnlyStatement.Reason?,
-        live: DuckDBLiveConnectionBox,
-        read: @escaping DuckDBValueReader<Value>
-    ) {
-        self.actor = actor
-        self.query = query
-        self.reason = reason
-        self.live = live
-        self.read = read
-    }
-
-    deinit {
-        let open = lock.withLock { ended ? nil : generation }
-        guard let open else { return }
-        let actor = actor
-        Task { await actor.endPulledRead(open) }
-    }
-
-    func next() async throws -> DuckDBPulledElement<Value>? {
-        let actor = actor
-        let live = live
-        let read = read
-        do {
-            return try await withTaskCancellationHandler {
-                if let current = lock.withLock({ generation }) {
-                    guard let rows = try await actor.nextPulledBatch(current, reading: read) else {
-                        markEnded()
-                        return nil
-                    }
-                    return .rows(rows)
-                }
-                let begun = try await actor.beginPulledRead(query, reason: reason)
-                lock.withLock { generation = begun.generation }
-                return .header(begun.header)
-            } onCancel: {
-                live.interrupt()
-            }
-        } catch {
-            markEnded()
-            throw error
-        }
-    }
-
-    private func markEnded() {
-        lock.withLock { ended = true }
     }
 }

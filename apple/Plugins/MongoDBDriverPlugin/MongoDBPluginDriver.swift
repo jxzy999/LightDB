@@ -12,7 +12,6 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
     private let config: DriverConnectionConfig
     private(set) var mongoConnection: MongoDBConnection?
     private var scriptRuntime: MongoScriptRuntime?
-    private let statementTickets = PluginStatementTickets()
     private(set) var currentDb: String
     private let columnKindLock = NSLock()
     private let rawFilterNormalizer = MongoDBRawFilterNormalizer()
@@ -157,17 +156,7 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
         try await execute(query: query, context: PluginStatementContext())
     }
 
-    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
-        guard context.isUserStatement else { return try await run(query, context: context, ticket: nil) }
-        return try await statementTickets.ticketed { try await run(query, context: context, ticket: $0) }
-    }
-
-    private func run(
-        _ query: String,
-        context: PluginStatementContext,
-        ticket: PluginStatementTickets.Ticket?
-    ) async throws -> PluginQueryResult {
         let startTime = Date()
 
         guard let conn = mongoConnection else {
@@ -192,12 +181,11 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
             )
         }
 
-        return try await runScript(trimmed, rowCap: nil, context: context, startTime: startTime, ticket: ticket)
+        return try await runScript(trimmed, rowCap: nil, context: context, startTime: startTime)
     }
 
-    // The user's statements take a ticket. `execute(query:)` takes none: host cleanup after a Stop goes through it.
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
-        try await statementTickets.ticketed { try await run(query, context: PluginStatementContext(), ticket: $0) }
+        try await execute(query: query)
     }
 
     func executeParameterized(
@@ -205,7 +193,7 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
         parameters: [PluginCellValue],
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        try await statementTickets.ticketed { try await run(query, context: context, ticket: $0) }
+        try await execute(query: query, context: context)
     }
 
     func executeUserQuery(
@@ -229,13 +217,10 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
         }
 
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A ping answers it, which changes nothing a Stop has to hold back.
         guard trimmed.lowercased() != "select 1" else {
             return try await execute(query: query, context: context)
         }
-        return try await statementTickets.ticketed { ticket in
-            try await runScript(trimmed, rowCap: rowCap, context: context, startTime: startTime, ticket: ticket)
-        }
+        return try await runScript(trimmed, rowCap: rowCap, context: context, startTime: startTime)
     }
 
     /// Runs one statement of the connection's shell and turns what it evaluated to into a result.
@@ -243,26 +228,19 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
         _ statement: String,
         rowCap: Int?,
         context: PluginStatementContext,
-        startTime: Date,
-        ticket: PluginStatementTickets.Ticket?
+        startTime: Date
     ) async throws -> PluginQueryResult {
         guard let runtime = scriptRuntime else { throw MongoDBPluginError.notConnected }
 
         let ceiling = MongoDBFindLimitPolicy.fetchLimit(parsedLimit: nil, rowCap: rowCap)
         do {
-            let shell = MongoReadTrace.signposter.beginInterval("Shell")
-            let outcome: MongoScriptStatementResult
-            do {
-                defer { MongoReadTrace.signposter.endInterval("Shell", shell) }
-                outcome = try await runtime.evaluate(
-                    statement: MongoShellCommandLine.rewrite(statement),
-                    database: currentDb,
-                    valueCeiling: ceiling,
-                    access: MongoScriptAccess(context),
-                    shell: MongoScriptRuntime.Shell(context),
-                    admit: { [statementTickets] in try statementTickets.admit(ticket) {} }
-                )
-            }
+            let outcome = try await runtime.evaluate(
+                statement: MongoShellCommandLine.rewrite(statement),
+                database: currentDb,
+                valueCeiling: ceiling,
+                access: MongoScriptAccess(context),
+                shell: MongoScriptRuntime.Shell(context)
+            )
             if let switched = outcome.databaseSwitch { currentDb = switched }
             let declared = try await declaredColumns(for: outcome)
             return capToRowCap(
@@ -355,7 +333,7 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
     // MARK: - Query Cancellation
 
     func cancelQuery() throws {
-        statementTickets.stop { scriptRuntime?.cancel() }
+        scriptRuntime?.cancel()
     }
 
     // MARK: - Schema Operations
@@ -1084,8 +1062,6 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
         recordsKinds: Bool = false,
         filteredFields: Set<String> = []
     ) -> PluginQueryResult {
-        let interval = MongoReadTrace.signposter.beginInterval("Build result", "\(read.dictionaries.count) documents")
-        defer { MongoReadTrace.signposter.endInterval("Build result", interval) }
         let documents = read.dictionaries
         if documents.isEmpty {
             return PluginQueryResult(
@@ -1116,7 +1092,7 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
             + unseen.map { declaredTypeName(of: $0, in: declared) }
         let rows = BsonDocumentFlattener.flatten(
             documents: documents, columns: columns, kinds: kinds,
-            representation: uuidRepresentation, stored: read.canonical
+            representation: uuidRepresentation, storedTexts: read.texts
         )
 
         var result = PluginQueryResult(

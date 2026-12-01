@@ -16,7 +16,7 @@ final class GroupStorageTests: XCTestCase {
     private var defaults: UserDefaults!
     private var syncDefaults: UserDefaults!
     private var storage: GroupStorage!
-    private var tracker: SyncJournalRecorder!
+    private var tracker: SyncChangeTracker!
     private var connectionStorage: ConnectionStorage!
     private var connectionFileURL: URL!
     private var appEvents: AppEvents!
@@ -30,11 +30,11 @@ final class GroupStorageTests: XCTestCase {
         syncSuite = try EphemeralDefaults()
         defaults = suite.defaults
         syncDefaults = syncSuite.defaults
-        tracker = SyncJournalRecorder()
+        let metadata = SyncMetadataStorage(userDefaults: syncDefaults)
+        tracker = SyncChangeTracker(metadataStorage: metadata)
         connectionFileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-tests")
-            .appendingPathComponent("group-connections_\(unique)", isDirectory: true)
-            .appendingPathComponent("connections.json")
+            .appendingPathComponent("group-connections_\(unique).json")
         try? FileManager.default.createDirectory(
             at: connectionFileURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -42,7 +42,7 @@ final class GroupStorageTests: XCTestCase {
         connectionStorage = ConnectionStorage(
             fileURL: connectionFileURL,
             userDefaults: defaults,
-            syncJournal: tracker.journal
+            syncTracker: tracker
         )
         appEvents = AppEvents()
         changeCount = 0
@@ -50,14 +50,15 @@ final class GroupStorageTests: XCTestCase {
             self?.changeCount += 1
         }
         storage = GroupStorage(
-            syncJournal: tracker.journal,
+            userDefaults: defaults,
+            syncTracker: tracker,
             connectionStorage: self.connectionStorage,
             appEvents: appEvents
         )
     }
 
     override func tearDown() {
-        try? FileManager.default.removeItem(at: connectionFileURL.deletingLastPathComponent())
+        try? FileManager.default.removeItem(at: connectionFileURL)
         defaults = nil
         syncDefaults = nil
         suite = nil
@@ -264,7 +265,7 @@ final class GroupStorageTests: XCTestCase {
     func testAnIconOnlyEditMarksTheGroupDirtyForSync() throws {
         let group = ConnectionGroup(name: "Prod", color: .red)
         try storage.addGroup(group)
-        tracker.clearDirty(type: .group)
+        tracker.clearAllDirty(.group)
         changeCount = 0
 
         try storage.editGroup(
@@ -273,7 +274,7 @@ final class GroupStorageTests: XCTestCase {
             to: ConnectionGroupFields(name: "Prod", color: .red, iconName: "server.rack")
         )
 
-        XCTAssertTrue(tracker.dirtyIds(for: .group).contains(group.id.uuidString))
+        XCTAssertTrue(tracker.dirtyRecords(for: .group).contains(group.id.uuidString))
         XCTAssertEqual(changeCount, 1)
         var withIcon = group
         withIcon.iconName = "server.rack"
@@ -284,12 +285,12 @@ final class GroupStorageTests: XCTestCase {
     func testAnEditThatChangesNothingWritesNothing() throws {
         let group = ConnectionGroup(name: "Prod", color: .red, iconName: "server.rack")
         try storage.addGroup(group)
-        tracker.clearDirty(type: .group)
+        tracker.clearAllDirty(.group)
         changeCount = 0
 
         try storage.editGroup(id: group.id, from: ConnectionGroupFields(group), to: ConnectionGroupFields(group))
 
-        XCTAssertTrue(tracker.dirtyIds(for: .group).isEmpty)
+        XCTAssertTrue(tracker.dirtyRecords(for: .group).isEmpty)
         XCTAssertEqual(changeCount, 0)
     }
 
@@ -324,7 +325,7 @@ final class GroupStorageTests: XCTestCase {
         synced.name = "Production"
         synced.color = .orange
         synced.parentId = clients.id
-        XCTAssertTrue(storage.saveGroups(storage.loadGroups().map { $0.id == synced.id ? synced : $0 }))
+        _ = storage.applyRemoteGroup(synced)
 
         var edited = opening
         edited.iconName = "flame"
@@ -364,14 +365,14 @@ final class GroupStorageTests: XCTestCase {
 
         let connection = DatabaseConnection(name: "Grouped", groupId: group.id)
         connectionStorage.addConnection(connection)
-        tracker.clearDirty(type: .connection)
+        tracker.clearAllDirty(.connection)
 
         storage.deleteGroup(group)
 
         let reloaded = connectionStorage.loadConnections()
         XCTAssertEqual(reloaded.count, 1)
         XCTAssertNil(reloaded[0].groupId)
-        XCTAssertTrue(tracker.dirtyIds(for: .connection).contains(connection.id.uuidString))
+        XCTAssertTrue(tracker.dirtyRecords(for: .connection).contains(connection.id.uuidString))
     }
 
     // MARK: - Lookup
@@ -404,7 +405,7 @@ final class GroupStorageTests: XCTestCase {
 
         let loaded = storage.loadGroups()
         XCTAssertEqual(loaded.count, 2)
-        // An update does not enforce unique names.
+        // Both now named "Production" — storage doesn't enforce uniqueness on update
         XCTAssertEqual(loaded[0].name, "Production")
         XCTAssertEqual(loaded[1].name, "Production")
     }
@@ -433,6 +434,55 @@ final class GroupStorageTests: XCTestCase {
         XCTAssertEqual(changeCount, 0)
     }
 
+    /// A pull applies one record at a time and raises a single notification for the whole batch,
+    /// so a per-record one here would multiply it by the number of groups that changed.
+    func testApplyingARemoteGroupAnnouncesNothing() {
+        storage.applyRemoteGroup(ConnectionGroup(name: "FromAnotherMac"))
+
+        XCTAssertEqual(changeCount, 0)
+        XCTAssertEqual(storage.loadGroups().count, 1)
+    }
+
+    // MARK: - Remote Apply
+
+    /// A pull carries no dependency order. Judging one record against a graph the rest of the
+    /// batch has not reached yet rooted the moved group for good, and the next push sent that back
+    /// as a revert of a move the user made on the other Mac.
+    func testAReversedHierarchySurvivesArrivingInEitherOrder() throws {
+        let a = ConnectionGroup(name: "A")
+        let b = ConnectionGroup(name: "B", parentId: a.id)
+        try storage.addGroup(a)
+        try storage.addGroup(b)
+
+        var movedA = a
+        movedA.parentId = b.id
+        var rootedB = b
+        rootedB.parentId = nil
+
+        storage.applyRemoteGroup(movedA)
+        storage.applyRemoteGroup(rootedB)
+        XCTAssertFalse(storage.repairHierarchy())
+
+        XCTAssertEqual(storage.group(for: a.id)?.parentId, b.id)
+        XCTAssertNil(storage.group(for: b.id)?.parentId)
+    }
+
+    func testRepairHierarchyRootsAGroupLeftOnACycle() throws {
+        let a = ConnectionGroup(name: "A")
+        let b = ConnectionGroup(name: "B", parentId: a.id)
+        try storage.addGroup(a)
+        try storage.addGroup(b)
+
+        var cyclicA = a
+        cyclicA.parentId = b.id
+        storage.applyRemoteGroup(cyclicA)
+
+        XCTAssertTrue(storage.repairHierarchy())
+        XCTAssertNil(storage.group(for: a.id)?.parentId)
+        XCTAssertNil(storage.group(for: b.id)?.parentId)
+        XCTAssertFalse(storage.repairHierarchy())
+    }
+
     /// The list draws a cycle as two separate roots, so deleting one of them must not take the
     /// other with it, however the raw stored graph reads.
     func testDeletingAGroupLeftOnACycleKeepsTheOtherMember() throws {
@@ -443,11 +493,32 @@ final class GroupStorageTests: XCTestCase {
 
         var cyclicA = a
         cyclicA.parentId = b.id
-        XCTAssertTrue(storage.saveGroups([cyclicA, b]))
+        storage.applyRemoteGroup(cyclicA)
 
         storage.deleteGroup(a)
 
         XCTAssertEqual(storage.loadGroups().map(\.id), [b.id])
+    }
+
+    func testApplyingAnUnchangedRemoteGroupWritesNothing() throws {
+        let group = ConnectionGroup(name: "Shared", color: .green)
+        try storage.addGroup(group)
+        tracker.clearAllDirty(.group)
+
+        XCTAssertEqual(storage.applyRemoteGroup(group), .skipped)
+        XCTAssertTrue(tracker.dirtyRecords(for: .group).isEmpty)
+    }
+
+    func testApplyingANewRemoteGroupReportsItWasWritten() {
+        XCTAssertEqual(storage.applyRemoteGroup(ConnectionGroup(name: "FromAnotherMac")), .applied)
+    }
+
+    /// The pull reads this to decide whether to acknowledge the batch, so a store that refused must
+    /// not answer the same as one that had nothing to do.
+    func testApplyingARemoteGroupOverAnUnreadableStoreReportsFailure() {
+        defaults.set(Data([0x00, 0x01]), forKey: "com.TablePro.groups")
+
+        XCTAssertEqual(storage.applyRemoteGroup(ConnectionGroup(name: "FromAnotherMac")), .failed)
     }
 
     // MARK: - Unreadable Store

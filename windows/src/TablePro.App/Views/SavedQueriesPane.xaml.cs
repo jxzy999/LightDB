@@ -15,30 +15,26 @@ namespace TablePro.App.Views;
 public sealed partial class SavedQueriesPane : UserControl
 {
     private readonly SavedQueries? _store;
-    private readonly Workbench? _workbench;
     private readonly Guid _connectionId;
     private readonly Func<string> _connectionName;
 
     // Folders the user opened, kept across the rebuild each change makes.
-    private readonly HashSet<Guid> _expanded = [];
+    private readonly HashSet<long> _expanded = [];
     private SavedQueryList _list = new([], []);
-    private Guid? _reveal;
+    private long? _reveal;
     private int _reading;
     private int _rebuild;
 
     // Clearing the rows reports them collapsed, which is not the user's doing.
     private bool _rebuilding;
 
-    // Null store: the saved queries' database could not open, so nothing is kept or shown. Null workbench: no Team
-    // Library section.
-    internal SavedQueriesPane(SavedQueries? store, Guid connectionId, Func<string> connectionName, Workbench? workbench)
+    // Null store: the history's database could not open, so nothing is kept or shown.
+    internal SavedQueriesPane(SavedQueries? store, Guid connectionId, Func<string> connectionName)
     {
         InitializeComponent();
         _store = store;
-        _workbench = workbench;
         _connectionId = connectionId;
         _connectionName = connectionName;
-        FollowTeamLibrary();
         if (store is null)
         {
             NewFolderButton.IsEnabled = false;
@@ -386,7 +382,7 @@ public sealed partial class SavedQueriesPane : UserControl
         }
     }
 
-    private async Task MoveAsync(SavedQuery query, Guid? folderId)
+    private async Task MoveAsync(SavedQuery query, long? folderId)
     {
         _reveal = folderId;
         await ChangeAsync(store => store.MoveAsync(query.Id, folderId)).ConfigureAwait(true);
@@ -404,7 +400,7 @@ public sealed partial class SavedQueriesPane : UserControl
     }
 
     // Null parent: a folder at the top level.
-    private async Task NewFolderAsync(Guid? parentId)
+    private async Task NewFolderAsync(long? parentId)
     {
         if (_store is not { } store)
         {

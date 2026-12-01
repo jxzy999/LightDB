@@ -28,7 +28,8 @@ extension DatabaseManager {
         tableName: String,
         objectKind: TableInfo.TableType,
         changes: [SchemaChange],
-        scope: DatabaseScope
+        scope: DatabaseScope,
+        primaryKeySource: PluginPrimaryKeySource? = nil
     ) async throws -> SchemaChangeScript {
         try await withSchemaComposer(scope: scope, route: schemaChangeRoute(for: scope)) { driver, pluginDriver in
             let constraintName = await PrimaryKeyConstraintLookup.constraintName(
@@ -41,6 +42,7 @@ extension DatabaseManager {
                 schema: scope.schema,
                 objectType: objectKind,
                 primaryKeyConstraintName: constraintName,
+                primaryKeySource: primaryKeySource,
                 pluginDriver: pluginDriver
             )
             let statements = try generator.generate(changes: changes)

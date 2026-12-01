@@ -27,8 +27,6 @@ private final class RecordingPresenter: UserNotificationPresenting {
     }
 
     func removeDelivered(identifiers: [String]) { removed.append(contentsOf: identifiers) }
-
-    func deliveredIdentifiers() async -> [String] { [] }
 }
 
 @MainActor
@@ -67,18 +65,6 @@ struct AgentAttentionNotifierTests {
         #expect(request.identifier == AgentAttentionNotifier.identifier(for: session.id))
         #expect(request.content.title == "Production")
         #expect(request.content.body == "The agent is waiting for your answer.")
-    }
-
-    @Test("The notification carries the default sound, so the system Play sound switch decides")
-    func notificationCarriesDefaultSound() async throws {
-        let session = makeSession()
-        session.mark(.waitingOnYou)
-        let notifier = makeNotifier()
-
-        await notifier.statusChanged(session, to: .waitingOnYou)?.value
-
-        let request = try #require(presenter.posted.first)
-        #expect(request.content.sound == .default)
     }
 
     @Test("A failed reply out of sight notifies too")

@@ -1,4 +1,4 @@
-pub(crate) mod a11y;
+mod a11y;
 mod ai_policy;
 pub(crate) mod assistant;
 mod browse_tab;
@@ -41,14 +41,12 @@ mod name_entry;
 mod picker;
 mod plain_toast;
 mod preferences_dialog;
-pub(crate) mod projects;
 mod quick_open;
 mod result_pane;
 pub(crate) mod safe_mode;
 mod saved_queries_dialog;
 mod session_target;
 mod session_window;
-mod setup_guide;
 mod share_dialog;
 mod shell;
 mod source_dialog;
@@ -69,7 +67,7 @@ mod workspace;
 pub(crate) mod write_confirmation;
 
 pub(crate) use menu_label::menu_label;
-pub(crate) use plain_toast::{add_page_toast, plain_toast};
+pub(crate) use plain_toast::plain_toast;
 pub(crate) use preferences_dialog::PreferencesDialog;
 pub(crate) use session_window::{
     LaunchNotice, LibraryEdit, MovedTab, ScriptInput, SessionWindow, SessionWindowInit, SessionWindowInput,

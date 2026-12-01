@@ -1,3 +1,8 @@
+//
+//  AppDelegate.swift
+//  TablePro
+//
+
 import AppKit
 import Combine
 import os
@@ -10,24 +15,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     nonisolated static let lifecycleLogger = Logger(subsystem: "com.TablePro", category: "NativeTabLifecycle")
 
     private var hasRunPostLaunchActivation = false
-    private var pendingQuit: Task<Void, Never>?
+
+    // MARK: - URL & File Open
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         LaunchTracer.shared.mark(.willFinishLaunchingBegan)
-        // Before anything opens the core, so its first line reaches the log.
-        CoreLogBridge.install()
-        // First: the migration below writes the flag that tells an existing install from a new one.
-        AppModule.recordDefaults(
-            in: AppStorageEnvironment.shared.defaults,
-            isExistingInstall: AppSettingsStorage.shared.hasLaunchedBefore()
-        )
         AppSettingsStorage.shared.migrateStartupBehaviorToReopenLastIfNeeded()
         AppSettingsStorage.shared.removeRetiredFieldHeightKeys()
         AIProviderRegistration.registerAll()
-        // Before sync can pull a language change, and not earlier: settings built before the migrations above would miss them.
-        LanguageLaunchState.record()
 
-        // Before any window exists, so the bar is right from the first frame.
+        /// Installed before any window exists, so the bar is correct from the first frame.
+        /// Nothing else owns it now that the app no longer runs a SwiftUI `App`.
         MainMenuBuilder.install(keyboard: AppSettingsManager.shared.keyboard)
         MainMenuBuilder.syncKeyEquivalentsOnKeyWindowChange()
         LaunchTracer.shared.mark(.menuInstalled)
@@ -58,6 +56,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AppLaunchCoordinator.shared.handleReopen(hasVisibleWindows: flag)
     }
 
+    // MARK: - Lifecycle
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         LaunchTracer.shared.mark(.didFinishLaunchingBegan)
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
@@ -65,7 +65,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // AppSettingsManager.init already resolved the theme; only a screenshot run overrides the mode and resolves again.
+        /// `AppSettingsManager.init` has already resolved the theme from these same three values.
+        /// Only a screenshot run overrides the mode, so only a screenshot run resolves it twice.
         if let screenshotMode = ScreenshotEnvironment.appearanceMode {
             let appearanceSettings = AppSettingsManager.shared.appearance
             ThemeEngine.shared.apply(
@@ -77,9 +78,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSWindow.allowsAutomaticWindowTabbing = true
         WindowOpener.shared.setWelcomePresenter { WelcomeWindowController.present() }
-        WindowOpener.shared.setConnectionFormPresenter { ConnectionEditorWindowController.present($0, facet: $1) }
+        WindowOpener.shared.setConnectionFormPresenter { ConnectionFormWindowController.present($0) }
         WindowOpener.shared.setIntegrationsActivityPresenter { IntegrationsActivityWindowController.present() }
-        WindowOpener.shared.setSettingsPresenter { SettingsWindowController.present($0) }
+        WindowOpener.shared.setSettingsPresenter { SettingsWindowController.present(pane: $0) }
+        WindowOpener.shared.setCompareSyncPresenter { CompareSyncWindowController.present(prefillSource: $0) }
         KeyRepeatFilter.shared.install()
         TableClickFocus.shared.install()
         RecentTabSwitcherController.installEditorKeyClaim()
@@ -90,15 +92,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         DatabaseManager.shared.startObservingSystemEvents()
         DatabaseManager.shared.tabStatePersister = SessionTabStatePersister()
 
-        // Not deferred: a launching notification's action arrives as soon as this returns, and these services own its categories.
+        /// A notification the person acted on to launch the app is delivered as soon as
+        /// `applicationDidFinishLaunching` returns, before any window has a frame. Apple documents
+        /// the delegate assignment for that reason, and the two services below own the categories
+        /// `NotificationRouter` looks the action up in, so deferring either drops the action.
         UNUserNotificationCenter.current().delegate = self
         PluginNotificationService.shared.setUp()
         OperationCompletionReporter.shared.setUp()
         AgentAttentionNotifier.shared.setUp()
-        ApprovalRequestNotifier.shared.setUp()
         ChatToolBootstrap.register()
 
-        // Not post-launch work: a crashed run's tunnel still holds its port when a restored connection reconnects.
+        /// Prerequisites for a connection, not post-launch work: a `cloudflared` or
+        /// `cloud-sql-proxy` left behind by a crash still holds its local port, and a restored
+        /// connection reaches `ensureConnected` while intents are routing. Both hop straight off
+        /// the main actor, so starting them here costs the first frame nothing.
         Task { await CloudflareTunnelManager.shared.sweepStalePidsIfNeeded() }
         Task { await CloudSQLProxyManager.shared.sweepStalePidsIfNeeded() }
         Task { await TunnelCommandManager.shared.sweepStalePidsIfNeeded() }
@@ -119,9 +126,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             ShortcutsParameterRefresher.shared.start()
         }
 
-        // Before any intent routes: a launch with `open -g` reaches the gates and may never activate.
-        AccountServices.shared.loadStoredState()
-
         LaunchTracer.shared.mark(.didFinishLaunchingEnded)
         AppLaunchCoordinator.shared.didFinishLaunching()
     }
@@ -129,8 +133,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         runPostLaunchActivationIfNeeded()
         guard !AppStorageEnvironment.shared.isIsolated else { return }
-        SyncProviderCoordinator.shared.syncIfNeeded()
-        AccountServices.shared.applicationDidBecomeActive()
+        SyncCoordinator.shared.syncIfNeeded()
     }
 
     private func runPostLaunchActivationIfNeeded() {
@@ -146,63 +149,45 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ConnectionStorage.shared.moveMongoURISecretsToKeychain()
         ConnectionStorage.shared.keepLocalOnlySecretsOnDeviceIfNeeded()
         FavoriteTablesStorage.shared.migrateSyncIdentityIfNeeded()
-        SoftwareUpdater.shared.start()
-        ManagedPolicyCenter.shared.startMonitoring()
-        // Before the account starts, so a stored key's migration reaches it as a sign-in.
-        Telemetry.shared.start(
-            sharesUsageData: Telemetry.sharesUsageData(
-                setting: AppSettingsManager.shared.generalSlice.publisher.map(\.shareAnalytics).eraseToAnyPublisher(),
-                policy: ManagedPolicyCenter.shared.$snapshot.eraseToAnyPublisher()
-            ),
-            account: AccountServices.shared
-        )
-        AccountServices.shared.start()
-        // Before sync starts, so a profile's provider is the switch's first state.
-        SyncProviderPolicy.shared.start()
-        KeychainProviderFollower.shared.start(host: .shared)
-        SyncProviderCoordinator.shared.start()
-        ProviderMoves.shared.start()
-        SyncApprovalsModel.shared.start()
-        SyncPassFollower.shared.start(host: .shared)
-        ApprovalRequestNotifier.shared.start()
-        // Its gate reads the sign-in the core restores after launch.
-        Task {
-            await AccountServices.shared.waitUntilRestored()
-            LinkedFolderWatcher.shared.start()
-        }
-        TeamLibrary.shared.start()
-        SupportAskCoordinator.shared.start()
+        SyncCoordinator.shared.start()
+        LinkedFolderWatcher.shared.start()
+        TeamLibrarySync.shared.start()
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
         true
     }
 
+    // MARK: - Remote Notifications
+
     func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        SyncProviderCoordinator.shared.pushRegistrationDidFinish(registered: true)
+        SyncCoordinator.shared.pushRegistrationDidFinish(registered: true)
     }
 
     func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
         Self.logger.warning("Push registration failed: \(error.localizedDescription, privacy: .private)")
-        SyncProviderCoordinator.shared.pushRegistrationDidFinish(registered: false)
+        SyncCoordinator.shared.pushRegistrationDidFinish(registered: false)
     }
 
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
-        SyncProviderCoordinator.shared.handleRemoteNotification(userInfo)
+        SyncCoordinator.shared.handleRemoteNotification(userInfo)
     }
 
-    // Unhiding brings windows back with no window notification, and while hidden every window reports invisible.
+    /// Unhiding is the one way a window comes back without any window notification firing, and the
+    /// app reports every window it owns as invisible while it is hidden.
     func applicationDidUnhide(_ notification: Notification) {
         AppActivationPolicyController.shared.reevaluate()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // A Quit chosen again while this one still asks is the same quit.
-        guard pendingQuit == nil else { return .terminateCancel }
-        pendingQuit = Task {
-            defer { pendingQuit = nil }
-            // The commit runs before anything the app could not take back if it stays open.
-            guard let plan = await QuitApproval.approve(), await QuitApproval.commitBeforeQuitting(plan) else {
+        guard let plan = QuitApproval.approve() else {
+            AppRelauncher.shared.terminationWasCancelled()
+            return .terminateCancel
+        }
+
+        Task {
+            // Before anything the app could not take back if it stays open.
+            guard await QuitApproval.commitBeforeQuitting(plan) else {
                 NSApp.reply(toApplicationShouldTerminate: false)
                 AppRelauncher.shared.terminationWasCancelled()
                 return
@@ -214,17 +199,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             await DatabaseManager.shared.runPostDisconnectScriptsBeforeQuit()
             // A Vault lease outlives the app on the server until its TTL, so its database user goes now.
             await VaultDatabaseCredentials.shared.revokeAllLeases()
-            // Once the quit is decided, so a Cancel never waits on it.
-            await SyncProviderCoordinator.shared.flushBeforeQuit()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        ConnectionEditorWindowController.closeAllForTermination()
         SessionRecoveryTracker.saveOnQuit()
-        // Synchronously: an actor hop at terminate may never run, which lost a killed session's last turn.
+        /// Synchronously, because an actor hop at terminate may never be scheduled: a session killed
+        /// mid-reply used to come back with its last turn missing.
         AgentSessionRegistry.shared.persistSynchronouslyForTermination()
         LinkedFolderWatcher.shared.stop()
         SQLFolderWatcher.shared.stop()
@@ -239,6 +222,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func handleSystemDidWake(_ notification: Notification) {
         SQLFolderWatcher.shared.reload()
     }
+
+
+    // MARK: - Window Notifications
 
     @objc func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
@@ -261,9 +247,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             csvLogger.debug("AppDelegate.windowWillClose - non-main window '\(window.identifier?.rawValue ?? "nil", privacy: .public)' closing")
         }
-        // Any window: a machine-started session may show only a settings window, and closing it leaves no UI.
+        /// Any window, not only a primary one: a machine-started session can have nothing on screen
+        /// but a settings window, and closing it leaves the process with no user interface again.
         AppActivationPolicyController.shared.reevaluate(excluding: window)
     }
+
+    // MARK: - Dock Menu
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
@@ -276,7 +265,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         welcomeItem.target = self
         menu.addItem(welcomeItem)
 
-        let connections = ConnectionScope.shared.connections
+        let connections = ConnectionStorage.shared.loadConnections()
         if !connections.isEmpty {
             let connectionsItem = NSMenuItem(title: String(localized: "Open Connection"), action: nil, keyEquivalent: "")
             let submenu = NSMenu()
@@ -327,7 +316,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-// The center hands each callback over exactly once and keeps no reference, so carrying it to the main actor is safe.
+/// Carries a UserNotifications callback from the delegate thread to the main actor.
+/// UNUserNotificationCenter hands each one over exactly once and keeps no reference.
 private struct NotificationDelivery<Payload>: @unchecked Sendable {
     let payload: Payload
     let complete: () -> Void

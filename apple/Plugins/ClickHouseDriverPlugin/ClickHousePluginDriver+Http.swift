@@ -141,14 +141,6 @@ nonisolated extension ClickHousePluginDriver {
     }
 
     private func send(request: URLRequest, session: URLSession) async throws -> (Data, URLResponse) {
-        do {
-            return try await sendOnce(request: request, session: session)
-        } catch let error as URLError where error.code == .cancelled && Task.isCancelled {
-            throw CancellationError()
-        }
-    }
-
-    private func sendOnce(request: URLRequest, session: URLSession) async throws -> (Data, URLResponse) {
         let ownTask = OSAllocatedUnfairLock<URLSessionDataTask?>(initialState: nil)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Data, URLResponse), Error>) in
@@ -171,13 +163,9 @@ nonisolated extension ClickHousePluginDriver {
 
                 ownTask.withLock { $0 = task }
                 self.lock.withLock { self.currentTask = task }
-                // A cancel that came before the task existed found nothing to stop. Cancelled before `resume()`, the
-                // task never sends its request; resumed, it may already have.
-                if Task.isCancelled {
-                    task.cancel()
-                } else {
-                    task.resume()
-                }
+                task.resume()
+                // A cancel that came before the task existed found nothing to stop.
+                if Task.isCancelled { task.cancel() }
             }
         } onCancel: {
             ownTask.withLock { $0 }?.cancel()

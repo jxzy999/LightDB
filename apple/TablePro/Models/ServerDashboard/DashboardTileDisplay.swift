@@ -12,11 +12,11 @@ enum DashboardTileShape: Equatable, Sendable {
     case lineChart(ResultChartConfiguration.Resolved)
 
     /// A line only for a series over time: a numeric first column would chart an id against a count.
-    static func of(columns: [ResultChartColumn], rowCount: Int, chartsAvailable: Bool) -> DashboardTileShape {
+    static func of(columns: [ResultChartColumn], rowCount: Int) -> DashboardTileShape {
         if rowCount == 1, columns.count == 1 {
             return .value
         }
-        guard chartsAvailable, rowCount >= 2, let xColumn = columns.first, xColumn.xAxisKind == .date,
+        guard rowCount >= 2, let xColumn = columns.first, xColumn.xAxisKind == .date,
               let yColumn = columns.dropFirst().first(where: \.supportsY)
         else {
             return .table

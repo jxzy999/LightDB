@@ -532,6 +532,10 @@ internal final class MainSplitViewController: NSSplitViewController {
         /// when the window appears. A repoint cannot be relied on for this: a window opening with
         /// no session repoints from nothing to nothing, which returns before it reaches the toolbar.
         owner.refreshContext(forcing: true)
+        /// The transparency decision reads `window.toolbar?.isVisible`, so a window that gains its
+        /// toolbar after that decision was taken keeps the opaque titlebar chosen for a
+        /// toolbar-less one, over content that is no longer inset below it.
+        (window as? ContentWindow)?.applyTitlebarPolicy()
     }
 
     /// The window's toolbar goes too. Dropping only the owner left the built `NSToolbar` on the
@@ -683,10 +687,8 @@ internal final class MainSplitViewController: NSSplitViewController {
         /// hands one over with a live session and no phase change to follow, so its panes still
         /// held the empty view they were constructed with and the connection opened blank. This
         /// costs a key comparison when nothing has moved, which is what the record is for.
-        let detailHeldKeyboard = detailPaneHoldsKeyboard
         syncSelectedPanes()
         showSelectedPanes()
-        keepKeyboardInDetailPane(detailHeldKeyboard: detailHeldKeyboard)
 
         /// A workspace put into Agent mode while another connection was on screen never reached
         /// the branch that reveals its columns, because that branch only ever touched the selected
@@ -900,11 +902,6 @@ internal final class MainSplitViewController: NSSplitViewController {
         sessionState?.coordinator.commandActions
     }
 
-    // Any hosted connection's actions can ask, since the question covers every connection in the window.
-    var closeQuestionActions: MainContentCommandActions? {
-        commandActions ?? workspaces.workspaces.lazy.compactMap { $0.sessionState?.coordinator.commandActions }.first
-    }
-
     var currentPane: ConnectionWindowPane {
         workspaces.selected?.resolvedPane ?? .unavailable(.notConnected)
     }
@@ -965,20 +962,18 @@ internal final class MainSplitViewController: NSSplitViewController {
     @ViewBuilder
     private func buildDetailView(for workspace: ConnectionWorkspace) -> some View {
         let pane = workspace.resolvedPane
-        // The pane's closures name the id: the workspace retains this tree, so capturing it is a cycle.
-        let connectionId = workspace.connectionId
         if pane == .connecting, let pendingConnection = workspace.connection {
             ConnectingStateView(connection: pendingConnection) { [weak self] in
-                self?.cancelConnectionAttempt(for: connectionId)
+                self?.cancelConnectionAttempt(for: workspace.connectionId)
             }
         } else if case .unavailable(let reason) = pane, let connection = workspace.connection {
             ConnectionUnavailableView(
                 connection: connection,
                 reason: reason,
                 onPrimaryAction: { [weak self] in
-                    self?.performUnavailablePrimaryAction(reason, for: connectionId)
+                    self?.performUnavailablePrimaryAction(reason, for: workspace.connectionId)
                 },
-                onRetry: { [weak self] in self?.reconnectWorkspace(connectionId) },
+                onRetry: { [weak self] in self?.reconnectWorkspace(workspace.connectionId) },
                 onManageConnections: { [weak self] in self?.openConnectionList() }
             )
         } else if pane == .content,
@@ -991,7 +986,7 @@ internal final class MainSplitViewController: NSSplitViewController {
                     ConnectionRecoveryBar(
                         content: ConnectionRecoveryBarContent(connectionName: session.connection.name, progress: recovery)
                     ) { [weak self] in
-                        self?.cancelRecovery(for: connectionId)
+                        self?.cancelRecovery(for: workspace.connectionId)
                     }
                 }
                 MainContentView(
@@ -1112,8 +1107,8 @@ internal final class MainSplitViewController: NSSplitViewController {
     private func windowTitleBinding(for workspace: ConnectionWorkspace) -> Binding<String> {
         Binding(
             get: { [weak self] in self?.windowTitle ?? "" },
-            set: { [weak self, weak workspace] newValue in
-                guard let self, let workspace, self.isShowingBrowseDetail(of: workspace) else { return }
+            set: { [weak self] newValue in
+                guard let self, self.isShowingBrowseDetail(of: workspace) else { return }
                 self.windowTitle = newValue
             }
         )
@@ -1122,8 +1117,8 @@ internal final class MainSplitViewController: NSSplitViewController {
     private func windowSubtitleBinding(for workspace: ConnectionWorkspace) -> Binding<String> {
         Binding(
             get: { [weak self] in self?.windowSubtitle ?? "" },
-            set: { [weak self, weak workspace] newValue in
-                guard let self, let workspace, self.isShowingBrowseDetail(of: workspace) else { return }
+            set: { [weak self] newValue in
+                guard let self, self.isShowingBrowseDetail(of: workspace) else { return }
                 self.windowSubtitle = newValue
             }
         )
@@ -1135,8 +1130,8 @@ internal final class MainSplitViewController: NSSplitViewController {
     private func windowRepresentedURLBinding(for workspace: ConnectionWorkspace) -> Binding<URL?> {
         Binding(
             get: { [weak self] in self?.windowRepresentedURL },
-            set: { [weak self, weak workspace] newValue in
-                guard let self, let workspace, self.isShowingBrowseDetail(of: workspace) else { return }
+            set: { [weak self] newValue in
+                guard let self, self.isShowingBrowseDetail(of: workspace) else { return }
                 self.windowRepresentedURL = newValue
             }
         )

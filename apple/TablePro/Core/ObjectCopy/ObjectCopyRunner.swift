@@ -509,9 +509,7 @@ internal struct ObjectCopyRunner {
     ) async {
         for statement in group.closing {
             do {
-                try await TaskCancellationShield.run {
-                    _ = try await driver.execute(query: statement.sql, context: .hostCleanup)
-                }
+                try await TaskCancellationShield.run { _ = try await driver.execute(query: statement.sql) }
             } catch {
                 logger.error(
                     "Restoring settings after \(group.selection.qualifiedName, privacy: .private(mask: .hash)) failed: \(error.publicLogShape, privacy: .public)"

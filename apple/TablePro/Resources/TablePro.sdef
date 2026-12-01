@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
 
-<dictionary title="TablePro Terminology" xmlns:xi="http://www.w3.org/2003/XInclude">
+<dictionary title="LightDB Terminology" xmlns:xi="http://www.w3.org/2003/XInclude">
 
     <xi:include href="file:///System/Library/ScriptingDefinitions/CocoaStandard.sdef" xpointer="xpointer(/dictionary/suite)"/>
 
-    <suite name="TablePro Suite" code="TPro" description="Connections, tabs and query results.">
+    <suite name="LightDB Suite" code="TPro" description="Connections, tabs and query results.">
 
         <enumeration name="safe mode level" code="TPel" description="How much a write has to clear before it runs.">
             <enumerator name="silent" code="TPm1" description="Writes run without asking."/>
@@ -105,7 +105,7 @@
             </property>
         </record-type>
 
-        <class-extension extends="application" description="TablePro.">
+        <class-extension extends="application" description="LightDB.">
             <cocoa class="NSApplication"/>
             <element type="connection">
                 <cocoa key="scriptConnections"/>

@@ -259,7 +259,8 @@ extension GlobalStateSuites {
 
             fixture.tabManager.mutate(tabId: tab.id) {
                 $0.filterState.filters = [TableFilter(columnName: "email", filterOperator: .equal, value: "jane@example.com")]
-                $0.filterState = $0.filterState.applyingCheckedRows()
+                $0.filterState.commit = .all
+                $0.filterState.adoptAppliedFiltersAsRunning()
             }
             #expect(await loader(1_000) == nil)
         }
@@ -268,10 +269,8 @@ extension GlobalStateSuites {
         func onlyRuleChangesSignalTheSheet() async throws {
             let events = AppEvents()
             let suite = try EphemeralDefaults()
-            let directory = FileManager.default.temporaryDirectory
-                .appendingPathComponent("share-rules-\(UUID().uuidString)", isDirectory: true)
-            let fileURL = directory.appendingPathComponent("connections.json")
-            defer { try? FileManager.default.removeItem(at: directory) }
+            let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("share-rules-\(UUID().uuidString).json")
+            defer { try? FileManager.default.removeItem(at: fileURL) }
             let storage = ConnectionStorage(
                 fileURL: fileURL, userDefaults: suite.defaults, keychain: InMemoryKeychain(), appEvents: events
             )
@@ -364,26 +363,26 @@ extension GlobalStateSuites {
             #expect(shared.rows.first?.last == .text("••••"))
         }
 
-        @Test("A query result cut short shares no total, though the tab holds a count of the table", arguments: [false, true])
-        func queryTabCountIsNotTheTotal(isApproximate: Bool) async throws {
-            let tab = try load(QueryTab(title: "Q", query: "SELECT * FROM users WHERE id < 4", tabType: .query))
+        @Test("A result cut short sends its exact count")
+        func exactCountIsTheTotal() async throws {
+            let tab = try load(QueryTab(title: "Q", query: "SELECT * FROM users", tabType: .query))
+            setPagination(tab.id) {
+                $0.hasMoreRows = true
+                $0.totalRowCount = 500
+                $0.isApproximateRowCount = false
+            }
+            #expect(try await source().totalRowCount == 500)
+        }
+
+        @Test("An estimate above the rows held stands in for the total")
+        func estimateAboveTheRowsIsTheTotal() async throws {
+            let tab = try load(QueryTab(title: "Q", query: "SELECT * FROM users", tabType: .query))
             setPagination(tab.id) {
                 $0.hasMoreRows = true
                 $0.totalRowCount = 10_000
-                $0.isApproximateRowCount = isApproximate
+                $0.isApproximateRowCount = true
             }
-            #expect(try await source().totalRowCount == nil)
-        }
-
-        @Test("A whole query result is its own total, though the tab holds a count of the table")
-        func wholeQueryResultIgnoresTheTableCount() async throws {
-            let tab = try load(QueryTab(title: "Q", query: "SELECT * FROM users WHERE id < 4", tabType: .query))
-            setPagination(tab.id) {
-                $0.hasMoreRows = false
-                $0.totalRowCount = 1_000
-                $0.isApproximateRowCount = false
-            }
-            #expect(try await source().totalRowCount == 3)
+            #expect(try await source().totalRowCount == 10_000)
         }
 
         @Test("More rows than max_rows with no count read only max_rows positions and leave the total unknown")
@@ -466,16 +465,15 @@ private extension AppServices {
             tagStorage: tagStorage,
             sshProfileStorage: sshProfileStorage,
             credentialProfileStorage: credentialProfileStorage,
-            featureAccess: featureAccess,
+            syncMetadataStorage: syncMetadataStorage,
             favoritesExpansionState: favoritesExpansionState,
             linkedFolderWatcher: linkedFolderWatcher,
             queryHistoryManager: queryHistoryManager,
             dateFormattingService: dateFormattingService,
             copilotService: copilotService,
             mcpServerManager: mcpServerManager,
-            syncJournal: syncJournal,
-            welcomeRouter: welcomeRouter,
-            telemetry: telemetry
+            syncTracker: syncTracker,
+            welcomeRouter: welcomeRouter
         )
     }
 }

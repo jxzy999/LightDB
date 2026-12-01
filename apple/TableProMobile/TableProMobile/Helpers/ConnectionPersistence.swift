@@ -19,18 +19,11 @@ struct ConnectionPersistence {
         _ connections: [DatabaseConnection],
         keepingPastedSSHKeys pastedSSHKeys: [UUID: String],
         removingSecrets: Bool = false,
-        removingUnreadable removedIds: Set<UUID> = [],
-        willWrite: (Data) -> Void = { _ in }
+        removingUnreadable removedIds: Set<UUID> = []
     ) throws {
         let encoder = JSONEncoder()
         encoder.userInfo[.deviceLibraryFile] = true
-        try file.save(
-            connections,
-            using: encoder,
-            removingSecrets: removingSecrets,
-            removingUnreadable: removedIds,
-            willWrite: willWrite
-        ) {
+        try file.save(connections, using: encoder, removingSecrets: removingSecrets, removingUnreadable: removedIds) {
             try PastedSSHKeyMigration.libraryFile($0, keeping: pastedSSHKeys)
         }
     }

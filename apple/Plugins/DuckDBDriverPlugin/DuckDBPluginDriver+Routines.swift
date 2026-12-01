@@ -7,7 +7,7 @@ import Foundation
 import TableProDuckDBCore
 import TableProPluginKit
 
-nonisolated extension DuckDBPluginDriver {
+extension DuckDBPluginDriver {
     func fetchRoutines(schema: String?) async throws -> [PluginRoutineInfo] {
         try await DuckDBExportCatalog.routines(catalog: try requireCatalog(), schema: schema, run: catalogRun)
     }

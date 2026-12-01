@@ -4,7 +4,12 @@ import TableProSSHTransport
 import UniformTypeIdentifiers
 
 public extension UTType {
+    #if os(macOS)
+    static let lightDBConnectionShare = UTType(exportedAs: "com.zw.lightDB.connection-share")
+    static let tableproConnectionShare = UTType(importedAs: "com.tablepro.connection-share")
+    #else
     static let tableproConnectionShare = UTType(exportedAs: "com.tablepro.connection-share")
+    #endif
 }
 
 public enum PortableSSLMode: String, Sendable, CaseIterable {

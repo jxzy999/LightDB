@@ -5,11 +5,11 @@
 
 import Foundation
 
-nonisolated internal enum DuckDBConnectAttemptError: Error, Equatable, Sendable {
+internal enum DuckDBConnectAttemptError: Error, Equatable, Sendable {
     case timedOut
 }
 
-nonisolated internal final class DuckDBConnectAttempt: @unchecked Sendable {
+internal final class DuckDBConnectAttempt: @unchecked Sendable {
     internal static let defaultTimeoutMilliseconds = 30_000
 
     private enum State: Equatable {

@@ -6,7 +6,7 @@
 import Combine
 import Foundation
 
-// Reads up to the plan's row limit once the sheet knows it; nil when the result is no longer open.
+// Reads at most the snapshot row limit. A closed result has no rows to share.
 internal typealias ShareResultLoader = @MainActor @Sendable (_ maxRows: Int) async -> ShareResultSource?
 
 // What a Share sheet was opened for: a query, or a query with the result it produced.

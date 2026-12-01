@@ -110,7 +110,10 @@ final class InlineSuggestionManager {
         guard let cursor = controller.cursorPositions.first,
               cursor.range.length == 0 else { return false }
 
-        return textView.textStorage.length > 0
+        let text = textView.string
+        guard (text as NSString).length > 0 else { return false }
+
+        return true
     }
 
     // MARK: - Request

@@ -10,6 +10,6 @@ struct ConnectionEntityQuery: EntityQuery {
     }
 
     func suggestedEntities() async throws -> [ConnectionEntity] {
-        IntentConnectionLoader.suggested().map(ConnectionEntity.init(connection:))
+        IntentConnectionLoader.load().map(ConnectionEntity.init(connection:))
     }
 }

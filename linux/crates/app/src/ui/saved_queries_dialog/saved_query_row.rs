@@ -6,7 +6,6 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 
 use super::SavedQueryObject;
-use uuid::Uuid;
 
 mod imp {
     use super::*;
@@ -18,8 +17,6 @@ mod imp {
         pub name_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub summary_label: TemplateChild<gtk::Label>,
-        #[template_child]
-        pub keyword_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub menu_button: TemplateChild<gtk::MenuButton>,
         pub object: RefCell<Option<SavedQueryObject>>,
@@ -71,9 +68,6 @@ impl SavedQueryRow {
         let summary = object.summary().unwrap_or_default();
         imp.summary_label.set_label(summary);
         imp.summary_label.set_visible(!summary.is_empty());
-        let keyword = object.keyword().unwrap_or_default();
-        imp.keyword_label.set_label(keyword);
-        imp.keyword_label.set_visible(!keyword.is_empty());
         imp.object.replace(Some(object.clone()));
     }
 
@@ -81,13 +75,13 @@ impl SavedQueryRow {
         self.imp().object.replace(None);
     }
 
-    pub(super) fn id(&self) -> Option<Uuid> {
+    pub(super) fn id(&self) -> Option<i64> {
         self.imp().object.borrow().as_ref().and_then(SavedQueryObject::id)
     }
 
     #[cfg(test)]
-    pub(super) fn labels(&self) -> (gtk::Label, gtk::Label, gtk::Label) {
+    pub(super) fn labels(&self) -> (gtk::Label, gtk::Label) {
         let imp = self.imp();
-        (imp.name_label.get(), imp.summary_label.get(), imp.keyword_label.get())
+        (imp.name_label.get(), imp.summary_label.get())
     }
 }

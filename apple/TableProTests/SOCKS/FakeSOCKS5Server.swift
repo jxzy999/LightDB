@@ -42,10 +42,6 @@ final class FakeSOCKS5Server: @unchecked Sendable {
         captured.withLock { $0.connectRequests.last }
     }
 
-    var connectRequests: [ConnectRequest] {
-        captured.withLock { $0.connectRequests }
-    }
-
     var acceptedConnectionCount: Int {
         captured.withLock { $0.acceptedConnectionCount }
     }

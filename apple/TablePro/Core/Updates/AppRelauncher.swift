@@ -36,7 +36,7 @@ final class AppRelauncher {
         },
         commitBeforeQuitting: @escaping @MainActor (QuitPlan) async -> Bool = { await QuitApproval.commitBeforeQuitting($0) },
         reviewUnsavedDocuments: @escaping @MainActor (@escaping @MainActor (Bool) -> Void) -> Void = UnsavedDocumentReview.run,
-        installPendingUpdate: @escaping @MainActor () -> Bool = { SoftwareUpdater.shared.installAndRelaunch() },
+        installPendingUpdate: @escaping @MainActor () -> Bool = { false },
         terminate: @escaping @MainActor () -> Void = { NSApp.terminate(nil) },
         performOutsideTask: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = AppRelauncher.performOnNextRunLoopTurn,
         reopenAfterExit: @escaping @MainActor (_ pid: pid_t, _ bundleURL: URL) throws -> Void = AppRelauncher.reopenAfterExit(pid:bundleURL:)

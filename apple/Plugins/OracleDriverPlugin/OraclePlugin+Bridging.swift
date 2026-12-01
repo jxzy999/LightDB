@@ -4,9 +4,9 @@ import OSLog
 import TableProOracleCore
 import TableProPluginKit
 
-nonisolated private let bridgingLogger = Logger(subsystem: "com.TablePro.OracleDriver", category: "OracleBridging")
+private let bridgingLogger = Logger(subsystem: "com.TablePro.OracleDriver", category: "OracleBridging")
 
-nonisolated struct OraclePluginError: Error, PluginDriverError {
+struct OraclePluginError: Error, PluginDriverError {
     let core: OracleCoreError
 
     var pluginErrorMessage: String {
@@ -14,7 +14,7 @@ nonisolated struct OraclePluginError: Error, PluginDriverError {
     }
 }
 
-nonisolated extension OracleCoreError {
+extension OracleCoreError {
     var asPluginError: Error {
         if case .tlsHandshakeFailed(let kind, let serverMessage) = self {
             return kind.sslHandshakeError(serverMessage: serverMessage)
@@ -23,7 +23,7 @@ nonisolated extension OracleCoreError {
     }
 }
 
-nonisolated extension OracleTLSFailureKind {
+extension OracleTLSFailureKind {
     func sslHandshakeError(serverMessage: String) -> SSLHandshakeError {
         switch self {
         case .clientCertRequired: return .clientCertRequired(serverMessage: serverMessage)
@@ -34,7 +34,7 @@ nonisolated extension OracleTLSFailureKind {
     }
 }
 
-nonisolated extension OracleRawResult {
+extension OracleRawResult {
     func toPluginResult(executionTime: TimeInterval) -> PluginQueryResult {
         let names = columns.map(\.name)
         let typeNames = columns.map(\.typeName)
@@ -50,21 +50,7 @@ nonisolated extension OracleRawResult {
     }
 }
 
-nonisolated extension DriverConnectionConfig {
-    var oracleListenerRedirects: OracleListenerRedirects {
-        OracleListenerRedirects.forDial(
-            throughTunnel: tunneledServerName != nil,
-            openForward: openForward.map { open in
-                { @Sendable host, port in
-                    let endpoint = try await open(host, port)
-                    return (endpoint.host, endpoint.port)
-                }
-            }
-        )
-    }
-}
-
-nonisolated extension SSLConfiguration {
+extension SSLConfiguration {
     func oracleTLSDescription(serverName: String?) -> OracleTLSDescription {
         OracleTLSDescription(
             mode: Self.oracleMode(for: mode),

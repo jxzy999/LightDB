@@ -2,39 +2,22 @@ using Native = TablePro.Interop.Native;
 
 namespace TablePro.Interop;
 
-// FolderId is null at the top level, and a folder the list does not hold reads as the top level too (core ADR 0052).
+// FolderId is null at the top level; Order is dense from 0 within the folder.
 public sealed record SavedQuery(
-    Guid Id,
+    long Id,
     string Name,
     string Sql,
     string? Keyword,
-    Guid? FolderId,
+    long? FolderId,
     long Order,
     DateTimeOffset UpdatedAt);
 
-public sealed record SavedQueryFolder(Guid Id, string Name, Guid? ParentId, long Order);
+public sealed record SavedQueryFolder(long Id, string Name, long? ParentId, long Order);
 
 // Read in one transaction, each list in its place's order.
 public sealed record SavedQueryList(IReadOnlyList<SavedQuery> Queries, IReadOnlyList<SavedQueryFolder> Folders);
 
-// Every saved query and folder the store holds, each with the connection it belongs to, null for one shown everywhere.
-public sealed record StoredSavedQuery(
-    Guid Id,
-    string Name,
-    string Sql,
-    string? Keyword,
-    Guid? ConnectionId,
-    Guid? FolderId,
-    long Order);
-
-public sealed record StoredSavedQueryFolder(Guid Id, string Name, Guid? ConnectionId, Guid? ParentId, long Order);
-
-public sealed record SavedQueryContents(
-    IReadOnlyList<StoredSavedQuery> Queries,
-    IReadOnlyList<StoredSavedQueryFolder> Folders);
-
-// A connection's saved queries and their folders, kept in the saved queries' database (core ADRs 0017 and 0052). The list
-// holds those with no connection too, which show in every connection.
+// A connection's saved queries and their folders, kept in the query history's database (core ADR 0017).
 public sealed class SavedQueries : IDisposable
 {
     private readonly Native.SavedQueryStore _store;
@@ -53,90 +36,64 @@ public sealed class SavedQueries : IDisposable
             .ConfigureAwait(false);
         return new SavedQueryList(
             [.. list.Queries.Select(query => new SavedQuery(
-                Guid.Parse(query.Id),
+                query.Id,
                 query.Name,
                 query.Sql,
                 query.Keyword,
-                Id(query.FolderId),
+                query.FolderId,
                 query.Order,
                 DateTimeOffset.FromUnixTimeMilliseconds(query.UpdatedAtMs)))],
-            [.. list.Folders.Select(folder =>
-                new SavedQueryFolder(Guid.Parse(folder.Id), folder.Name, Id(folder.ParentId), folder.Order))]);
-    }
-
-    // Every connection's, as a publish to a team sends them.
-    public async Task<SavedQueryContents> GetAllAsync()
-    {
-        var contents = await CoreCall.RunAsync(() => _store.Contents()).ConfigureAwait(false);
-        return new SavedQueryContents(
-            [.. contents.Queries.Select(query => new StoredSavedQuery(
-                Guid.Parse(query.Id),
-                query.Name,
-                query.Sql,
-                query.Keyword,
-                Id(query.ConnectionId),
-                Id(query.FolderId),
-                query.Order))],
-            [.. contents.Folders.Select(folder => new StoredSavedQueryFolder(
-                Guid.Parse(folder.Id),
-                folder.Name,
-                Id(folder.ConnectionId),
-                Id(folder.ParentId),
-                folder.Order))]);
+            [.. list.Folders.Select(folder => new SavedQueryFolder(folder.Id, folder.Name, folder.ParentId, folder.Order))]);
     }
 
     // Null when the connection has a query of that name and replace is false; nothing is written then.
-    public async Task<Guid?> SaveAsync(Guid connectionId, string connectionName, string name, string sql, bool replace)
+    public Task<long?> SaveAsync(Guid connectionId, string connectionName, string name, string sql, bool replace)
     {
         ArgumentNullException.ThrowIfNull(connectionName);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(sql);
         var draft = new Native.SavedQueryDraft(connectionId.ToString(), connectionName, name, sql);
-        return Id(await CoreCall.RunAsync(() => _store.Save(draft, replace)).ConfigureAwait(false));
+        return CoreCall.RunAsync(() => _store.Save(draft, replace));
     }
 
-    public Task RenameAsync(Guid id, string name)
+    public Task RenameAsync(long id, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return CoreCall.RunAsync(() => _store.Rename(id.ToString(), name));
+        return CoreCall.RunAsync(() => _store.Rename(id, name));
     }
 
     // By id, so an edit from a list read before a rename elsewhere still changes the query it showed.
-    public Task SetSqlAsync(Guid id, string sql)
+    public Task SetSqlAsync(long id, string sql)
     {
         ArgumentNullException.ThrowIfNull(sql);
-        return CoreCall.RunAsync(() => _store.SetSql(id.ToString(), sql));
+        return CoreCall.RunAsync(() => _store.SetSql(id, sql));
     }
 
     // Null or blank clears it.
-    public Task SetKeywordAsync(Guid id, string? keyword) =>
-        CoreCall.RunAsync(() => _store.SetKeyword(id.ToString(), keyword));
+    public Task SetKeywordAsync(long id, string? keyword) => CoreCall.RunAsync(() => _store.SetKeyword(id, keyword));
 
     // Into the folder, null for the top level, before the query named there or at the end.
-    public Task MoveAsync(Guid id, Guid? folderId, Guid? before = null) =>
-        CoreCall.RunAsync(() => _store.MoveQuery(id.ToString(), folderId?.ToString(), before?.ToString()));
+    public Task MoveAsync(long id, long? folderId, long? before = null) =>
+        CoreCall.RunAsync(() => _store.MoveQuery(id, folderId, before));
 
-    public Task DeleteAsync(Guid id) => CoreCall.RunAsync(() => _store.Delete(id.ToString()));
+    public Task DeleteAsync(long id) => CoreCall.RunAsync(() => _store.Delete(id));
 
-    public async Task<Guid> CreateFolderAsync(Guid connectionId, string name, Guid? parentId)
+    public Task<long> CreateFolderAsync(Guid connectionId, string name, long? parentId)
     {
         ArgumentNullException.ThrowIfNull(name);
-        var id = await CoreCall.RunAsync(() => _store.CreateFolder(connectionId.ToString(), name, parentId?.ToString()))
-            .ConfigureAwait(false);
-        return Guid.Parse(id);
+        return CoreCall.RunAsync(() => _store.CreateFolder(connectionId.ToString(), name, parentId));
     }
 
-    public Task RenameFolderAsync(Guid id, string name)
+    public Task RenameFolderAsync(long id, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return CoreCall.RunAsync(() => _store.RenameFolder(id.ToString(), name));
+        return CoreCall.RunAsync(() => _store.RenameFolder(id, name));
     }
 
-    public Task MoveFolderAsync(Guid id, Guid? parentId) =>
-        CoreCall.RunAsync(() => _store.MoveFolder(id.ToString(), parentId?.ToString()));
+    public Task MoveFolderAsync(long id, long? parentId) => CoreCall.RunAsync(() => _store.MoveFolder(id, parentId));
 
     // The folders inside go too, and every query they held moves to the top level.
-    public Task DeleteFolderAsync(Guid id) => CoreCall.RunAsync(() => _store.DeleteFolder(id.ToString()));
+    public Task DeleteFolderAsync(long id) => CoreCall.RunAsync(() => _store.DeleteFolder(id));
 
     // Its queries, folders and favourite tables and databases, for a connection the user deleted.
     public async Task<long> DeleteForConnectionAsync(Guid connectionId)
@@ -146,6 +103,4 @@ public sealed class SavedQueries : IDisposable
     }
 
     public void Dispose() => _store.Dispose();
-
-    private static Guid? Id(string? id) => id is null ? null : Guid.Parse(id);
 }

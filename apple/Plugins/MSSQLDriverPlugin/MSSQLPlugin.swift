@@ -25,27 +25,15 @@ private extension MSSQLRawCell {
 }
 
 private extension MSSQLRawResult {
-    // Each read row is let go once it is converted, so a buffered result is never held twice at the hand-off.
-    consuming func toPluginResult(executionTime: TimeInterval) -> PluginQueryResult {
-        let columns = columns
-        let affectedRows = affectedRows
-        let isTruncated = isTruncated
-        let note = resultSetsNotShownNote
-        var source = (consume self).rows
-        var rows: [[PluginCellValue]] = []
-        rows.reserveCapacity(source.count)
-        for index in source.indices {
-            rows.append(source[index].map(\.asPluginCell))
-            source[index] = []
-        }
-        return PluginQueryResult(
+    func toPluginResult(executionTime: TimeInterval) -> PluginQueryResult {
+        PluginQueryResult(
             columns: columns.map { $0.name },
             columnTypeNames: columns.map { $0.type.canonicalName },
-            rows: rows,
+            rows: rows.map { row in row.map { $0.asPluginCell } },
             rowsAffected: affectedRows,
             executionTime: executionTime,
             isTruncated: isTruncated,
-            statusMessage: note
+            statusMessage: resultSetsNotShownNote
         )
     }
 
@@ -63,25 +51,14 @@ private extension MSSQLRawResult {
 }
 
 private extension MSSQLBatchReadout {
-    consuming func toPluginBatchResult(
+    func toPluginBatchResult(
         executionTime: TimeInterval,
         binding: MSSQLParameterBatch.BoundBatch?
     ) -> PluginBatchResult {
-        let rowsAffected = rowsAffected
-        let errors = errors.map { $0.pluginBatchError(binding: binding) } + [errorsNotKeptNotice].compactMap { $0 }
-        let resultSetsReadPast = resultSetsReadPast
-        var sets = (consume self).resultSets
-        var converted: [PluginQueryResult] = []
-        converted.reserveCapacity(sets.count)
-        for index in sets.indices {
-            let set = sets[index]
-            sets[index] = MSSQLRawResult(columns: [], rows: [], affectedRows: 0, isTruncated: false)
-            converted.append((consume set).toPluginResult(executionTime: 0))
-        }
-        return PluginBatchResult(
-            resultSets: converted,
+        PluginBatchResult(
+            resultSets: resultSets.map { $0.toPluginResult(executionTime: 0) },
             rowsAffected: rowsAffected,
-            errors: errors,
+            errors: errors.map { $0.pluginBatchError(binding: binding) } + [errorsNotKeptNotice].compactMap { $0 },
             discardedResultSetCount: resultSetsReadPast,
             executionTime: executionTime
         )
@@ -210,9 +187,6 @@ final class MSSQLPlugin: NSObject, TableProPlugin, DriverPlugin {
     // MARK: - UI/Capability Metadata
 
     static let supportsSchemaSwitching = true
-    // The server resolves an unqualified name through the login's default schema, whatever the browsed one is.
-    static let schemaSwitchScopesUnqualifiedNames = false
-    static let urlSchemes: [String] = ["sqlserver", "mssql"]
     static let postConnectActions: [PostConnectAction] = [.selectDatabaseFromLastSession, .selectSchemaFromLastSession]
     static let brandColorHex = "#E34517"
     static let systemDatabaseNames: [String] = ["master", "tempdb", "model", "msdb"]
@@ -546,7 +520,8 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
         let startTime = Date()
         do {
-            return try await conn.executeQuery(query).toPluginResult(executionTime: Date().timeIntervalSince(startTime))
+            let raw = try await conn.executeQuery(query)
+            return raw.toPluginResult(executionTime: Date().timeIntervalSince(startTime))
         } catch let error as MSSQLCoreError {
             throw MSSQLPluginError(coreError: error)
         }
@@ -685,8 +660,8 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
         let startTime = Date()
         do {
-            return try await conn.executeQuery(query, rowCap: rowCap)
-                .toPluginResult(executionTime: Date().timeIntervalSince(startTime))
+            let raw = try await conn.executeQuery(query, rowCap: rowCap)
+            return raw.toPluginResult(executionTime: Date().timeIntervalSince(startTime))
         } catch let error as MSSQLCoreError {
             throw MSSQLPluginError(coreError: error)
         }
@@ -701,12 +676,12 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
         let startTime = Date()
         do {
-            return try await conn.executeBatch(
+            let readout = try await conn.executeBatch(
                 binding?.text ?? query,
                 rowCap: rowCap,
                 countsToSkip: binding?.prependedStatementCount ?? 0
             )
-            .toPluginBatchResult(executionTime: Date().timeIntervalSince(startTime), binding: binding)
+            return readout.toPluginBatchResult(executionTime: Date().timeIntervalSince(startTime), binding: binding)
         } catch let error as MSSQLCoreError {
             throw MSSQLPluginError(coreError: error)
         }

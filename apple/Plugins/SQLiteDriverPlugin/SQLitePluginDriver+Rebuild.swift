@@ -6,7 +6,7 @@
 import Foundation
 import TableProPluginKit
 
-nonisolated extension SQLitePluginDriver {
+extension SQLitePluginDriver {
     // No ALTER TABLE adds or drops a foreign key (3.54), and the save's column edits ride along so one transaction holds both.
     func generateTableRebuildPlan(
         table: String,
@@ -20,6 +20,9 @@ nonisolated extension SQLitePluginDriver {
                   tableName: table,
                   execute: { try await self.execute(query: $0) }
               ) else { return nil }
+        if respecification.primaryKeyColumns?.isEmpty == true, !SQLiteTableDDL.isRowidTable(context.parsed) {
+            throw SQLitePluginError.queryFailed(String(localized: "A WITHOUT ROWID table must keep a primary key. Choose its replacement columns before saving."))
+        }
 
         return SQLiteTableRebuildPlanner.plan(
             tableName: table,

@@ -171,7 +171,7 @@ let package = Package(
         ),
         .target(
             name: "TableProTrinoCore",
-            dependencies: ["TableProSQLGrammar", "TableProSQLQuoting", "TableProTLSClientIdentity", "TableProHTTP"],
+            dependencies: ["TableProSQLGrammar", "TableProSQLQuoting", "TableProTLSClientIdentity"],
             path: "Sources/TableProTrinoCore"
         ),
         .target(
@@ -273,7 +273,7 @@ let package = Package(
         // Reads a .sql file for both apps' imports, so never TableProPluginKit.
         .target(
             name: "TableProSQLFile",
-            dependencies: ["TableProSQLGrammar", "TableProTabularIO", "TableProGzip"],
+            dependencies: ["TableProSQLGrammar", "TableProTabularIO"],
             path: "Sources/TableProSQLFile",
             swiftSettings: pluginCoreSettings
         ),
@@ -324,10 +324,9 @@ let package = Package(
             dependencies: ["TableProTabularIO", "TableProNumberFormatting"],
             path: "Sources/TableProTabular"
         ),
-        // The plugins link the vendored SQLite through CSQLite; the iOS app has no vendored build and uses the SDK's.
         .target(
             name: "TableProSQLiteCore",
-            dependencies: [.target(name: "CSQLite", condition: .when(platforms: [.macOS]))],
+            dependencies: ["CSQLite"],
             path: "Sources/TableProSQLiteCore"
         ),
         // Linked by a plugin bundle, so never TableProPluginKit: the plugin would carry its own copy of PluginKit's types.
@@ -546,7 +545,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TableProSQLFileTests",
-            dependencies: ["TableProSQLFile", "TableProSQLGrammar", "TableProTabularIO", "TableProGzip"],
+            dependencies: ["TableProSQLFile", "TableProSQLGrammar", "TableProTabularIO"],
             path: "Tests/TableProSQLFileTests",
             swiftSettings: pluginCoreSettings
         ),

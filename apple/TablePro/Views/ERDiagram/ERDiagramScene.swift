@@ -9,8 +9,6 @@ struct ERDiagramScene {
     var selectedNodeIds: [UUID] = []
     var selectedEdgeId: UUID?
     var size = CGSize(width: 800, height: 600)
-    // Relationship lines meet the rows of their columns; off, they meet the tables' borders.
-    var connectsColumns = true
 
     var selectedNodeId: UUID? {
         get { selectedNodeIds.last }
@@ -22,10 +20,18 @@ struct ERDiagramScene {
 enum ERDiagramSceneRenderer {
     static let exportPadding: CGFloat = 40
 
-    // A self loop, or a line between stacked tables, bends out past the tables it joins.
+    // A self-referencing table loops out past its trailing edge.
     static func drawnBounds(of scene: ERDiagramScene) -> CGRect {
-        let tables = scene.nodeRects.values.reduce(CGRect.null) { $0.union($1) }
-        return ERDiagramEdgeRenderer.routes(for: scene).reduce(tables) { $0.union($1.bounds) }
+        var bounds = scene.nodeRects.values.reduce(CGRect.null) { $0.union($1) }
+
+        var selfLoopIndex: [UUID: Int] = [:]
+        for edge in scene.edges where CatalogName.same(edge.fromTable, edge.toTable) {
+            guard let nodeId = scene.nodeIndex[CatalogName(edge.fromTable)], let rect = scene.nodeRects[nodeId] else { continue }
+            let index = selfLoopIndex[nodeId, default: 0]
+            selfLoopIndex[nodeId] = index + 1
+            bounds = bounds.union(ERDiagramEdgeRenderer.selfLoopBounds(in: rect, index: index))
+        }
+        return bounds
     }
 
     static func draw(
@@ -33,23 +39,20 @@ enum ERDiagramSceneRenderer {
         palette: ERDiagramPalette,
         dirtyRect: CGRect,
         routes: [ERDiagramEdgeRenderer.Route]? = nil,
-        hoveredEdgeId: UUID? = nil,
         on canvas: some ERDiagramCanvas
     ) {
         ERDiagramEdgeRenderer.drawRoutes(
-            routes ?? ERDiagramEdgeRenderer.routes(for: scene),
+            routes ?? ERDiagramEdgeRenderer.routes(edges: scene.edges, nodeRects: scene.nodeRects, nodeIndex: scene.nodeIndex),
             colors: ERDiagramEdgeRenderer.Colors(
                 stroke: palette.edge,
                 selection: palette.selectionRule,
                 dropped: palette.droppedEdge
             ),
             selectedEdgeId: scene.selectedEdgeId,
-            hoveredEdgeId: hoveredEdgeId,
             dirtyRect: dirtyRect,
             on: canvas
         )
 
-        let relationshipRows = relationshipRows(of: scene, hoveredEdgeId: hoveredEdgeId)
         for node in scene.nodes {
             guard let rect = scene.nodeRects[node.id], rect.intersects(dirtyRect) else { continue }
             ERDiagramNodeRenderer.drawNode(
@@ -57,29 +60,10 @@ enum ERDiagramSceneRenderer {
                 rect: rect,
                 isSelected: scene.selectedNodeIds.contains(node.id),
                 clusterColor: scene.clusterColors[node.id],
-                relationshipRows: relationshipRows[CatalogName(node.tableName)] ?? [:],
                 palette: palette,
                 on: canvas
             )
         }
-    }
-
-    // The columns the hovered and the selected relationship join, on both of its tables.
-    static func relationshipRows(
-        of scene: ERDiagramScene,
-        hoveredEdgeId: UUID?
-    ) -> [CatalogName: [CatalogName: ERRelationshipEmphasis]] {
-        var rows: [CatalogName: [CatalogName: ERRelationshipEmphasis]] = [:]
-        for (id, emphasis) in [(hoveredEdgeId, ERRelationshipEmphasis.hovered), (scene.selectedEdgeId, .selected)] {
-            guard let id, let edge = scene.edges.first(where: { $0.id == id }) else { continue }
-            for column in edge.fromColumns {
-                rows[CatalogName(edge.fromTable), default: [:]][CatalogName(column)] = emphasis
-            }
-            for column in edge.toColumns {
-                rows[CatalogName(edge.toTable), default: [:]][CatalogName(column)] = emphasis
-            }
-        }
-        return rows
     }
 
     // MARK: - Exports

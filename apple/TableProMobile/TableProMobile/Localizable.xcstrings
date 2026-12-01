@@ -420,26 +420,6 @@
         }
       }
     },
-    "%@ · %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · %2$@"
-          }
-        }
-      }
-    },
-    "%@ · Last seen %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · Last seen %2$@"
-          }
-        }
-      }
-    },
     "%@ → %@" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -687,16 +667,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 為唯讀，因此無法新增列。"
-          }
-        }
-      }
-    },
-    "%@ is using %@. Only one app can open a DuckDB file for writing." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ is using %2$@. Only one app can open a DuckDB file for writing."
           }
         }
       }
@@ -1234,9 +1204,6 @@
     "%d line(s) printed" : {
 
     },
-    "%d passwords could not be kept in the Keychain." : {
-
-    },
     "%d row(s) affected" : {
       "localizations" : {
         "ko" : {
@@ -1609,9 +1576,6 @@
     "1 key" : {
 
     },
-    "1 password could not be kept in the Keychain." : {
-
-    },
     "1 row" : {
       "localizations" : {
         "ko" : {
@@ -1661,15 +1625,9 @@
     "60 seconds" : {
 
     },
-    "A .tablepro file from AirDrop, Files, or Mail." : {
-
-    },
     "A check constraint of %@ is not one SQL expression, so it cannot be written." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "A client certificate needs its client key. In the connection's SSL/TLS settings, choose the client key, or clear the client certificate." : {
-
     },
     "A client certificate needs its client key. On the connection's Network tab, choose the client key, or clear the client certificate." : {
 
@@ -1836,12 +1794,6 @@
       }
     },
     "A number in %@ is larger than a 64-bit integer. Write it as a decimal, such as {\"$numberDecimal\": \"12345678901234567890\"}." : {
-
-    },
-    "A project named “%@” already exists." : {
-
-    },
-    "A project shows only its own connections in the list, in search and in Shortcuts." : {
 
     },
     "A query that switches the database is running on this connection. Try again once it ends." : {
@@ -2199,13 +2151,6 @@
         }
       }
     },
-    "Access Token" : {
-
-    },
-    "Access Token is required. Create one in MotherDuck's settings, under Access Tokens." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "Account" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -2271,9 +2216,6 @@
           }
         }
       }
-    },
-    "Actual Plan" : {
-
     },
     "Add" : {
       "localizations" : {
@@ -2392,9 +2334,6 @@
           }
         }
       }
-    },
-    "Add a connection, or move one here from All Connections." : {
-
     },
     "Add a connection, then open the file again." : {
 
@@ -3032,9 +2971,6 @@
     "All connections" : {
 
     },
-    "All Connections" : {
-
-    },
     "All data in \"%@\" will be permanently deleted." : {
       "localizations" : {
         "ko" : {
@@ -3062,9 +2998,6 @@
           }
         }
       }
-    },
-    "All databases" : {
-
     },
     "All filter conditions will be removed." : {
       "localizations" : {
@@ -3137,9 +3070,6 @@
     "Americas" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "An auto-increment column takes its values from a sequence, so it cannot also have a default." : {
-
     },
     "An earlier import made a table named %@ with other columns. Choose another name." : {
 
@@ -3275,9 +3205,6 @@
           }
         }
       }
-    },
-    "Another app is using %@. Only one app can open a DuckDB file for writing." : {
-
     },
     "Another connection closes this one and opens that one with the file." : {
 
@@ -3887,9 +3814,6 @@
         }
       }
     },
-    "Automatic" : {
-
-    },
     "Automatic (%@)" : {
 
     },
@@ -4239,12 +4163,6 @@
       "generatesSymbol" : false
     },
     "BRIN indexes need PostgreSQL 9.5 or later." : {
-
-    },
-    "Bring Your Connections" : {
-
-    },
-    "Bring your connections, or start with a new one." : {
 
     },
     "Broadcast" : {
@@ -4633,9 +4551,6 @@
         }
       }
     },
-    "Certificate Fingerprint" : {
-
-    },
     "Certificate Name Mismatch" : {
 
     },
@@ -4893,9 +4808,6 @@
 
     },
     "Check the server's TLS settings and this connection's SSL Mode." : {
-
-    },
-    "Check the spelling or try a new search." : {
 
     },
     "Check the start URL and SSO Region in this connection's Authentication section." : {
@@ -5235,10 +5147,6 @@
           }
         }
       }
-    },
-    "Choose the client certificate and key in the connection's SSL/TLS settings." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
     },
     "Choose the client certificate and key on the connection's Network tab." : {
       "extractionState" : "manual",
@@ -5852,9 +5760,6 @@
     "Commit the Transaction?" : {
 
     },
-    "Company Server" : {
-
-    },
     "Compress the file using Gzip" : {
 
     },
@@ -6139,13 +6044,6 @@
           }
         }
       }
-    },
-    "Connecting to MotherDuck timed out." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "Connecting to the remote DuckDB database timed out." : {
-
     },
     "Connecting…" : {
       "localizations" : {
@@ -6489,9 +6387,6 @@
         }
       }
     },
-    "Connection Type" : {
-
-    },
     "Connections" : {
       "localizations" : {
         "ko" : {
@@ -6519,9 +6414,6 @@
           }
         }
       }
-    },
-    "Connections from TablePro on your Mac appear here." : {
-
     },
     "Connections from your other devices appear here." : {
       "localizations" : {
@@ -6957,10 +6849,6 @@
         }
       }
     },
-    "Correct the Key Passphrase in the connection's SSL/TLS settings." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "Correct the Key Passphrase on the connection's Network tab." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -7099,9 +6987,6 @@
           }
         }
       }
-    },
-    "Could not confirm the sign-in came from the server TablePro asked. Sign in again." : {
-
     },
     "Could not connect to the database: %@" : {
       "localizations" : {
@@ -7381,9 +7266,6 @@
         }
       }
     },
-    "Could not reach the server. Check your internet connection and try again." : {
-
-    },
     "Could not read %@ from the workbook." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -7415,9 +7297,6 @@
           }
         }
       }
-    },
-    "Could not read the server response. Try again in a moment." : {
-
     },
     "Could not read the settings %@ was created with, so it restores under the dump's SQL mode." : {
 
@@ -7803,9 +7682,6 @@
     "Database & Storage" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "Database Alias" : {
-
     },
     "Database File" : {
       "localizations" : {
@@ -8299,9 +8175,6 @@
         }
       }
     },
-    "Delete “%@”?" : {
-
-    },
     "Delete %d Connections" : {
       "localizations" : {
         "ko" : {
@@ -8477,9 +8350,6 @@
         }
       }
     },
-    "Delete Project…" : {
-
-    },
     "Delete row" : {
       "localizations" : {
         "ko" : {
@@ -8615,9 +8485,6 @@
     "Device" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "Devices" : {
-
     },
     "Diamond" : {
       "extractionState" : "manual",
@@ -8944,9 +8811,6 @@
         }
       }
     },
-    "DuckDB could not allocate a configuration to open the file" : {
-
-    },
     "DuckDB could not install its %@ extension. It downloads the extension from extensions.duckdb.org the first time it connects to a remote database." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -8955,29 +8819,13 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "DuckDB could not load its MotherDuck extension. The first connection downloads it from extensions.duckdb.org and ext.motherduck.com, and every connection checks api.motherduck.com." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "DuckDB could not read the CA Certificate. It reads PEM files only." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "DuckDB could not say whether this session holds a transaction, so the statement did not run." : {
-
-    },
     "DuckDB could not verify the server's certificate. Either no CA it trusts signed it, or it was not issued for this host name. DuckDB checks certificates against /etc/ssl/cert.pem and the CA Certificate, and does not read the macOS keychain, so a CA added in Keychain Access is not trusted." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "DuckDB opened %d catalogs and none of them is current" : {
-
-    },
-    "DuckDB opened the file but reported no catalog to browse" : {
-
-    },
-    "DuckDB reads %lld statements in this text. Run them one at a time." : {
-
     },
     "DuckDB reported: %@" : {
       "extractionState" : "manual",
@@ -9556,10 +9404,6 @@
         }
       }
     },
-    "Enter the Key Passphrase in the connection's SSL/TLS settings." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "Enter the Key Passphrase on the connection's Network tab." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -9649,12 +9493,6 @@
     "Enter the RDS Endpoint in this connection's Authentication section." : {
 
     },
-    "Enter the server details yourself." : {
-
-    },
-    "Enter the server's https address, such as https://tablepro.example.com." : {
-
-    },
     "Enter the start URL and SSO Region in this connection's Authentication section, then sign in." : {
 
     },
@@ -9721,9 +9559,6 @@
           }
         }
       }
-    },
-    "Estimated Plan" : {
-
     },
     "Europe and Africa" : {
       "extractionState" : "manual",
@@ -12717,22 +12552,6 @@
         }
       }
     },
-    "In the connection's SSL/TLS settings, check that the Key under Client Certificates is a valid PEM private key." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "In the connection's SSL/TLS settings, choose the server's CA certificate under Verify Identity or Verify CA. Required (skip verify) also connects, but does not check the certificate." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "In the connection's SSL/TLS settings, set SSL Mode to Disabled." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "In the connection's SSL/TLS settings, set SSL Mode to Verify Identity, or to Required to skip the certificate check." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "In-Memory Database" : {
       "localizations" : {
         "ko" : {
@@ -13253,9 +13072,6 @@
         }
       }
     },
-    "It is signed out of TablePro and frees its slot." : {
-
-    },
     "It never contains a hostname, username, password, query, or any data from your databases. You can change this in Settings." : {
       "localizations" : {
         "ko" : {
@@ -13292,9 +13108,6 @@
 
     },
     "Its connection is not imported." : {
-
-    },
-    "Its connections are kept and move to All Connections." : {
 
     },
     "Its subgroups are deleted too. Their connections move to Ungrouped." : {
@@ -14132,9 +13945,6 @@
         }
       }
     },
-    "Local File" : {
-
-    },
     "Local Network access is required. Open Settings > Privacy & Security > Local Network and turn TablePro on." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -14319,9 +14129,6 @@
     "Mac socket %@" : {
 
     },
-    "macOS %@" : {
-
-    },
     "macOS blocks a library downloaded from the internet. If you trust it, run: xattr -d com.apple.quarantine %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -14385,9 +14192,6 @@
         }
       }
     },
-    "Manage Projects…" : {
-
-    },
     "Manage Storage…" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -14419,9 +14223,6 @@
           }
         }
       }
-    },
-    "Managed by your organization" : {
-
     },
     "Manual" : {
       "localizations" : {
@@ -14938,22 +14739,6 @@
     "More than one row reads as this key, because a SQLite column with no type keeps a number and the same text apart. Change these rows with a query." : {
 
     },
-    "MotherDuck attached no database for this Access Token." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "MotherDuck attached no database named %@." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "MotherDuck did not accept the Access Token. Check that it is complete and has not expired or been revoked." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "MotherDuck does not accept the DuckDB version this plugin uses yet. The connection works once MotherDuck supports that version." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "Mountains" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -15075,9 +14860,6 @@
           }
         }
       }
-    },
-    "Move to Project" : {
-
     },
     "Moves the cursor to the error." : {
 
@@ -15420,12 +15202,6 @@
     "New Jump Host" : {
 
     },
-    "New Project" : {
-
-    },
-    "New Project…" : {
-
-    },
     "New Subfolder" : {
       "localizations" : {
         "ko" : {
@@ -15604,10 +15380,6 @@
         }
       }
     },
-    "no answer within %lld seconds" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "No columns found in the file." : {
 
     },
@@ -15638,9 +15410,6 @@
           }
         }
       }
-    },
-    "No Connections in %@" : {
-
     },
     "No connections match the selected filter." : {
       "extractionState" : "stale",
@@ -15734,9 +15503,6 @@
 
     },
     "No fields found in the file." : {
-
-    },
-    "No file at %@" : {
 
     },
     "No Foreign Keys" : {
@@ -15971,9 +15737,6 @@
         }
       }
     },
-    "No Projects" : {
-
-    },
     "No Referenced Row" : {
       "localizations" : {
         "ko" : {
@@ -16029,9 +15792,6 @@
           }
         }
       }
-    },
-    "No Results in %@" : {
-
     },
     "No row found in %@ where %@ = '%@'" : {
       "localizations" : {
@@ -17158,9 +16918,6 @@
     "Open Table" : {
 
     },
-    "Open the File Read-Only" : {
-
-    },
     "Open this connection in TablePro and connect from there to answer the question." : {
 
     },
@@ -17288,9 +17045,6 @@
         }
       }
     },
-    "Operation not supported" : {
-
-    },
     "Operator" : {
       "localizations" : {
         "ko" : {
@@ -17318,9 +17072,6 @@
           }
         }
       }
-    },
-    "Optional" : {
-
     },
     "Optional, for a single-tenant directory" : {
       "extractionState" : "manual",
@@ -17440,9 +17191,6 @@
           }
         }
       }
-    },
-    "Oracle 11g has no identity columns, so a column cannot be auto-increment." : {
-
     },
     "Oracle returned no definition for view '%@'." : {
 
@@ -18832,15 +18580,6 @@
         }
       }
     },
-    "Project" : {
-
-    },
-    "Projects" : {
-
-    },
-    "Projects Unavailable" : {
-
-    },
     "Prompt at Connect" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -19250,12 +18989,6 @@
           }
         }
       }
-    },
-    "Quit or disconnect the other app, or turn on Open the File Read-Only to join it as a reader." : {
-
-    },
-    "Quit or disconnect the other app, then try again." : {
-
     },
     "Quote" : {
 
@@ -19783,12 +19516,6 @@
         }
       }
     },
-    "Release File Lock" : {
-
-    },
-    "Release the File Lock After (minutes, 0 to keep it)" : {
-
-    },
     "Reload" : {
       "localizations" : {
         "ko" : {
@@ -19820,9 +19547,6 @@
     "Reload the table to see the row as it is now." : {
 
     },
-    "Remote (Quack, experimental)" : {
-
-    },
     "Remove" : {
       "localizations" : {
         "ko" : {
@@ -19850,9 +19574,6 @@
           }
         }
       }
-    },
-    "Remove “%@”?" : {
-
     },
     "Remove from Favorites" : {
       "localizations" : {
@@ -19999,12 +19720,6 @@
       }
     },
     "Rename Folder" : {
-
-    },
-    "Rename Project" : {
-
-    },
-    "Rename…" : {
 
     },
     "Renaming a check constraint needs PostgreSQL 9.2 or later." : {
@@ -20198,9 +19913,6 @@
           }
         }
       }
-    },
-    "Required (skip verify)" : {
-
     },
     "Reset" : {
       "localizations" : {
@@ -21226,9 +20938,6 @@
         }
       }
     },
-    "Search All Connections" : {
-
-    },
     "Search Connections" : {
       "localizations" : {
         "ko" : {
@@ -21510,9 +21219,6 @@
 
     },
     "Semicolon (;)" : {
-
-    },
-    "Send one statement at a time." : {
 
     },
     "Sent to PostHog:" : {
@@ -21874,9 +21580,6 @@
           }
         }
       }
-    },
-    "Setup Guide" : {
-
     },
     "Shadows the SQL keyword '%@'" : {
       "localizations" : {
@@ -22362,22 +22065,10 @@
         }
       }
     },
-    "Sign Out" : {
-
-    },
-    "Sign out first, then sign in to the other account or server." : {
-
-    },
-    "Sign out of TablePro on this device?" : {
-
-    },
     "Sign-In Denied" : {
 
     },
     "Sign-In Timed Out" : {
-
-    },
-    "Signed In As" : {
 
     },
     "Signing the service account token failed." : {
@@ -22480,9 +22171,6 @@
 
     },
     "Some of the file does not read as %@. Choose the encoding it was saved in." : {
-
-    },
-    "Something went wrong (error %d). Try again in a moment." : {
 
     },
     "Sort" : {
@@ -23243,9 +22931,6 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "Start Fresh" : {
-
-    },
     "Start URL" : {
 
     },
@@ -23787,9 +23472,6 @@
         }
       }
     },
-    "Sync waits until you unlock this device. It starts again on its own." : {
-
-    },
     "Sync with iCloud" : {
       "localizations" : {
         "ko" : {
@@ -24080,9 +23762,6 @@
         }
       }
     },
-    "TablePro Account" : {
-
-    },
     "TablePro and the SSH server could not agree on how to encrypt the connection." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -24261,10 +23940,6 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "TablePro could not reach MotherDuck. Check the network connection, then connect again." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "TablePro could not read that file." : {
       "localizations" : {
         "ko" : {
@@ -24297,9 +23972,6 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "TablePro could not read what this connection is holding, so it kept the file." : {
-
-    },
     "TablePro could not read your connection library, so nothing was imported." : {
       "localizations" : {
         "ko" : {
@@ -24327,9 +23999,6 @@
           }
         }
       }
-    },
-    "TablePro could not read your projects. Nothing on this device has been changed." : {
-
     },
     "TablePro could not read your saved connections. Nothing on this device has been changed." : {
       "localizations" : {
@@ -24360,9 +24029,6 @@
       }
     },
     "TablePro could not read your saved queries. Nothing on this device has been changed." : {
-
-    },
-    "TablePro could not save the project. Nothing on this device has been changed." : {
 
     },
     "TablePro could not write the CA bundle DuckDB reads: %@" : {
@@ -25062,13 +24728,6 @@
     "The %d statements before it stay applied." : {
 
     },
-    "The Access Token contains a control character. Copy it again from MotherDuck." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "The account could not be refreshed." : {
-
-    },
     "The action of foreign key %@ cannot be written as SQL." : {
 
     },
@@ -25478,9 +25137,6 @@
     "The condition of index %@ cannot be written as SQL." : {
 
     },
-    "The confirmation in your browser timed out before it was finished. Try again." : {
-
-    },
     "The connection attempt was cancelled." : {
       "localizations" : {
         "ko" : {
@@ -25508,9 +25164,6 @@
           }
         }
       }
-    },
-    "The connection has no current DuckDB catalog to read metadata from" : {
-
     },
     "The connection moved to another database or schema. Choose the row again." : {
 
@@ -25846,12 +25499,6 @@
         }
       }
     },
-    "the database file" : {
-
-    },
-    "The database file is no longer at %@." : {
-
-    },
     "The database had already ended the import's transaction, so none of its rows were kept." : {
 
     },
@@ -25883,10 +25530,6 @@
         }
       }
     },
-    "The database name %@ cannot contain ?, # or a control character." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "The database name is longer than the 128 bytes FreeTDS takes." : {
 
     },
@@ -25903,9 +25546,6 @@
     "The default of column %@ is not one SQL expression, so it cannot be written." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "The devices could not be loaded." : {
-
     },
     "The document changed on the server after it was opened, so nothing was saved. Copy your text, then open it again." : {
 
@@ -26114,10 +25754,6 @@
           }
         }
       }
-    },
-    "the host name could not be resolved" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
     },
     "The IAM Identity Center sign-in on this device has expired." : {
 
@@ -26560,38 +26196,6 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "The Oracle listener redirected the connection to %@, an IP address. Through a tunnel, Verify Identity checks the certificate against a host name. Set SSL Mode to Verify CA for this connection." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "The Oracle listener redirected the connection to %@, which could not be reached." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "The Oracle listener redirected the connection to %@, which expects TLS. Set an SSL mode for this connection." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "The Oracle listener redirected the connection to %@, which the tunnel does not forward. Enter that host and port as this connection's host and port so the tunnel reaches them." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "The Oracle listener redirected the connection to %1$@, and the listener there refused it. %2$@" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "The Oracle listener redirected the connection to %1$@, and the tunnel could not open a forward to it. %2$@" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "The Oracle listener redirected the connection to %1$@, which could not be reached (%2$@)." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "The Oracle listener redirected the connection to an address TablePro could not read." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "The Oracle listener refused the connection (ORA-%ld)." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -26651,14 +26255,6 @@
           }
         }
       }
-    },
-    "The Oracle listeners redirected the connection too many times." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "The Oracle listeners redirected the connection too many times. The last address was %@." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
     },
     "The Oracle server accepted the connection but stopped answering during the login." : {
       "extractionState" : "manual",
@@ -27283,9 +26879,6 @@
     "The server fills in %@, so it cannot be given a value." : {
 
     },
-    "The server is busy. Try again in a few minutes." : {
-
-    },
     "The server is not responding. Check the host and port." : {
       "localizations" : {
         "ko" : {
@@ -27329,13 +26922,6 @@
     "The server offers only MAC algorithms TablePro no longer supports: %@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "The server refused the connection. Check the host and port, and that the Oracle listener is running." : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "The server refused the request. Try again in a moment." : {
-
     },
     "The server requires a client certificate for TLS mutual authentication." : {
       "extractionState" : "manual",
@@ -27619,9 +27205,6 @@
     "The shell would reorder or drop a key inside %@: it lists number-like keys first and drops __proto__. Change this field with a query." : {
 
     },
-    "The sign-in wasn't finished in your browser in time. Try again." : {
-
-    },
     "The socket path contains a control or invisible character." : {
 
     },
@@ -27786,9 +27369,6 @@
     "The statement before it stays applied." : {
 
     },
-    "The statement does not take the values it was given" : {
-
-    },
     "The statement was stopped, and the server rolled back the transaction it ran in. Every change since that transaction began is undone." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -27800,9 +27380,6 @@
     "The string or comment that starts on line %lld is longer than the import reads." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "The structure of a table in an attached database cannot be changed here." : {
-
     },
     "The table \"%@\" and all its data will be permanently deleted." : {
       "localizations" : {
@@ -28049,9 +27626,6 @@
     "This action cannot be undone." : {
 
     },
-    "This address does not answer as a TablePro server. Check it with your administrator." : {
-
-    },
     "This also commits the open transaction, keeping its uncommitted changes." : {
 
     },
@@ -28091,21 +27665,6 @@
           }
         }
       }
-    },
-    "This build of DuckDB does not accept a limit on how deep an expression nests" : {
-
-    },
-    "This build of DuckDB does not accept a read-only access mode" : {
-
-    },
-    "This build of DuckDB does not accept running its tasks on threads TablePro starts" : {
-
-    },
-    "This build of DuckDB does not accept the storage version that keeps files readable by DuckDB 1.x" : {
-
-    },
-    "This build of DuckDB does not accept turning off persistent secrets" : {
-
     },
     "This certificate file needs a password. Certificate files exported without one cannot be read on iOS." : {
       "localizations" : {
@@ -28303,25 +27862,16 @@
     "This connection has an open transaction. Commit or roll it back first." : {
 
     },
-    "This connection has another database attached, which closing the file would detach." : {
-
-    },
     "This connection has open HANDLER cursors, which reconnecting would close." : {
 
     },
     "This connection has prepared statements, which reconnecting would discard." : {
 
     },
-    "This connection has session objects, such as a temporary table, a macro or a prepared statement, which closing the file would delete." : {
-
-    },
     "This connection has session settings changed, which reconnecting would reset." : {
 
     },
     "This connection has session variables set, which reconnecting would clear." : {
-
-    },
-    "This connection has settings that closing the file would reset." : {
 
     },
     "This connection has temporary tables, which reconnecting would delete." : {
@@ -28415,9 +27965,6 @@
 
     },
     "This connection switched database with USE, which reconnecting would undo." : {
-
-    },
-    "This connection uses a Connection Type this version of the DuckDB plugin does not have. Update the DuckDB plugin." : {
 
     },
     "This connection uses a socket on a Mac and cannot be opened on iPhone or iPad." : {
@@ -28735,16 +28282,7 @@
         }
       }
     },
-    "This Device" : {
-
-    },
     "This device cannot check a SQL Server certificate, so it does not connect in this mode. Choose Required to connect without the check." : {
-
-    },
-    "This device has a valid offline file, so it keeps its license slot until the file expires." : {
-
-    },
-    "This device was already removed." : {
 
     },
     "This document has no _id, so it cannot be edited here." : {
@@ -29216,9 +28754,6 @@
         }
       }
     },
-    "This server has no TablePro license installed. Ask your administrator to install one." : {
-
-    },
     "This server is not running in cluster mode. Set Connection Mode to Standalone, or point Cluster mode at a node started with cluster-enabled yes." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -29288,9 +28823,6 @@
       }
     },
     "This server runs Atlas Search but cannot list its search indexes, so one that uses the field cannot be ruled out. Check the collection's search indexes in Atlas, then change the field from a query tab." : {
-
-    },
-    "This server's TablePro license is not valid for this server. Ask your administrator." : {
 
     },
     "This SSH private key belongs to a security key (FIDO), which TablePro on iPhone and iPad cannot sign with." : {
@@ -30359,9 +29891,6 @@
     "Unlock TablePro to add rows to %@." : {
 
     },
-    "Unlock this device to use your TablePro account." : {
-
-    },
     "Unlocked" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -30763,9 +30292,6 @@
         }
       }
     },
-    "Use This Server" : {
-
-    },
     "Username" : {
       "localizations" : {
         "ko" : {
@@ -30821,9 +30347,6 @@
           }
         }
       }
-    },
-    "Using another app? Import its connections in TablePro on your Mac, then sync them here with iCloud." : {
-
     },
     "UTF-8 via Latin 1" : {
       "localizations" : {
@@ -30940,9 +30463,6 @@
     "Values a spreadsheet would read as formulas, written with a leading single quote: %lld. Turn off Sanitize formula-like values to export them unchanged." : {
 
     },
-    "Values cut to Excel's limit of 32,767 characters: %lld. Export as CSV to keep them whole." : {
-
-    },
     "Values of type %@ can't be written." : {
 
     },
@@ -30989,13 +30509,7 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "Verify CA needs a CA certificate. In the connection's SSL/TLS settings, choose the CA certificate that signed the server's certificate, or set SSL Mode to Verify Identity." : {
-
-    },
     "Verify CA needs a CA certificate. On the connection's Network tab, choose the CA certificate that signed the server's certificate, or set SSL Mode to Verify Identity." : {
-
-    },
-    "Verify Fingerprint" : {
 
     },
     "Verify Fingerprint needs the server's Certificate Fingerprint. Run quack_server_list() on the server to read it." : {
@@ -31619,21 +31133,6 @@
         }
       }
     },
-    "You were signed out because the server changed." : {
-
-    },
-    "You were signed out because the server no longer accepts this sign-in. Sign in again." : {
-
-    },
-    "You were signed out because this device was removed from your account." : {
-
-    },
-    "You were signed out. Sign in again." : {
-
-    },
-    "Your account has end-to-end keys, so a device is removed from TablePro on a Mac or PC that holds them, in its end-to-end encryption settings." : {
-
-    },
     "Your account is not allowed to read the source of %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -31721,36 +31220,6 @@
       }
     },
     "Your Mac reaches the SSH server through these hosts from its ~/.ssh/config, and this device dials the same route with its own keys. Changing the SSH server or jump hosts above replaces it." : {
-
-    },
-    "Your organization manages iCloud sync for TablePro." : {
-
-    },
-    "Your organization manages which server TablePro signs in to." : {
-
-    },
-    "Your organization turned off iCloud sync for TablePro." : {
-
-    },
-    "Your organization turned off usage data for TablePro." : {
-
-    },
-    "Your organization's server does not take this request." : {
-
-    },
-    "Your organization's server." : {
-
-    },
-    "Your organization's TablePro license expired on %@. Ask your administrator to renew it." : {
-
-    },
-    "Your organization's TablePro server, if it runs one. Ask your administrator for its address." : {
-
-    },
-    "Your plan's devices are all in use. Remove one in Devices to use this device." : {
-
-    },
-    "Your TablePro account could not open on this device." : {
 
     }
   },

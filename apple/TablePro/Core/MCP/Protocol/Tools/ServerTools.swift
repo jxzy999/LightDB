@@ -185,7 +185,7 @@ public struct StopServerSessionTool: MCPToolImplementation {
         )
 
         let settings = await services.settingsProvider()
-        let scope = try await services.connectionBridge.resolveStatementScope(
+        let scope = try await services.connectionBridge.resolveScope(
             connectionId: connectionId,
             database: nil,
             schema: nil

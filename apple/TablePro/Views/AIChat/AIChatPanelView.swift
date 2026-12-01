@@ -1,5 +1,13 @@
+//
+//  AIChatPanelView.swift
+//  TablePro
+//
+//  AI chat panel view - right-side panel for conversing with AI about database queries.
+//
+
 import SwiftUI
 
+/// AI chat panel displayed alongside the main editor content
 struct AIChatPanelView: View {
     @ObservedObject private var slashCommandStorage = CustomSlashCommandStorage.shared
 
@@ -10,14 +18,15 @@ struct AIChatPanelView: View {
     var editorSnapshot: (() -> AssistantEditorSnapshot)?
 
     @ObservedObject var viewModel: AIChatViewModel
-    // A reading measure in the window's content column, where filling it would run a line the whole window wide.
+    /// Fills its column in the trailing pane, and takes a reading measure in the window's content
+    /// column, where filling it would run a line the whole width of the window.
     var contentWidth: ChatContentWidth = .pane
-    @ObservedObject private var aiSettings = AppSettingsManager.shared.aiSlice
+    @ObservedObject private var settingsManager = AppSettingsManager.shared
     @ObservedObject private var copilotService = CopilotService.shared
     @StateObject private var mentionState = MentionPopoverState()
 
     private var hasConfiguredProvider: Bool {
-        aiSettings.value.hasActiveProvider
+        settingsManager.ai.hasActiveProvider
     }
 
     // Only a card a turn still waits on may take Return and Escape.
@@ -66,7 +75,7 @@ struct AIChatPanelView: View {
             viewModel.connection = connection
         }
         .task(id: ModelListTrigger(
-            sources: aiSettings.value.providers.map(AIModelListSource.init(config:)),
+            sources: settingsManager.ai.providers.map(AIModelListSource.init(config:)),
             savedRevision: viewModel.providerSettingsRevision,
             isCopilotRunning: copilotService.status == .running
         )) {
@@ -89,6 +98,8 @@ struct AIChatPanelView: View {
             Text(String(localized: "Your database schema and query data will be sent to the AI provider for analysis. Allow for this connection?"))
         }
     }
+
+    // MARK: - Empty States
 
     private var emptyState: some View {
         EmptyStateView(
@@ -137,6 +148,8 @@ struct AIChatPanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    // MARK: - Error Banner
+
     private func errorBanner(_ message: String) -> some View {
         PaneNoticeBar(
             severity: .warning,
@@ -162,6 +175,8 @@ struct AIChatPanelView: View {
         .paneBarBackground()
     }
 
+    // MARK: - Input Area
+
     private var inputArea: some View {
         VStack(spacing: 0) {
             Divider()
@@ -176,7 +191,7 @@ struct AIChatPanelView: View {
                 }
 
                 let acceptsImages = viewModel.activeProviderSupportsImages
-                let highlightEnabled = aiSettings.value.composerHighlightEnabled
+                let highlightEnabled = settingsManager.ai.composerHighlightEnabled
                 ChatComposerDraftReader(draft: viewModel.composerDraft) { text in
                     composer(text: text, acceptsImages: acceptsImages, highlightEnabled: highlightEnabled)
                 }
@@ -190,13 +205,14 @@ struct AIChatPanelView: View {
                     sendOrStopButton
                 }
             }
-            // Capped before the padding, so the composer's leading edge lines up with the transcript's first character.
+            /// Capped before the padding, the way the transcript above it is, so the composer's
+            /// leading edge lines up with the first character of the conversation.
             .chatColumn(contentWidth)
             .padding(8)
         }
     }
 
-    // Built by the draft reader on each keystroke, so it takes what it shows rather than looking it up again.
+    /// Built by the draft reader on each keystroke, so it takes what it shows rather than looking it up again.
     private func composer(text: Binding<String>, acceptsImages: Bool, highlightEnabled: Bool) -> some View {
         ChatComposerView(
             text: text,
@@ -225,7 +241,7 @@ struct AIChatPanelView: View {
             },
             highlightEnabled: highlightEnabled,
             onToggleHighlight: {
-                aiSettings.value.composerHighlightEnabled.toggle()
+                settingsManager.ai.composerHighlightEnabled.toggle()
             }
         )
     }
@@ -244,8 +260,16 @@ struct AIChatPanelView: View {
     }
 
     private var modeMenu: some View {
-        Menu {
-            Picker(String(localized: "Mode"), selection: $aiSettings.value.chatMode) {
+        let binding = Binding<AIChatMode>(
+            get: { settingsManager.ai.chatMode },
+            set: { newValue in
+                var settings = settingsManager.ai
+                settings.chatMode = newValue
+                settingsManager.ai = settings
+            }
+        )
+        return Menu {
+            Picker(String(localized: "Mode"), selection: binding) {
                 ForEach(AIChatMode.allCases) { mode in
                     Label(mode.displayName, systemImage: mode.symbolName)
                         .tag(mode)
@@ -255,8 +279,8 @@ struct AIChatPanelView: View {
             .labelsHidden()
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: aiSettings.value.chatMode.symbolName)
-                Text(aiSettings.value.chatMode.displayName)
+                Image(systemName: settingsManager.ai.chatMode.symbolName)
+                Text(settingsManager.ai.chatMode.displayName)
                     .lineLimit(1)
             }
             .font(.caption)
@@ -265,7 +289,7 @@ struct AIChatPanelView: View {
         .menuStyle(.button)
         .buttonStyle(.borderless)
         .fixedSize()
-        .help(aiSettings.value.chatMode.helpText)
+        .help(settingsManager.ai.chatMode.helpText)
     }
 
     @ViewBuilder
@@ -301,21 +325,16 @@ struct AIChatPanelView: View {
     // No frame and no .fixedSize(): a 44-character model name held a fixed-size button at 339 pt, 85 pt past a 240 pt pane (macOS 27).
     @ViewBuilder
     private var modelPicker: some View {
-        let providers = aiSettings.value.providers
+        let providers = settingsManager.ai.providers
         if providers.isEmpty {
             EmptyView()
         } else {
-            let activeProvider = aiSettings.value.activeProvider
+            let activeProvider = settingsManager.ai.activeProvider
             let selectedProviderId = viewModel.selectedProviderId ?? activeProvider?.id
             let selectedProvider = providers.first(where: { $0.id == selectedProviderId }) ?? activeProvider
             let resolvedModel = viewModel.selectedModel ?? selectedProvider?.model ?? ""
             let label = selectedProvider.map { provider in
-                resolvedModel.isEmpty
-                    ? provider.displayName
-                    : AIChatModelMenu.label(
-                        for: resolvedModel,
-                        in: viewModel.availableModels[provider.id] ?? []
-                    )
+                resolvedModel.isEmpty ? provider.displayName : resolvedModel
             } ?? String(localized: "Select Model")
             let icon = selectedProvider?.icon ?? BrandIcon(slug: nil, fallbackSystemImage: "cpu")
 
@@ -416,7 +435,8 @@ struct AIChatPanelView: View {
                 Section(String(localized: "Custom")) {
                     ForEach(customCommands) { command in
                         Button {
-                            pick(command)
+                            updateContext()
+                            Task { await viewModel.runCustomSlashCommand(command) }
                         } label: {
                             if command.description.isEmpty {
                                 Text("/\(command.name)")
@@ -446,22 +466,17 @@ struct AIChatPanelView: View {
         selectedProviderId: UUID?,
         selectedModel: String
     ) -> some View {
-        let isSelectedProvider = provider.id == selectedProviderId
-        let models = AIChatModelMenu.entries(
-            listed: viewModel.availableModels[provider.id] ?? [],
-            saved: provider.model,
-            selected: isSelectedProvider ? selectedModel : nil
-        )
-        let titles = AIChatModelMenu.titles(for: models)
+        let fallback = provider.model.isEmpty ? [] : [provider.model]
+        let cached = viewModel.availableModels[provider.id] ?? []
+        let models = cached.isEmpty ? fallback : cached
 
         if models.count > 1 {
             Section(provider.displayName) {
-                ForEach(models) { model in
+                ForEach(models, id: \.self) { model in
                     modelButton(
                         provider: provider,
                         model: model,
-                        title: titles[model.id] ?? model.label,
-                        isSelected: isSelectedProvider && model.id == selectedModel
+                        isSelected: provider.id == selectedProviderId && model == selectedModel
                     )
                 }
             }
@@ -469,8 +484,7 @@ struct AIChatPanelView: View {
             modelButton(
                 provider: provider,
                 model: single,
-                title: titles[single.id] ?? single.label,
-                isSelected: isSelectedProvider && single.id == selectedModel,
+                isSelected: provider.id == selectedProviderId && single == selectedModel,
                 showProviderPrefix: true
             )
         }
@@ -478,23 +492,24 @@ struct AIChatPanelView: View {
 
     private func modelButton(
         provider: AIProviderConfig,
-        model: AIModelInfo,
-        title: String,
+        model: String,
         isSelected: Bool,
         showProviderPrefix: Bool = false
     ) -> some View {
         Button {
             viewModel.selectedProviderId = provider.id
-            viewModel.selectedModel = model.id
+            viewModel.selectedModel = model
         } label: {
             HStack {
-                Text(showProviderPrefix ? "\(provider.displayName) (\(title))" : title)
+                Text(showProviderPrefix ? "\(provider.displayName) (\(model))" : model)
                 if isSelected {
                     Image(systemName: "checkmark")
                 }
             }
         }
     }
+
+    // MARK: - Helpers
 
     private func updateContext() {
         let live = editorSnapshot?()
@@ -503,16 +518,6 @@ struct AIChatPanelView: View {
         viewModel.editorTarget = live.map(\.target) ?? editorTarget
     }
 
-    private func pick(_ command: CustomSlashCommand) {
-        switch CustomSlashCommandPick.resolve(command, draft: viewModel.inputText) {
-        case .compose(let text):
-            viewModel.inputText = text
-            viewModel.composedCustomCommand = command
-        case .run:
-            updateContext()
-            Task { await viewModel.runCustomSlashCommand(command) }
-        }
-    }
 
     private func updateMentionState(text: String, caret: Int) {
         guard let match = MentionDetector.detect(in: text, caret: caret) else {
@@ -592,22 +597,4 @@ private struct ModelListTrigger: Equatable {
     let sources: [AIModelListSource]
     let savedRevision: Int
     let isCopilotRunning: Bool
-}
-
-enum CustomSlashCommandPick: Equatable {
-    case run
-    case compose(String)
-
-    // A template that reads `{{body}}` would run on an empty body, so the command waits in the composer for it.
-    static func resolve(_ command: CustomSlashCommand, draft: String) -> Self {
-        guard command.promptTemplate.contains(CustomSlashCommandVariable.body.placeholder) else { return .run }
-        let body: String
-        if let invocation = SlashCommand.invocation(in: draft),
-           invocation.name.caseInsensitiveCompare(command.name) == .orderedSame {
-            body = invocation.body
-        } else {
-            body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return .compose("/\(command.name) " + body)
-    }
 }

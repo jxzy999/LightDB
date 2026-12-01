@@ -30,9 +30,7 @@ nonisolated internal final class ClickHouseHTTPChunks: NSObject, URLSessionDataD
     private var failureBody = Data()
     private var responseHeaders: [String: String] = [:]
 
-    // `requestBox` is how a caller whose task this one is not reaches the request: one it cancelled before the request
-    // was made cancels the request as it is made, before it can be sent.
-    internal init(session: URLSession, request: URLRequest, requestBox: PluginURLSessionTaskBox? = nil) {
+    internal init(session: URLSession, request: URLRequest) {
         (stream, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
         super.init()
 
@@ -40,7 +38,7 @@ nonisolated internal final class ClickHouseHTTPChunks: NSObject, URLSessionDataD
         dataTask.delegate = self
         lock.withLock { task = dataTask }
         continuation.onTermination = { _ in dataTask.cancel() }
-        requestBox?.set(dataTask)
+        dataTask.resume()
     }
 
     /// Set before the first chunk is handed over, so a reader can look at it from there on.
@@ -57,7 +55,6 @@ nonisolated internal final class ClickHouseHTTPChunks: NSObject, URLSessionDataD
     /// without this the connection stays open until the driver disconnects.
     internal func forEachChunk(_ body: (Data) async throws -> Void) async throws {
         defer { endTransfer() }
-        try await startTransfer()
         for try await chunk in stream {
             try await body(chunk)
             resumeTransfer()
@@ -116,17 +113,6 @@ nonisolated internal final class ClickHouseHTTPChunks: NSObject, URLSessionDataD
             return
         }
         continuation.finish(throwing: failure)
-    }
-
-    // A task cancelled before `resume()` never sends its request, and a resumed one may already have.
-    private func startTransfer() async throws {
-        let dataTask = lock.withLock { task }
-        try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            dataTask?.resume()
-        } onCancel: {
-            dataTask?.cancel()
-        }
     }
 
     private func resumeTransfer() {

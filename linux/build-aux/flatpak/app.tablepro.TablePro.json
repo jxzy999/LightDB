@@ -23,19 +23,8 @@
         "--filesystem=/run/.heim_org.h5l.kcm-socket",
         "--filesystem=/run/postgresql:ro",
         "--filesystem=/run/mysqld:ro",
-        "--filesystem=~/.var/app/io.dbeaver.DBeaverCommunity:ro",
-        "--filesystem=~/.var/app/com.jetbrains.DataGrip:ro",
-        "--filesystem=~/.var/app/io.beekeeperstudio.Studio:ro",
-        "--filesystem=~/.var/app/io.beekeeperstudio.desktop:ro",
         "--env=KRB5_CONFIG=/app/etc/krb5.conf"
     ],
-    "add-extensions": {
-        "app.tablepro.TablePro.Policy": {
-            "directory": "etc/tablepro",
-            "version": "1",
-            "no-autodownload": true
-        }
-    },
     "build-options": {
         "append-path": "/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm22/bin",
         "prepend-ld-library-path": "/usr/lib/sdk/llvm22/lib",

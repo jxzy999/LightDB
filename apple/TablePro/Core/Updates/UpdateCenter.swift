@@ -4,10 +4,10 @@ import Foundation
 @MainActor
 final class UpdateCenter: ObservableObject {
     static let shared = UpdateCenter(
-        appPhase: SoftwareUpdater.shared.$phase.eraseToAnyPublisher(),
+        appPhase: Just(AppUpdatePhase.idle).eraseToAnyPublisher(),
         stagedPlugins: PluginManager.shared.stagedPluginUpdatesPublisher,
-        canCheckForUpdates: SoftwareUpdater.shared.$canCheckForUpdates.eraseToAnyPublisher(),
-        checkForUpdates: { SoftwareUpdater.shared.checkForUpdates() },
+        canCheckForUpdates: Just(SoftwareUpdater.isUpdatingEnabled).eraseToAnyPublisher(),
+        checkForUpdates: { SoftwareUpdater.checkForUpdates() },
         relaunch: { AppRelauncher.shared.relaunch() }
     )
 

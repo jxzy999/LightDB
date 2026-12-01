@@ -106,7 +106,7 @@ enum QueryClassifier {
         if classification.tier == .destructive { return true }
         // A MongoDB statement is JavaScript, where `delete d.x` removes a field from a local object.
         guard databaseType != .redis, databaseType != .mongodb else { return false }
-        if speaksCypher(databaseType) { return cypherDeletesUnfiltered(sql) }
+        if databaseType == .neo4j { return cypherDeletesUnfiltered(sql) }
         // A request engine's own reading already tiers each delete of more than one item as destructive.
         guard documentStoreClassification(sql, databaseType: databaseType, readings: readings) == nil else {
             return false
@@ -288,7 +288,6 @@ extension QueryClassifier {
                 worst.escalated(with: classification(request))
             }
         }
-        if speaksCypher(databaseType) { return cypherClassification(sql) }
         switch databaseType {
         case .mongodb:
             return mongoClassification(sql)
@@ -308,6 +307,8 @@ extension QueryClassifier {
             return worstRequest { firebaseClassification($0, databaseType: databaseType) }
         case .bigtable:
             return worstRequest(bigtableClassification)
+        case .neo4j:
+            return cypherClassification(sql)
         default:
             // BigQuery and Spanner get their grid browse as a tagged request the driver renders into a SELECT.
             // The check is engine-blind: a tag is a prefix plus base64, which no engine can run as a write,

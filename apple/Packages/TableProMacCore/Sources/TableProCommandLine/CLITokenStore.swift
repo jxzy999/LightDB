@@ -24,7 +24,7 @@ public enum CLITokenStores {
 }
 
 public struct CLIKeychainTokenStore: CLITokenStoring {
-    static let service = "com.TablePro.cli"
+    static let service = "com.zw.lightDB.cli"
     static let account = "default"
 
     public init() {}
@@ -48,7 +48,7 @@ public struct CLIKeychainTokenStore: CLITokenStoring {
         delete()
         var attributes = baseQuery
         attributes[kSecValueData as String] = Data(token.utf8)
-        attributes[kSecAttrLabel as String] = "TablePro command line token"
+        attributes[kSecAttrLabel as String] = "LightDB command line token"
         let status = SecItemAdd(attributes as CFDictionary, nil)
         guard status == errSecSuccess else {
             throw CLIFailure(.failure, "Could not save this command's token in the Keychain (\(Self.describe(status))).")

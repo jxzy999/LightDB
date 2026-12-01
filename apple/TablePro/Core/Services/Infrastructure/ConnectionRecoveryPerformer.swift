@@ -1,3 +1,8 @@
+//
+//  ConnectionRecoveryPerformer.swift
+//  TablePro
+//
+
 import AppKit
 
 internal struct PendingConnectionRecovery {
@@ -18,17 +23,16 @@ internal enum ConnectionRecoveryPerformer {
 
     internal static func perform(
         _ action: ConnectionRecoveryAction,
-        for connection: DatabaseConnection,
-        opener: WindowOpener = .shared
+        for connection: DatabaseConnection
     ) {
         switch action {
         case .installPlugin:
             WelcomeRouter.shared.routePluginInstall(connection)
         case .openPluginSettings(let pluginId):
-            opener.openSettings(revealingPlugin: pluginId)
+            PluginsSettingsNavigation.shared.reveal(pluginId: pluginId)
+            WindowOpener.shared.openSettings(tab: .plugins)
         case .editConnection:
-            // A connect refused over its own settings (an SSL mode the driver lacks, an extension) shows as an issue there.
-            opener.openConnectionForm(editing: connection.id, facet: .firstIssue)
+            WindowOpener.shared.openConnectionForm(editing: connection.id)
         case .openLocalNetworkSettings:
             guard let url = localNetworkSettingsURL else { return }
             NSWorkspace.shared.open(url)

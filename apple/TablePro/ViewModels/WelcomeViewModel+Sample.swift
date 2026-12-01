@@ -72,7 +72,7 @@ internal enum SampleDatabaseLauncher {
             if existing.database != installedURL.path {
                 var updated = existing
                 updated.database = installedURL.path
-                connectionStorage.updateConnection(updated, byUser: false)
+                connectionStorage.updateConnection(updated)
                 return updated
             }
             return existing

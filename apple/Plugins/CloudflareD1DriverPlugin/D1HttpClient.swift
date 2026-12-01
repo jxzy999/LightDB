@@ -5,7 +5,6 @@
 
 import Foundation
 import os
-import TableProHTTP
 import TableProPluginKit
 
 // MARK: - API Response Types
@@ -472,7 +471,7 @@ nonisolated final class D1HttpClient: @unchecked Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request, delegate: tracker, startGate: tracker.startGate)
+            (data, response) = try await session.data(for: request, delegate: tracker)
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         }
@@ -535,7 +534,6 @@ nonisolated final class D1HttpClient: @unchecked Sendable {
 }
 
 nonisolated private final class D1TaskTracker: PluginRedirectRefusingDelegate, @unchecked Sendable {
-    let startGate = RequestStartGate()
     private weak var client: D1HttpClient?
     private let lock = NSLock()
     private var task: URLSessionTask?
@@ -545,7 +543,6 @@ nonisolated private final class D1TaskTracker: PluginRedirectRefusingDelegate, @
     }
 
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        startGate.adopt(task)
         lock.withLock { self.task = task }
         client?.register(task)
     }

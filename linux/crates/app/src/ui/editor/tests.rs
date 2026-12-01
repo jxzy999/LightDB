@@ -180,7 +180,7 @@ fn shown(harness: &Harness) -> crate::test_support::OwnedWindow<adw::Window> {
 fn confirm_writes_holds_an_update_for_an_answer_and_runs_a_select_at_once() {
     let harness = editor_with(answering(), "SELECT 1;");
     let session = harness.active.get().expect("the session");
-    assert!(session.set_safe_mode(tablepro_core::SafeModeLevel::Alert));
+    assert!(session.set_safe_mode(tablepro_core::SafeModeLevel::ConfirmWrites));
     let window = shown(&harness);
 
     run_and_wait(&harness);
@@ -974,51 +974,6 @@ fn export_shown_result_offers_nothing_without_rows() {
     assert_eq!(offers.count(), 0);
 }
 
-// A run records where it went: the session's own database until the tab is moved, then the one it was moved to.
-#[gtk4::test]
-fn a_run_records_the_connections_database_and_after_a_pick_the_one_picked() {
-    let root = tempfile::tempdir().expect("tempdir");
-    let paths = tablepro_storage::StoragePaths::under(root.path(), "tablepro-test", "app.tablepro.TablePro.Devel");
-    let database = |name: &str, is_default: bool| tablepro_core::meta::SchemaInfo {
-        name: name.to_owned(),
-        is_default,
-        is_system: false,
-    };
-    let harness = scoped_editor_keeping(
-        mysql_dialect(),
-        &["shop"],
-        answering(),
-        |script, _| {
-            script.list_databases.always(FakeReply::ok(vec![
-                database("analytics", false),
-                database("shop", true),
-            ]));
-        },
-        |tasks| {
-            let preferences = HistoryPreferences {
-                retention_days: tokio::sync::watch::channel(30).1,
-                save: tokio::sync::watch::channel(true).1,
-            };
-            Some(HistoryService::start(paths, preferences, tasks))
-        },
-    );
-    let button = harness.editor.imp().scope_button.get();
-    wait_until(WAIT, || button.is_visible()).expect("the database menu");
-
-    run_and_wait(&harness);
-    wait_until(WAIT, || recorded_entries(&harness).len() == 1).expect("the first run recorded");
-    pick_database(&harness, "analytics");
-    run_and_wait(&harness);
-    wait_until(WAIT, || recorded_entries(&harness).len() == 2).expect("both runs recorded");
-
-    let mut databases: Vec<Option<String>> = recorded_entries(&harness)
-        .into_iter()
-        .map(|entry| entry.details.database)
-        .collect();
-    databases.sort();
-    assert_eq!(databases, [Some("analytics".to_owned()), Some("shop".to_owned())]);
-}
-
 #[gtk4::test]
 fn history_records_none_for_capped_result() {
     let root = tempfile::tempdir().expect("tempdir");
@@ -1303,26 +1258,6 @@ fn editor_keys_that_the_view_binds_run_in_capture() {
             assert_eq!(phase, gtk4::PropagationPhase::Capture, "{}", entry.action);
         }
     }
-}
-
-// A shortcut preset leaves the keys it reads to the editor, so they are the editor view's own, its subclass included.
-#[gtk4::test]
-fn a_preset_reads_the_keys_the_editors_view_binds() {
-    use crate::test_support::shortcut_keys::{class_binding_keys, keystroke};
-    let harness = editor_with(answering(), "SELECT 1");
-    let view = harness.editor.imp().source_view.get();
-
-    let read = crate::application::keymap::editor_view_keys();
-
-    assert!(
-        read.contains(&keystroke("<Primary>space")),
-        "GtkSourceView's own were missed"
-    );
-    assert!(
-        read.contains(&keystroke("<Primary>period")),
-        "GtkTextView's own were missed"
-    );
-    assert_eq!(read, class_binding_keys(&view));
 }
 
 #[gtk4::test]
@@ -2793,17 +2728,6 @@ fn scoped_editor_with(
     runs: Replies<FakeRun>,
     setup: impl FnOnce(&mut ConnectionScript, &mut tablepro_session::connect::ConnectRequest),
 ) -> Harness {
-    scoped_editor_keeping(dialect, schemas, runs, setup, |_| None)
-}
-
-// As `scoped_editor_with`, on a session in "shop", with the history `history` gives.
-fn scoped_editor_keeping(
-    dialect: Arc<dyn tablepro_core::dialect::SqlDialect>,
-    schemas: &[&str],
-    runs: Replies<FakeRun>,
-    setup: impl FnOnce(&mut ConnectionScript, &mut tablepro_session::connect::ConnectRequest),
-    history: impl FnOnce(&Tasks) -> Option<HistoryService>,
-) -> Harness {
     crate::register_test_resources();
     let runtime = crate::test_support::test_runtime();
     let fake = Arc::new(FakeEditorSession::new(runs));
@@ -2842,11 +2766,10 @@ fn scoped_editor_keeping(
     let active = ActiveSession::new();
     active.replace(session);
     let settings = MemorySettings::new();
-    let history = history(&runtime.tasks());
     let editor = SqlEditor::new(SqlEditorInit {
         initial_query: Some("SELECT 1".to_owned()),
         settings: settings.get().clone(),
-        history: history.clone(),
+        history: None,
         tasks: runtime.tasks(),
         session: active.clone(),
         hold: Rc::new(tablepro_session::runtime::CountingHold::new()),
@@ -2856,7 +2779,7 @@ fn scoped_editor_keeping(
     Harness {
         editor,
         fake,
-        history,
+        history: None,
         active,
         settings,
         runtime,

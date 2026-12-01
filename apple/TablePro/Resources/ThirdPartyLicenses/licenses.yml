@@ -70,7 +70,7 @@
   source: manual
   patched: false
   platforms: [macos, ios]
-  notes: 'The sample database, kept as core/resources/Chinook.sqlite and shipped in both apps.
+  notes: 'The sample database, shipped as TablePro/Resources/SampleDatabases/Chinook.sqlite in both apps.
     Byte-identical (SHA-256 7651ba37...) to ChinookDatabase/DataSources/Chinook_Sqlite.sqlite at upstream
     commit ac32dbc3d5b3, the last commit to touch that file. No release asset matches it: v1.4.5, the newest
     tag, predates the regenerated invoice dates. GitHub''s detector reports "other" / NOASSERTION because
@@ -142,17 +142,17 @@
     project ships.
 - id: duckdb
   name: DuckDB
-  version: v2.0.1
+  version: v2.0.0
   spdx: MIT
   copyrights:
   - Copyright 2018-2026 Stichting DuckDB Foundation
   homepageURL: https://duckdb.org
-  licenseTextURL: https://raw.githubusercontent.com/duckdb/duckdb/v2.0.1/LICENSE
+  licenseTextURL: https://raw.githubusercontent.com/duckdb/duckdb/v2.0.0/LICENSE
   textFile: texts/duckdb.txt
   source: sh:DUCKDB_VERSION
   patched: false
   platforms: [macos, ios]
-  notes: 'Built from the v2.0.1 git tag with CMake, linking core_functions, json,
+  notes: 'Built from the v2.0.0 git tag with CMake, linking core_functions, json,
     parquet, icu and autocomplete statically (scripts/duckdb-macos-extensions.cmake). The build compiles
     the whole tree including third_party/, which holds 28 vendored projects (brotli, catch, concurrentqueue,
     fast_float, fastpforlib, fmt, fsst, httplib, hyperloglog, imdb, jaro_winkler, jemalloc, lz4, mbedtls,
@@ -432,22 +432,6 @@
     to docs/logo/mlx_logo.pdf and mlx_logo_dark.pdf at 9ab3913567df. The PDFs, not the SVGs beside them, because
     the SVGs draw their glyphs through <use> and render empty in AppKit. No code ships. The original LICENSE
     writes the copyright sign; this YAML is ASCII-folded.
-- id: models-dev
-  name: Models.dev
-  version: data as of 2026-11-24, refreshed nightly
-  spdx: MIT
-  copyrights:
-  - Copyright (c) 2025 models.dev
-  homepageURL: https://models.dev
-  licenseTextURL: https://github.com/anomalyco/models.dev/blob/6e1fdc3970250bedb034bcacfa6d92451063a504/LICENSE
-  textFile: texts/models-dev.txt
-  source: manual
-  patched: false
-  platforms: [macos]
-  notes: Model metadata only, for the AI model catalog the app bundles (core/crates/ai/ai-models.json). It holds the
-    names, release dates, output limits, image input, chat APIs and reasoning options of chat models, trimmed from
-    https://models.dev/experimental/v2.0/api.json by scripts/ai-models/generate.py. The app also reads the nightly
-    copy at https://updates.tablepro.app/ai/models-v1.json. No code or file from the project ships.
 - id: mongo-c-driver
   name: MongoDB C Driver (libmongoc / libbson)
   version: 1.28.1
@@ -584,12 +568,12 @@
     brew has installed (UNVERIFIED at build time; the shipped dylibs are the pinned 3.5.9).
 - id: oracle-nio
   name: OracleNIO
-  version: rev:3f594c31b5f936bb8c79994058b8028bf1149284
+  version: rev:045a44674e9f9da3904e0f2b87995490a7cc88e4
   spdx: Apache-2.0
   copyrights:
   - Copyright (c) 2023 Timo Zacherl
   homepageURL: https://github.com/TableProApp/oracle-nio
-  licenseTextURL: https://github.com/TableProApp/oracle-nio/blob/3f594c31b5f936bb8c79994058b8028bf1149284/LICENSE
+  licenseTextURL: https://github.com/TableProApp/oracle-nio/blob/045a44674e9f9da3904e0f2b87995490a7cc88e4/LICENSE
   textFile: texts/oracle-nio.txt
   source: spm:oracle-nio
   patched: false
@@ -624,8 +608,8 @@
   textFile: texts/posthog-ios.txt
   source: spm:posthog-ios
   patched: false
-  platforms: [macos, ios]
-  notes: 'The PostHog product, linked statically into both apps for usage data. LICENSE is MIT for PostHog''s
+  platforms: [ios]
+  notes: 'The PostHog product, linked statically into the upstream iOS app for usage data. LICENSE is MIT for PostHog''s
     code plus an MIT section for the files taken from getsentry/sentry-cocoa. The package also compiles two
     vendored targets into the app, listed in vendor/UPSTREAM.md: PHPLCrashReporter (PLCrashReporter 1.12.2,
     MIT, with protobuf-c 1.4.0 and PLCrashLogWriterEncoding.c under Apache-2.0) and phlibwebp (libwebp
@@ -716,36 +700,7 @@
     both extensions registers Colorsublime-Themes 0.1.0 (MIT, "Copyright (c) 2015 Colorsublime.com",
     reproduced in VS Code''s ThirdPartyNotices.txt) as their upstream. No code or file from the project
     ships.'
-- id: sparkle
-  name: Sparkle
-  version: 2.10.0
-  spdx: MIT
-  copyrights:
-  - Copyright (c) 2006-2013 Andy Matuschak.
-  - Copyright (c) 2009-2013 Elgato Systems GmbH.
-  - Copyright (c) 2011-2014 Kornel Lesinski.
-  - Copyright (c) 2015-2017 Mayur Pawashe.
-  - Copyright (c) 2014 C.W. Betts.
-  - Copyright (c) 2014 Petroules Corporation.
-  - Copyright (c) 2014 Big Nerd Ranch.
-  homepageURL: https://github.com/sparkle-project/Sparkle
-  licenseTextURL: https://github.com/sparkle-project/Sparkle/blob/2.10.0/LICENSE
-  textFile: texts/sparkle.txt
-  source: spm:sparkle
-  patched: false
-  notes: 'GitHub''s detector reports key "other" / SPDX "NOASSERTION" for this repo. That is a detector
-    artefact: the file opens with seven copyright lines followed by the VERBATIM MIT permission and warranty
-    text, so the primary licence is MIT. The detector balks at the appended "EXTERNAL LICENSES" section.
-    Note the third holder''s name uses a Polish s-acute (Kornel Lesinski, spelled "Lesin(s-acute)ki")
-    in the original file; reproduce it from texts/sparkle-LICENSE.txt rather than retyping it from this
-    YAML, which is ASCII-folded. The appended EXTERNAL LICENSES section covers code bundled INSIDE Sparkle.framework
-    and its helpers, and those notices must be reproduced too: - bspatch.c / bsdiff.c from bsdiff 4.3,
-    BSD-2-Clause, "Copyright 2003-2005 Colin Percival" - sais.c / sais.h from sais-lite, MIT, "Copyright
-    (c) 2008-2010 Yuta Mori All Rights Reserved." - portable C Ed25519 from https://github.com/orlp/ed25519,
-    Zlib, "Copyright (c) 2015 Orson Peters <orsonpeters@gmail.com>" - SUSignatureVerifier.m, BSD-2-Clause,
-    "Copyright (c) 2011 Mark Hamlin." Ships as a dynamically linked framework: Contents/Frameworks/Sparkle.framework,
-    confirmed by otool -L on the app dylib (current version 2.10.0), which is why it contributes no Swift
-    mangled symbols to the app dylib.'
+
 - id: sqlite
   name: SQLite
   version: 3.53.4
@@ -760,20 +715,6 @@
     SQLite and libSQL driver plugins, with its symbols hidden. The app itself still uses the macOS
     libsqlite3 for its own storage. Public domain; the SPDX id "blessing" names the notice the sources
     carry in place of a license.'
-- id: tablepro-core-crates
-  name: TablePro core's Rust crates
-  version: Cargo.lock
-  spdx: MIT AND Apache-2.0 AND ISC AND BSD-3-Clause AND MPL-2.0 AND OpenSSL AND Unicode-3.0 AND Zlib
-  copyrights:
-  - Each crate's own, in the license text that lists it
-  homepageURL: https://crates.io
-  licenseTextURL: https://github.com/TableProApp/TablePro/blob/main/apple/TablePro/Resources/ThirdPartyLicenses/texts/tablepro-core-crates.txt
-  textFile: texts/tablepro-core-crates.txt
-  source: manual
-  patched: false
-  platforms: [macos, ios]
-  notes: The crates the core library links in both apps (scripts/build-core.sh, no engines). scripts/update-core-licenses.sh
-    writes the text from Cargo.lock with cargo-about, and core.yml fails while it is out of date.
 - id: swift-argument-parser
   name: swift-argument-parser
   version: 1.8.2
@@ -950,23 +891,9 @@
   patched: false
   platforms: [macos]
   notes: PLAIN Apache-2.0 (11359 bytes, no Runtime Library Exception). NOTICE.txt present; the text file
-    is LICENSE.txt then NOTICE.txt. Linked by TableProCloudAPI, the generated /v2 client. The generator
+    is LICENSE.txt then NOTICE.txt. Linked by the shared library file schema. The generator
     itself runs only at build time and ships nothing.
-- id: swift-openapi-urlsession
-  name: swift-openapi-urlsession
-  version: 1.4.0
-  spdx: Apache-2.0
-  copyrights:
-  - Copyright 2023 The SwiftOpenAPIGenerator Project
-  - Copyright (c) 2023 Apple Inc. and the SwiftOpenAPIGenerator project authors
-  homepageURL: https://github.com/apple/swift-openapi-urlsession
-  licenseTextURL: https://github.com/apple/swift-openapi-urlsession/blob/1.4.0/LICENSE.txt
-  textFile: texts/swift-openapi-urlsession.txt
-  source: spm:swift-openapi-urlsession
-  patched: false
-  platforms: [macos]
-  notes: PLAIN Apache-2.0 (11359 bytes, no Runtime Library Exception). NOTICE.txt present; the text file
-    is LICENSE.txt then NOTICE.txt. Linked by TableProCloudAPI as the /v2 client's transport.
+
 - id: swift-service-context
   name: swift-service-context
   version: 1.3.0

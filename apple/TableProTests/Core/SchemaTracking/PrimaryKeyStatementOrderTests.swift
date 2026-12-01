@@ -8,7 +8,7 @@ import Foundation
 import TableProPluginKit
 import Testing
 
-private final class KeyDDLDriver: PluginDriverStub, @unchecked Sendable {
+private class KeyDDLDriver: PluginDriverStub, @unchecked Sendable {
     var isConnected: Bool { true }
     var currentSchema: String? { "public" }
 
@@ -25,11 +25,31 @@ private final class KeyDDLDriver: PluginDriverStub, @unchecked Sendable {
         "ALTER TABLE \(table) ADD COLUMN \(column.name)"
     }
 
+    func generateModifyColumnSQL(table: String, oldColumn: PluginColumnDefinition, newColumn: PluginColumnDefinition) -> String? {
+        "ALTER TABLE \(table) MODIFY COLUMN \(newColumn.name)"
+    }
+
     func generateModifyPrimaryKeySQL(table: String, oldColumns: [String], newColumns: [String], constraintName: String?) -> [String]? {
         var statements: [String] = []
         if !oldColumns.isEmpty { statements.append("ALTER TABLE \(table) DROP CONSTRAINT \(constraintName ?? "pk")") }
         if !newColumns.isEmpty { statements.append("ALTER TABLE \(table) ADD PRIMARY KEY (\(newColumns.joined(separator: ", ")))") }
         return statements
+    }
+}
+
+private final class AtomicKeyDriver: KeyDDLDriver, PluginAtomicPrimaryKeyAlter, @unchecked Sendable {
+    private(set) var statements: [String] = []
+    private(set) var protectsNull = false
+    var combined: String? = "combined alter"
+
+    func replacePrimaryKey(table: String, schema: String?, columns: [String], source: PluginPrimaryKeySource) -> String? {
+        "catalog key replacement"
+    }
+
+    func combinePrimaryKeyAlter(table: String, schema: String?, statements: [String], protectsNullableKeyColumns: Bool) -> String? {
+        self.statements = statements
+        protectsNull = protectsNullableKeyColumns
+        return combined
     }
 }
 
@@ -82,5 +102,27 @@ struct PrimaryKeyStatementOrderTests {
             "ALTER TABLE orders DROP CONSTRAINT pk;",
             "ALTER TABLE orders ADD PRIMARY KEY (a, b);",
         ])
+    }
+
+    @Test("An atomic driver receives all key and column clauses even when every former key member is dropped")
+    func atomicKeyChangeCannotBeSplitByAColumnDrop() throws {
+        let driver = AtomicKeyDriver()
+        var nullable = column("b")
+        nullable.isNullable = true
+        let changes: [SchemaChange] = [
+            .deleteColumn(column("a")), .modifyColumn(old: nullable, new: column("b")),
+            .addColumn(column("c")), .modifyPrimaryKey(old: ["a"], new: ["c", "b"])
+        ]
+        let generator = SchemaStatementGenerator(tableName: "orders", pluginDriver: driver)
+        let result = try generator.generate(changes: changes)
+        #expect(result.map(\.sql) == ["combined alter;"])
+        #expect(driver.protectsNull)
+        #expect(driver.statements == [
+            "ALTER TABLE orders DROP COLUMN a;", "ALTER TABLE orders MODIFY COLUMN b;",
+            "ALTER TABLE orders ADD COLUMN c;", "ALTER TABLE orders DROP CONSTRAINT pk;",
+            "ALTER TABLE orders ADD PRIMARY KEY (c, b);"
+        ])
+        driver.combined = nil
+        #expect(throws: SchemaOperationRefusedError.self) { try generator.generate(changes: changes) }
     }
 }

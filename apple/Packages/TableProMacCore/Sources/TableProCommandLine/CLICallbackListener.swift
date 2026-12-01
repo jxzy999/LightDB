@@ -6,7 +6,7 @@ public final class CLICallbackListener: @unchecked Sendable {
     private static let maximumHeadBytes = 16 * 1_024
 
     private let state: String
-    private let queue = DispatchQueue(label: "com.TablePro.cli.pairing")
+    private let queue = DispatchQueue(label: "com.LightDB.cli.pairing")
     private let lock = NSLock()
     private var listener: NWListener?
     private var connections: [NWConnection] = []
@@ -140,18 +140,18 @@ public final class CLICallbackListener: @unchecked Sendable {
         switch callback {
         case .approved:
             status = "200 OK"
-            message = "TablePro paired the tablepro command. You can close this tab."
+            message = "LightDB paired the lightdb command. You can close this tab."
         case .denied:
             status = "200 OK"
             message = "Pairing was declined. You can close this tab."
         case .failed:
             status = "200 OK"
-            message = "TablePro could not finish pairing. You can close this tab."
+            message = "LightDB could not finish pairing. You can close this tab."
         case .ignored:
             status = "404 Not Found"
             message = "Nothing here."
         }
-        let body = "<!doctype html><meta charset=\"utf-8\"><title>TablePro</title><p>\(message)</p>\n"
+        let body = "<!doctype html><meta charset=\"utf-8\"><title>LightDB</title><p>\(message)</p>\n"
         let head = [
             "HTTP/1.1 \(status)",
             "Content-Type: text/html; charset=utf-8",

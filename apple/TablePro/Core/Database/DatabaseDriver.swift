@@ -337,10 +337,6 @@ protocol DatabaseDriver: AnyObject, Sendable {
     /// Fetch the source of one trigger.
     func fetchTriggerDDL(_ trigger: TriggerInfo) async throws -> String
 
-    /// Mirrors `PluginDatabaseDriver.fetchCatalogSideObjects(_:)`: the side kinds of a catalog load in as few round
-    /// trips as the engine allows.
-    func fetchCatalogSideObjects(_ request: CatalogSideRequest) async -> CatalogSideObjects
-
     // Mirrors `PluginDatabaseDriver.serverObjectKinds`: asked of the live driver, never of the type.
     var serverObjectKinds: [PluginServerObjectKind] { get }
     func fetchServerObjects(ofKind kindId: String, schema: String?) async throws -> [ServerObjectInfo]
@@ -427,9 +423,6 @@ protocol DatabaseDriver: AnyObject, Sendable {
 
     func fetchViewRowEditing(view: String, schema: String?) async throws -> PluginViewRowEditing?
 
-    // Whether this table's key names one row of a read of it, which a page seek past an edge row relies on.
-    func primaryKeyNamesOneRow(inTable table: String, schema: String?) async throws -> Bool
-
     // MARK: - Table Options
 
     /// Nil where the engine has no table options.
@@ -491,9 +484,6 @@ protocol DatabaseDriver: AnyObject, Sendable {
 
     // The query timeout the session was opened with, nil when the driver was given none.
     var sessionQueryTimeoutSeconds: Int? { get }
-
-    // Texts sent that may have moved the session to another database; the host compares it with where it placed it.
-    var databaseMoves: Int { get }
 
     func truncateTableStatements(table: String, schema: String?, cascade: Bool) -> [String]?
     func dropObjectStatement(name: String, objectType: String, schema: String?, cascade: Bool) -> String?
@@ -659,8 +649,6 @@ extension DatabaseDriver {
     }
 
     var queryBuildingPluginDriver: (any PluginDatabaseDriver)? { nil }
-
-    var databaseMoves: Int { 0 }
 
     var rowWritingPluginDriver: (any PluginDatabaseDriver)? { queryBuildingPluginDriver }
 
@@ -1007,8 +995,6 @@ extension DatabaseDriver {
 
     func fetchViewRowEditing(view: String, schema: String?) async throws -> PluginViewRowEditing? { nil }
 
-    func primaryKeyNamesOneRow(inTable table: String, schema: String?) async throws -> Bool { primaryKeyNamesOneRow }
-
     func fetchTableOptions(tableName: String, schema: String?) async throws -> TableOptions? { nil }
 
     func fetchTableOptionsCatalog() async throws -> TableOptionsCatalog? { nil }
@@ -1027,10 +1013,6 @@ extension DatabaseDriver {
 
     func alterSequenceStatement(for sequence: PluginSequenceDetails, settings: PluginSequenceSettings) -> String? {
         nil
-    }
-
-    func fetchCatalogSideObjects(_ request: CatalogSideRequest) async -> CatalogSideObjects {
-        await fetchCatalogSideObjectsSideBySide(request)
     }
 
     /// Default: no schema support (MySQL/SQLite don't use schemas in the same way)
@@ -1147,7 +1129,11 @@ enum DatabaseDriverFactory {
             throw refusal
         }
 
-        var additionalFields = await readAdditionalFields(for: connection, plugin: plugin)
+        var additionalFields = buildAdditionalFields(for: connection, plugin: plugin)
+        if let sslClientKeyPassphrase = ConnectionStorage.shared.loadSSLClientKeyPassphrase(for: connection.id),
+           !sslClientKeyPassphrase.isEmpty {
+            additionalFields["sslClientKeyPassphrase"] = sslClientKeyPassphrase
+        }
         if connection.usesIAMToken {
             additionalFields["enableCleartextPlugin"] = "true"
         }
@@ -1175,9 +1161,7 @@ enum DatabaseDriverFactory {
         deadline: ConnectionDeadline? = nil,
         timeoutEndpoint: ConnectionTimeoutEndpoint? = nil,
         effectiveQueryTimeoutSeconds: Int? = nil,
-        preparedConfiguration: PreparedDriverConfiguration? = nil,
-        initialSchema: String? = nil,
-        tunnelForwards: (any TunnelForwardOpening)? = nil
+        preparedConfiguration: PreparedDriverConfiguration? = nil
     ) async throws -> DatabaseDriver {
         let prepared: PreparedDriverConfiguration
         if let preparedConfiguration {
@@ -1207,9 +1191,7 @@ enum DatabaseDriverFactory {
             deadline: connectionDeadline,
             timeoutEndpoint: endpoint,
             effectiveQueryTimeoutSeconds: effectiveQueryTimeoutSeconds,
-            requiresHostDeadline: requiresHostDeadline,
-            initialSchema: initialSchema,
-            tunnelForwards: tunnelForwards
+            requiresHostDeadline: requiresHostDeadline
         )
     }
 
@@ -1220,9 +1202,7 @@ enum DatabaseDriverFactory {
         deadline: ConnectionDeadline,
         timeoutEndpoint: ConnectionTimeoutEndpoint,
         effectiveQueryTimeoutSeconds providedQueryTimeoutSeconds: Int?,
-        requiresHostDeadline: Bool,
-        initialSchema: String?,
-        tunnelForwards: (any TunnelForwardOpening)?
+        requiresHostDeadline: Bool
     ) async throws -> DatabaseDriver {
         guard let plugin = PluginManager.shared.driverPlugin(for: connection.type) else {
             throw PluginManager.shared.driverUnavailableError(for: connection.type)
@@ -1272,11 +1252,6 @@ enum DatabaseDriverFactory {
         ) {
             additionalFields[key] = value
         }
-        // A driver that can land on a schema while it signs in reads this, so the move costs no round trip of its own.
-        if let initialSchema, !initialSchema.isEmpty {
-            additionalFields["initialSchema"] = initialSchema
-        }
-        let forwardingTunnel = await tunnelForwards?.forwardingTunnel(connectionId: connection.id)
         let config = DriverConnectionConfig(
             host: connection.host,
             port: connection.port,
@@ -1285,17 +1260,7 @@ enum DatabaseDriverFactory {
             database: connection.database,
             ssl: connection.transportSSLConfiguration,
             additionalFields: additionalFields,
-            refreshPassword: passwordMinter?.refreshPassword,
-            openForward: forwardingTunnel.flatMap { tunnel in
-                tunnelForwards.map {
-                    forwardOpener(
-                        $0,
-                        connectionId: connection.id,
-                        tunnel: tunnel,
-                        connectTimeoutSeconds: connection.connectTimeoutSeconds
-                    )
-                }
-            }
+            refreshPassword: passwordMinter?.refreshPassword
         )
         let pluginDriver = plugin.createDriver(config: config)
         return PluginDriverAdapter(
@@ -1407,76 +1372,9 @@ enum DatabaseDriverFactory {
         "connectTimeoutMilliseconds",
     ]
 
-    // The fields `buildAdditionalFields` gives plus the SSL key passphrase, with their Keychain reads run off the main
-    // actor: one batch, and a second only for a profile that holds no value for a field it declares.
-    static func readAdditionalFields(
-        for connection: DatabaseConnection,
-        plugin: any DriverPlugin,
-        connectionStorage: ConnectionStorage = .shared,
-        profileStorage: CredentialProfileStorage = .shared
-    ) async -> [String: String] {
-        let fieldIds = emptySecureFieldIds(in: baseAdditionalFields(for: connection, plugin: plugin), of: connection.type)
-        let credentialProfile = fieldIds.isEmpty ? nil : linkedCredentialProfile(of: connection, in: profileStorage)
-        let profileFieldIds = Set(fieldIds.filter { credentialProfile?.secureFieldIds.contains($0) == true })
-        let fieldReads: [(fieldId: String, read: DeferredSecretRead)] = fieldIds.map { fieldId in
-            if let credentialProfile, profileFieldIds.contains(fieldId) {
-                return (fieldId, profileStorage.secureFieldRead(fieldId: fieldId, for: credentialProfile.id))
-            }
-            return (fieldId, connectionStorage.pluginSecureFieldRead(fieldId: fieldId, for: connection.id))
-        }
-        let passphraseRead = connectionStorage.sslClientKeyPassphraseRead(for: connection.id)
-        let found = await DeferredSecretRead.run(fieldReads.map { $0.read } + [passphraseRead])
-
-        var secrets: [String: String] = [:]
-        var fallbackReads: [(fieldId: String, read: DeferredSecretRead)] = []
-        for (fieldId, read) in fieldReads {
-            if let value = found[read.key] {
-                secrets[fieldId] = value
-            } else if profileFieldIds.contains(fieldId) {
-                fallbackReads.append((fieldId, connectionStorage.pluginSecureFieldRead(fieldId: fieldId, for: connection.id)))
-            }
-        }
-        if !fallbackReads.isEmpty {
-            let fallbackFound = await DeferredSecretRead.run(fallbackReads.map { $0.read })
-            for (fieldId, read) in fallbackReads {
-                secrets[fieldId] = fallbackFound[read.key]
-            }
-        }
-
-        var fields = buildAdditionalFields(for: connection, plugin: plugin) { secrets[$0] }
-        if let sslClientKeyPassphrase = found[passphraseRead.key], !sslClientKeyPassphrase.isEmpty {
-            fields["sslClientKeyPassphrase"] = sslClientKeyPassphrase
-        }
-        return fields
-    }
-
-    static func buildAdditionalFields(
-        for connection: DatabaseConnection,
-        plugin: any DriverPlugin
-    ) -> [String: String] {
-        let credentialProfile = linkedCredentialProfile(of: connection, in: .shared)
-        return buildAdditionalFields(for: connection, plugin: plugin) { fieldId in
-            // A profile that declares the field holds its secret once, under the profile's id.
-            if let credentialProfile, credentialProfile.secureFieldIds.contains(fieldId),
-               let profileValue = CredentialProfileStorage.shared.loadSecureField(
-                   fieldId: fieldId, for: credentialProfile.id
-               ) {
-                return profileValue
-            }
-            return ConnectionStorage.shared.loadPluginSecureField(fieldId: fieldId, for: connection.id)
-        }
-    }
-
-    private static func linkedCredentialProfile(
-        of connection: DatabaseConnection,
-        in profileStorage: CredentialProfileStorage
-    ) -> CredentialProfile? {
-        connection.credentialMode.profileId.flatMap { profileStorage.profile(for: $0) }
-    }
-
     // A key-document field holds the document or the path of a key file here. A stored plain value arrived from a file,
-    // a link or another device, so only an inline document counts; the Keychain value the person entered fills it later.
-    private static func baseAdditionalFields(
+    // a link or another device, so only an inline document counts; the Keychain value the person entered is read below.
+    static func buildAdditionalFields(
         for connection: DatabaseConnection,
         plugin: any DriverPlugin
     ) -> [String: String] {
@@ -1485,27 +1383,28 @@ enum DatabaseDriverFactory {
             return !ConnectionFieldCatalog.keyDocumentFieldIds.contains(key)
                 || ConnectionFieldCatalog.isInlineKeyDocument(value)
         }
+
         if let variant = type(of: plugin).driverVariant(for: connection.type.rawValue) {
             fields["driverVariant"] = variant
         }
-        return fields
-    }
 
-    // Every secure field the type declares, not only what the form renders: a Redshift row with `awsAuth` still
-    // reads `awsSecretAccessKey` from here after its variant stopped offering the AWS section.
-    private static func emptySecureFieldIds(in fields: [String: String], of databaseType: DatabaseType) -> [String] {
-        PluginManager.shared.secureConnectionFieldIds(for: databaseType).filter { fields[$0]?.isEmpty ?? true }
-    }
-
-    private static func buildAdditionalFields(
-        for connection: DatabaseConnection,
-        plugin: any DriverPlugin,
-        secret: (String) -> String?
-    ) -> [String: String] {
-        var fields = baseAdditionalFields(for: connection, plugin: plugin)
-        for fieldId in emptySecureFieldIds(in: fields, of: connection.type) {
-            if let value = secret(fieldId) {
-                fields[fieldId] = value
+        // Every secure field the type declares, not only what the form renders: a Redshift row with `awsAuth` still
+        // reads `awsSecretAccessKey` from here after its variant stopped offering the AWS section.
+        let credentialProfile = connection.credentialMode.profileId
+            .flatMap { CredentialProfileStorage.shared.profile(for: $0) }
+        for fieldId in PluginManager.shared.secureConnectionFieldIds(for: connection.type) {
+            if fields[fieldId] == nil || fields[fieldId]?.isEmpty == true {
+                // A profile that declares the field holds its secret once, under the profile's id.
+                if let credentialProfile, credentialProfile.secureFieldIds.contains(fieldId),
+                   let profileValue = CredentialProfileStorage.shared.loadSecureField(
+                       fieldId: fieldId, for: credentialProfile.id
+                   ) {
+                    fields[fieldId] = profileValue
+                } else if let secureValue = ConnectionStorage.shared.loadPluginSecureField(
+                    fieldId: fieldId, for: connection.id
+                ) {
+                    fields[fieldId] = secureValue
+                }
             }
         }
 

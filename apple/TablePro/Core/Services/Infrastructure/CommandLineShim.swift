@@ -9,7 +9,7 @@ internal enum CommandLineShimStatus: Equatable, Sendable {
 
 // The person runs the link line themselves, so the app never writes outside its bundle or asks for admin rights.
 internal struct CommandLineShim: Sendable {
-    internal static let linkPath = "/usr/local/bin/tablepro"
+    internal static let linkPath = "/usr/local/bin/lightdb"
 
     internal let shimPath: String
     internal let linkPath: String

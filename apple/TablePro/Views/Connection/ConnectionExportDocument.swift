@@ -8,8 +8,8 @@ import TableProImport
 import UniformTypeIdentifiers
 
 struct ConnectionExportDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.tableproConnectionShare]
-    static let writableContentTypes: [UTType] = [.tableproConnectionShare]
+    static let readableContentTypes: [UTType] = [.lightDBConnectionShare, .tableproConnectionShare]
+    static let writableContentTypes: [UTType] = [.lightDBConnectionShare]
 
     let data: Data
 

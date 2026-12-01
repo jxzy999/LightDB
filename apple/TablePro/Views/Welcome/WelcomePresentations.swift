@@ -10,11 +10,20 @@ internal struct WelcomePresentations: ViewModifier {
         content
             .modifier(WelcomeDeletionAlerts(vm: vm))
             .sheet(item: $vm.activeSheet, onDismiss: {
-                vm.importSheetDidDismiss()
+                if let outcome = vm.pendingImportOutcome {
+                    vm.importOutcome = outcome
+                    vm.pendingImportOutcome = nil
+                }
                 onSheetDismiss()
                 WindowOpener.shared.openStagedConnectionForm()
             }) { sheet in
                 activeSheetContent(sheet)
+            }
+            .sheet(isPresented: $vm.presentsWelcomeSheet, onDismiss: {
+                vm.welcomeSheetDidDismiss()
+                onSheetDismiss()
+            }) {
+                WelcomeSheetView { vm.presentsWelcomeSheet = false }
             }
             .modifier(WelcomeConnectionCreationOverlays(vm: vm))
             .pluginInstallPrompt(for: $vm.pendingInstallType, type: \.self) { type in
@@ -52,7 +61,7 @@ internal struct WelcomePresentations: ViewModifier {
             }
             .fileImporter(
                 isPresented: $vm.showImportFilePanel,
-                allowedContentTypes: [.tableproConnectionShare],
+                allowedContentTypes: [.lightDBConnectionShare, .tableproConnectionShare],
                 allowsMultipleSelection: false
             ) { result in
                 if case .success(let urls) = result, let url = urls.first {
@@ -66,7 +75,7 @@ internal struct WelcomePresentations: ViewModifier {
     private func activeSheetContent(_ sheet: WelcomeActiveSheet) -> some View {
         switch sheet {
         case .newGroup(let request):
-            GroupEditorSheet(mode: .create(parentId: request.parentId), groups: vm.scopedGroups) { draft in
+            GroupEditorSheet(mode: .create(parentId: request.parentId), groups: vm.groups) { draft in
                 try vm.createGroup(
                     name: draft.name,
                     color: draft.color,
@@ -76,17 +85,17 @@ internal struct WelcomePresentations: ViewModifier {
                 )
             }
         case .editGroup(let group):
-            GroupEditorSheet(mode: .edit(group), groups: vm.groupChoices(editing: group)) { draft in
+            GroupEditorSheet(mode: .edit(group), groups: vm.groups) { draft in
                 try vm.saveGroup(id: group.id, from: ConnectionGroupFields(group), to: draft)
             }
         case .importFile(let url):
-            ConnectionImportSheet(fileURL: url, onCancel: { vm.activeSheet = nil }) { vm.finishImport($0, from: .fileOrLink) }
+            ConnectionImportSheet(fileURL: url) { vm.finishImport($0) }
         case .exportConnections(let conns):
             ConnectionExportOptionsSheet(connections: conns)
         case .importFromApp:
-            ImportFromAppSheet(onCancel: { vm.activeSheet = nil }, onDone: { vm.finishImport($0, from: $1) })
+            ImportFromAppSheet { vm.finishImport($0) }
         case .importFromAWS:
-            ImportFromAWSSheet(onCancel: { vm.activeSheet = nil }) { vm.finishImport($0, from: .ownMachineOrAccount) }
+            ImportFromAWSSheet { vm.finishImport($0) }
         case .projectFolderScan(let url):
             ProjectFolderScanSheet(
                 rootURL: url,
@@ -100,15 +109,9 @@ internal struct WelcomePresentations: ViewModifier {
                 }
             )
         case .deeplinkImport(let bundle):
-            DeeplinkImportSheet(bundle: bundle, onCancel: { vm.activeSheet = nil }) { vm.finishImport($0, from: .fileOrLink) }
+            DeeplinkImportSheet(bundle: bundle) { vm.finishImport($0) }
         case .teamLibraryConflicts:
-            TeamLibraryFieldConflictSheet(model: TeamLibrary.shared.conflicts)
-        case .newProject:
-            ProjectNameSheet { name in
-                try vm.createProject(name: name)
-            }
-        case .manageProjects:
-            ManageProjectsSheet(storage: vm.projectStorage, appEvents: vm.services.appEvents)
+            TeamLibraryConflictSheet(sync: .shared)
         }
     }
 }
@@ -134,7 +137,7 @@ private struct WelcomeDeletionAlerts: ViewModifier {
                 deletionMessage
             }
             .alert(
-                excludeTitle,
+                String(localized: "Exclude from Folder Sync?"),
                 isPresented: $vm.showExcludeFromSyncConfirmation
             ) {
                 Button(String(localized: "Exclude"), role: .destructive) {
@@ -144,21 +147,8 @@ private struct WelcomeDeletionAlerts: ViewModifier {
                     vm.connectionsToExcludeFromSync = []
                 }
             } message: {
-                Text(excludeMessage)
+                Text("Saved passwords are removed from iCloud Keychain, and your other devices will need them entered again.")
             }
-    }
-
-    private var excludeTitle: String {
-        vm.excludeFromSyncProvider == .tableproSync
-            ? String(localized: "Exclude from TablePro Sync?")
-            : String(localized: "Exclude from iCloud Sync?")
-    }
-
-    // On TablePro Sync each device keeps its passwords in its own items, so the other devices lose none.
-    private var excludeMessage: String {
-        vm.excludeFromSyncProvider == .tableproSync
-            ? String(localized: "It stays on this Mac and stops syncing to your other devices.")
-            : String(localized: "Saved passwords are removed from iCloud Keychain, and your other devices will need them entered again.")
     }
 
     @ViewBuilder

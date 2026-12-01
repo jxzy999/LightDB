@@ -8,10 +8,9 @@ use std::cell::OnceCell;
 use std::path::Path;
 use std::time::Duration;
 
-use gio::prelude::{SettingsExt, SettingsExtManual};
+use gio::prelude::SettingsExt;
 use tablepro_core::AiProvider;
 use tablepro_core::export::{CsvDecimal, CsvDelimiter, CsvLineBreak, CsvOptions, CsvQuote};
-use uuid::Uuid;
 
 pub use editor_font::EditorFont;
 pub use error::SettingsError;
@@ -262,14 +261,6 @@ impl AppSettings {
         self.set_boolean(keys::VIM_KEYBINDINGS, on)
     }
 
-    pub fn shortcut_preset(&self) -> String {
-        self.settings.string(keys::SHORTCUT_PRESET).into()
-    }
-
-    pub fn set_shortcut_preset(&self, id: &str) -> Result<(), SettingsError> {
-        self.set_string(keys::SHORTCUT_PRESET, id)
-    }
-
     /// The driver the connect dialog opens on. Remembered so the
     /// common case is one click, not a combo hunt every time.
     pub fn connect_dialog_driver(&self) -> String {
@@ -289,45 +280,12 @@ impl AppSettings {
         self.set_boolean(keys::RESTORE_SESSION, restore)
     }
 
-    // Empty or unreadable is All Connections; whether a project still has the id is the list's to say.
-    pub fn active_project(&self) -> Option<Uuid> {
-        Uuid::parse_str(self.settings.string(keys::ACTIVE_PROJECT).as_str()).ok()
-    }
-
-    pub fn set_active_project(&self, project: Option<Uuid>) -> Result<(), SettingsError> {
-        let id = project.map(|id| id.to_string()).unwrap_or_default();
-        self.set_string(keys::ACTIVE_PROJECT, &id)
-    }
-
-    pub fn connect_active_project_changed(&self, changed: impl Fn(Option<Uuid>) + 'static) -> glib::SignalHandlerId {
-        self.settings
-            .connect_changed(Some(keys::ACTIVE_PROJECT), move |settings, key| {
-                changed(Uuid::parse_str(settings.string(key).as_str()).ok());
-            })
-    }
-
     pub fn last_seen_version(&self) -> String {
         self.settings.string(keys::LAST_SEEN_VERSION).into()
     }
 
     pub fn set_last_seen_version(&self, version: &str) -> Result<(), SettingsError> {
         self.set_string(keys::LAST_SEEN_VERSION, version)
-    }
-
-    pub fn setup_guide_seen(&self) -> bool {
-        self.settings.boolean(keys::SETUP_GUIDE_SEEN)
-    }
-
-    pub fn set_setup_guide_seen(&self, seen: bool) -> Result<(), SettingsError> {
-        self.set_boolean(keys::SETUP_GUIDE_SEEN, seen)
-    }
-
-    pub fn snippets_moved(&self) -> bool {
-        self.settings.boolean(keys::SNIPPETS_MOVED)
-    }
-
-    pub fn set_snippets_moved(&self, moved: bool) -> Result<(), SettingsError> {
-        self.set_boolean(keys::SNIPPETS_MOVED, moved)
     }
 
     pub fn share_usage_data(&self) -> bool {
@@ -346,48 +304,22 @@ impl AppSettings {
         self.settings.string(keys::LAST_USAGE_DAY).into()
     }
 
-    // The app counts the days by the core's rule (tablepro_account::support::SupportAskState); the count and the
-    // day it last grew are written together.
-    pub fn set_usage_days(&self, count: u32, last_day: &str) -> Result<(), SettingsError> {
-        self.set_string(keys::LAST_USAGE_DAY, last_day)?;
-        self.set_uint(keys::USAGE_DAYS, count)
+    // Counts `day` once, however often it is recorded.
+    pub fn record_usage_day(&self, day: &str) -> Result<(), SettingsError> {
+        if self.last_usage_day() == day {
+            return Ok(());
+        }
+        self.set_string(keys::LAST_USAGE_DAY, day)?;
+        self.set_uint(keys::USAGE_DAYS, self.usage_days().saturating_add(1))
     }
 
     pub fn license_ask_day(&self) -> String {
         self.settings.string(keys::LICENSE_ASK_DAY).into()
     }
 
-    pub fn completed_queries(&self) -> u32 {
-        self.settings.uint(keys::COMPLETED_QUERIES)
-    }
-
-    pub fn set_completed_queries(&self, count: u32) -> Result<(), SettingsError> {
-        self.set_uint(keys::COMPLETED_QUERIES, count)
-    }
-
-    pub fn license_ask_days(&self) -> Vec<String> {
-        self.settings
-            .strv(keys::LICENSE_ASK_DAYS)
-            .into_iter()
-            .map(String::from)
-            .collect()
-    }
-
-    pub fn license_ask_usage_days(&self) -> u32 {
-        self.settings.uint(keys::LICENSE_ASK_USAGE_DAYS)
-    }
-
-    // The asks as the app keeps them, with license-ask-day set to the latest so a release that knows only that key
-    // still waits from it. Recorded as it shows, so quitting while it shows still counts as an ask.
-    pub fn set_license_asks(&self, days: &[String], usage_days_at_last: u32) -> Result<(), SettingsError> {
-        self.settings
-            .set_strv(keys::LICENSE_ASK_DAYS, days)
-            .map_err(|source| SettingsError::Write {
-                key: keys::LICENSE_ASK_DAYS,
-                source,
-            })?;
-        self.set_uint(keys::LICENSE_ASK_USAGE_DAYS, usage_days_at_last)?;
-        self.set_string(keys::LICENSE_ASK_DAY, days.last().map_or("", String::as_str))
+    // Recorded as it shows, so quitting while it shows still counts as an ask.
+    pub fn set_license_asked(&self, day: &str) -> Result<(), SettingsError> {
+        self.set_string(keys::LICENSE_ASK_DAY, day)
     }
 
     /// Whether the MCP server runs. Off until the user turns it on.

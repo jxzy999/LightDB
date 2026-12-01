@@ -4,15 +4,13 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedQuery {
-    pub id: Uuid,
+    pub id: i64,
     pub name: String,
     pub query: String,
-    // None puts the query in every connection.
-    pub connection_id: Option<Uuid>,
+    pub connection_id: Uuid,
     pub connection_name: String,
     pub keyword: Option<String>,
-    // A folder this store may not hold yet, which reads as the top level.
-    pub folder_id: Option<Uuid>,
+    pub folder_id: Option<i64>,
     pub order: i64,
     pub created_at: SystemTime,
     pub updated_at: SystemTime,
@@ -34,10 +32,10 @@ mod tests {
 
     fn saved(query: &str) -> SavedQuery {
         SavedQuery {
-            id: Uuid::nil(),
+            id: 1,
             name: "daily".to_owned(),
             query: query.to_owned(),
-            connection_id: None,
+            connection_id: Uuid::nil(),
             connection_name: "local".to_owned(),
             keyword: None,
             folder_id: None,

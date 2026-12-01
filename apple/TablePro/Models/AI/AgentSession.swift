@@ -9,37 +9,10 @@ import Foundation
 // Both presentations render this one `AIChatViewModel`, so there is one transcript, draft and scroll position.
 @MainActor
 internal final class AgentSession: ObservableObject, Identifiable {
-    internal typealias EngineFactory = @MainActor (_ sessionId: UUID, _ conversationId: UUID?) -> AIChatViewModel
-
     internal let id: UUID
     internal let connectionId: UUID
 
-    // Each engine subscribes to app events, so a stored session builds one only when a reader shows it.
-    private enum Engine {
-        case loaded(AIChatViewModel)
-        case stored(EngineFactory)
-    }
-
-    private var engine: Engine
-    private let storedConversationId: UUID?
-
-    // Reading this builds a stored session's engine, so a reader that shows nothing takes `viewModelIfLoaded`.
-    internal var viewModel: AIChatViewModel {
-        switch engine {
-        case .loaded(let viewModel):
-            return viewModel
-        case .stored(let makeEngine):
-            let viewModel = makeEngine(id, storedConversationId)
-            engine = .loaded(viewModel)
-            observeEngine(viewModel)
-            return viewModel
-        }
-    }
-
-    internal var viewModelIfLoaded: AIChatViewModel? {
-        guard case .loaded(let viewModel) = engine else { return nil }
-        return viewModel
-    }
+    internal let viewModel: AIChatViewModel
 
     @Published internal private(set) var status: AgentSessionStatus
     @Published internal private(set) var title: String
@@ -74,30 +47,17 @@ internal final class AgentSession: ObservableObject, Identifiable {
     ) {
         self.id = id
         self.connectionId = connectionId
-        self.engine = .loaded(viewModel)
-        self.storedConversationId = nil
+        self.viewModel = viewModel
         self.status = status
         self.title = title
         self.startedAt = startedAt
         self.lastActiveAt = lastActiveAt
-        observeEngine(viewModel)
-    }
-
-    internal init(record: AgentSessionRecord, makeEngine: @escaping EngineFactory) {
-        id = record.id
-        connectionId = record.connectionId
-        engine = .stored(makeEngine)
-        storedConversationId = record.conversationId
-        status = record.status.isEnded ? record.status : .stopped
-        title = record.title
-        startedAt = record.startedAt
-        lastActiveAt = record.lastActiveAt
+        observeEngine()
     }
 
     // A session restored from disk or released holds its conversation's id before its transcript.
     internal var conversationId: UUID? {
-        guard let viewModel = viewModelIfLoaded else { return storedConversationId }
-        return viewModel.activeConversationID ?? viewModel.conversationToRestore
+        viewModel.activeConversationID ?? viewModel.conversationToRestore
     }
 
     internal var displayTitle: String {
@@ -105,7 +65,7 @@ internal final class AgentSession: ObservableObject, Identifiable {
     }
 
     // A tool-use block mutates its turn rather than `messages`, so each turn is observed as well.
-    private func observeEngine(_ viewModel: AIChatViewModel) {
+    private func observeEngine() {
         viewModel.objectWillChange
             .sink { [weak self] _ in
                 guard let self else { return }
@@ -122,7 +82,6 @@ internal final class AgentSession: ObservableObject, Identifiable {
     private var turnCancellables: [UUID: AnyCancellable] = [:]
 
     private func observeTurns() {
-        guard let viewModel = viewModelIfLoaded else { return }
         let live = Set(viewModel.messages.map(\.id))
         turnCancellables = turnCancellables.filter { live.contains($0.key) }
         for turn in viewModel.messages where turnCancellables[turn.id] == nil {
@@ -137,8 +96,7 @@ internal final class AgentSession: ObservableObject, Identifiable {
 
     // A failed session follows the engine, since Retry moves it back through streaming.
     private func refreshDerivedState() {
-        guard let viewModel = viewModelIfLoaded else { return }
-        let engineStatus = derivedStatus(of: viewModel)
+        let engineStatus = derivedStatus()
         if status != .stopped, status != engineStatus {
             if engineStatus == .working {
                 markActive()
@@ -147,14 +105,14 @@ internal final class AgentSession: ObservableObject, Identifiable {
         }
         // Empty lists say nothing about the title of a transcript that is not read yet.
         guard !viewModel.isAwaitingTranscript else { return }
-        let derivedTitle = derivedTitle(of: viewModel)
+        let derivedTitle = derivedTitle()
         if title != derivedTitle {
             title = derivedTitle
         }
     }
 
     // A tool card leaves `streamingState` on `.streaming` while the stream waits on the answer.
-    private func derivedStatus(of viewModel: AIChatViewModel) -> AgentSessionStatus {
+    private func derivedStatus() -> AgentSessionStatus {
         if ToolApprovalCenter.shared.hasPending(sessionId: id) { return .waitingOnYou }
         if case .awaitingApproval = viewModel.streamingState { return .waitingOnYou }
         if viewModel.lastMessageFailed { return .failed }
@@ -162,7 +120,7 @@ internal final class AgentSession: ObservableObject, Identifiable {
         return .ready
     }
 
-    private func derivedTitle(of viewModel: AIChatViewModel) -> String {
+    private func derivedTitle() -> String {
         if let conversationTitle = viewModel.conversations
             .first(where: { $0.id == viewModel.activeConversationID })?.title,
             !conversationTitle.isEmpty {
@@ -189,16 +147,14 @@ internal final class AgentSession: ObservableObject, Identifiable {
 
     // None of the callers is the user throwing a conversation away, so the transcript is written first.
     internal func stop() {
-        if let viewModel = viewModelIfLoaded {
-            viewModel.cancelStream()
-            viewModel.persistCurrentConversation()
-        }
+        viewModel.cancelStream()
+        viewModel.persistCurrentConversation()
         mark(.stopped)
     }
 
     // Only once no window shows the session; its next showing reads back from disk what this drops.
     internal func release() {
-        viewModelIfLoaded?.releaseLoadedState()
+        viewModel.releaseLoadedState()
     }
 
     // Nothing is replayed: a statement waiting for an answer was cancelled by the stop.

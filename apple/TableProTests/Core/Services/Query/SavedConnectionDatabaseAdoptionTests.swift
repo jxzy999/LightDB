@@ -25,15 +25,14 @@ struct SavedConnectionDatabaseAdoptionTests {
         let unique = UUID().uuidString
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-tests")
-            .appendingPathComponent("connections_\(unique)", isDirectory: true)
-            .appendingPathComponent("connections.json")
+            .appendingPathComponent("connections_\(unique).json")
         try? FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         return ConnectionStorage(
             fileURL: fileURL,
             userDefaults: defaults.defaults,
-            syncJournal: SyncHostJournal(),
+            syncTracker: SyncChangeTracker(metadataStorage: SyncMetadataStorage(userDefaults: syncDefaults.defaults)),
             keychain: InMemoryKeychain()
         )
     }

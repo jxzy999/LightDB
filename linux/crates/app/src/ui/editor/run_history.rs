@@ -1,20 +1,13 @@
 use std::time::SystemTime;
 
 use tablepro_session::ConnectionMetadata;
-use tablepro_storage::query_history::{NewEntry, Outcome, RunDetails, RunSource};
+use tablepro_storage::query_history::{NewEntry, Outcome};
 
 use super::run_log::RunLog;
 
 /// The history line for one press of Run: the SQL that was sent, which
-/// is the selection when there was one, the database it went to, and
-/// how the run ended.
-pub fn history_entry(
-    query: String,
-    metadata: &ConnectionMetadata,
-    executed_at: SystemTime,
-    log: &RunLog,
-    database: Option<String>,
-) -> NewEntry {
+/// is the selection when there was one, and how the run ended.
+pub fn history_entry(query: String, metadata: &ConnectionMetadata, executed_at: SystemTime, log: &RunLog) -> NewEntry {
     let outcome = if let Some(message) = log.first_failure() {
         Outcome::Error(message.to_owned())
     } else if log.timed_out() {
@@ -26,25 +19,19 @@ pub fn history_entry(
     } else {
         Outcome::Success
     };
-    let duration_us = SystemTime::now()
+    let duration_ms = SystemTime::now()
         .duration_since(executed_at)
         .ok()
-        .and_then(|elapsed| i64::try_from(elapsed.as_micros()).ok());
+        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok());
     NewEntry {
-        record_id: uuid::Uuid::new_v4(),
         query,
         driver_id: metadata.driver_id.clone(),
         connection_id: metadata.id,
         connection_name: metadata.name.clone(),
         executed_at,
-        duration_us,
+        duration_ms,
         rows_affected: log.rows_for_history(),
         outcome,
-        details: RunDetails {
-            database,
-            source: Some(RunSource::Editor),
-            ..RunDetails::default()
-        },
     }
 }
 
@@ -82,32 +69,12 @@ mod tests {
         let log = log_of(vec![EntryKind::Command { rows_affected: Some(3) }], Verdict::Completed);
         let metadata = metadata();
 
-        let entry = history_entry("SELECT 2".to_owned(), &metadata, SystemTime::now(), &log, None);
+        let entry = history_entry("SELECT 2".to_owned(), &metadata, SystemTime::now(), &log);
 
         assert_eq!(entry.query, "SELECT 2");
         assert_eq!(entry.connection_id, metadata.id);
         assert_eq!(entry.rows_affected, Some(3));
         assert_eq!(entry.outcome, Outcome::Success);
-    }
-
-    // A synced run shows another device where it went. A file, or a login that named no database, has none.
-    #[test]
-    fn history_records_the_database_the_run_went_to() {
-        let log = log_of(vec![EntryKind::Command { rows_affected: Some(1) }], Verdict::Completed);
-        let metadata = metadata();
-
-        let moved = history_entry(
-            "SELECT 1".to_owned(),
-            &metadata,
-            SystemTime::now(),
-            &log,
-            Some("analytics".to_owned()),
-        );
-        let file = history_entry("SELECT 1".to_owned(), &metadata, SystemTime::now(), &log, None);
-
-        assert_eq!(moved.details.database.as_deref(), Some("analytics"));
-        assert_eq!(moved.details.source, Some(RunSource::Editor));
-        assert_eq!(file.details.database, None);
     }
 
     #[test]
@@ -123,17 +90,17 @@ mod tests {
 
         let metadata = metadata();
         assert_eq!(
-            history_entry(String::new(), &metadata, SystemTime::now(), &failed, None).outcome,
+            history_entry(String::new(), &metadata, SystemTime::now(), &failed).outcome,
             Outcome::Error("boom".to_owned())
         );
         assert_eq!(
-            history_entry(String::new(), &metadata, SystemTime::now(), &stopped, None).outcome,
+            history_entry(String::new(), &metadata, SystemTime::now(), &stopped).outcome,
             Outcome::Cancelled
         );
         let mut never_sent = RunLog::new(vec![tablepro_core::UserSql::new("SELECT 2")], Vec::new());
         never_sent.apply(RunEvent::Finished);
         assert_eq!(
-            history_entry(String::new(), &metadata, SystemTime::now(), &never_sent, None).outcome,
+            history_entry(String::new(), &metadata, SystemTime::now(), &never_sent).outcome,
             Outcome::Cancelled,
             "a run stopped before it began is remembered as a success"
         );

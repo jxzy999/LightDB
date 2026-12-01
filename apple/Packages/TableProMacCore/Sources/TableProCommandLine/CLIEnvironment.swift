@@ -40,7 +40,7 @@ public struct CLIServerEndpoint: Sendable, Equatable {
     }
 }
 
-// What `status` and `unpair` see without launching TablePro or waiting for it.
+// What `status` and `unpair` see without launching LightDB or waiting for it.
 public enum CLIServerProbe: Sendable, Equatable {
     case reachable(CLIServerEndpoint)
     case notRunning
@@ -76,7 +76,7 @@ public struct CLIHostApp: Sendable, Equatable {
     public static let current = CLIHostApp(executablePath: MCPHandshakeTrust.executablePath(forPid: getpid()))
 
     var versionLine: String {
-        "tablepro \(version ?? "unknown")"
+        "lightdb \(version ?? "unknown")"
     }
 }
 
@@ -93,7 +93,7 @@ public struct CLIEnvironment: Sendable {
     public var terminal: CLITerminal
     public var tokenStore: any CLITokenStoring
     public var app: CLIHostApp
-    // Launches TablePro when it is not running, then proves the server before any token goes out.
+    // Launches LightDB when it is not running, then proves the server before any token goes out.
     public var openServer: ServerOpener
     public var findServer: ServerFinder
     public var pair: Pairer

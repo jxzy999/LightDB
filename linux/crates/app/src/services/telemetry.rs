@@ -7,7 +7,6 @@ use chrono::{Local, NaiveDate};
 use posthog_rs::{ClientOptionsBuilder, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tablepro_account::support::AskAnswer;
 use tablepro_session::runtime::Tasks;
 
 // A request PostHog does not answer holds a flush, and so the exit, this long at most.
@@ -219,10 +218,9 @@ impl Telemetry {
         self.capture("support_ask_shown", Vec::new());
     }
 
-    // The core's codes, so the answers read the same from every app. The toast stays until dismissed, so closing it
-    // is an answer of its own: not now.
-    pub fn support_ask_answered(&self, answer: AskAnswer) {
-        self.capture("support_ask_answered", vec![("answer", Value::from(answer.code()))]);
+    // Only `buy`: a toast that goes on its own is no answer, and it has no I Use It Personally.
+    pub fn support_ask_answered(&self, answer: &str) {
+        self.capture("support_ask_answered", vec![("answer", Value::from(answer))]);
     }
 
     // posthog-rs's flush waits for every event still queued, each up to its own request timeout, so the
@@ -889,26 +887,6 @@ mod tests {
         telemetry.flush();
 
         assert_eq!(collector.bodies().len(), 1);
-    }
-
-    #[test]
-    fn the_asks_answers_go_as_the_cores_codes() {
-        let runtime = test_runtime();
-        let collector = Collector::start();
-        let dir = tempfile::tempdir().expect("a temporary directory");
-        let telemetry = start("phc_test", true, &collector, &dir, &runtime.tasks());
-        until(|| telemetry.is_sending());
-
-        telemetry.support_ask_answered(AskAnswer::Buy);
-        telemetry.support_ask_answered(AskAnswer::NotNow);
-        until(|| collector.named("support_ask_answered").len() == 2);
-
-        let answers: Vec<_> = collector
-            .named("support_ask_answered")
-            .iter()
-            .map(|event| event["properties"]["answer"].clone())
-            .collect();
-        assert_eq!(answers, ["buy", "not_now"]);
     }
 
     #[test]

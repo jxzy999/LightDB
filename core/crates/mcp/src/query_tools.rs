@@ -52,12 +52,6 @@ pub async fn execute_query(
     let HeldSession { session, database } = context
         .held_session(&connection, args.database.as_deref(), &cancel)
         .await?;
-    // The history says where the statement went; None for a file, or a login that named no database. A name the
-    // client gave that held_session took as the connection's own is still the one it ran in.
-    let ran_in = database
-        .clone()
-        .or_else(|| session.database().map(str::to_owned))
-        .or_else(|| args.database.clone().filter(|name| !name.is_empty()));
     let dialect = session
         .current_dialect()
         .ok_or_else(|| ToolError::NotConnected(format!("“{}” has no connection right now", connection.name)))?;
@@ -114,10 +108,7 @@ pub async fn execute_query(
     };
     context
         .host
-        .record(
-            history_entry(&connection, &text, executed_at, elapsed, &ran, ran_in),
-            dialect,
-        )
+        .record(history_entry(&connection, &text, executed_at, elapsed, &ran), dialect)
         .await;
     let (collected, notes) = ran?;
     collected.to_json(elapsed, &notes)
@@ -440,7 +431,6 @@ fn history_entry(
     executed_at: SystemTime,
     elapsed: Duration,
     ran: &Ran,
-    database: Option<String>,
 ) -> NewEntry {
     let (rows_affected, outcome) = match ran {
         Ok((collected, _)) => (
@@ -451,20 +441,14 @@ fn history_entry(
         Err(error) => (None, Outcome::Error(error.message().to_owned())),
     };
     NewEntry {
-        record_id: uuid::Uuid::new_v4(),
         query: text.to_owned(),
         driver_id: connection.driver_id.clone(),
         connection_id: connection.id,
         connection_name: connection.name.clone(),
         executed_at,
-        duration_us: i64::try_from(elapsed.as_micros()).ok(),
+        duration_ms: i64::try_from(elapsed.as_millis()).ok(),
         rows_affected,
         outcome,
-        details: tablepro_storage::query_history::RunDetails {
-            database,
-            source: Some(tablepro_storage::query_history::RunSource::Mcp),
-            ..Default::default()
-        },
     }
 }
 

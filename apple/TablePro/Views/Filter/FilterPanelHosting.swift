@@ -8,15 +8,25 @@ import TableProPluginKit
 
 @MainActor
 internal protocol FilterPanelActions: AnyObject {
-    func applyCheckedFilters()
-    func applyFiltersInCurrentMode()
-    func applyFilterAlone(_ filterID: UUID)
-    func turnOffFilters()
-    func removeFilter(_ filterID: UUID)
-    func removeAllFilters()
+    func applyAllFilters()
+    func applySoloFilter(_ filter: TableFilter)
+    func clearAppliedFiltersAndReload()
+    func removeAllFiltersAndReload()
     func closeFilterPanel()
     func focusGrid()
-    func openFilterSettings()
+}
+
+internal extension FilterPanelActions {
+    func reload(after outcome: TabFilterState.RemoveFilterOutcome) {
+        switch outcome {
+        case .noChange:
+            return
+        case .clear:
+            clearAppliedFiltersAndReload()
+        case .reapply:
+            applyAllFilters()
+        }
+    }
 }
 
 @MainActor
@@ -28,8 +38,8 @@ internal protocol FilterSQLPreviewing: AnyObject {
 @MainActor
 internal protocol FilterPresetStoring: AnyObject {
     func loadAllPresets() -> [FilterPreset]
-    func savePreset(_ preset: FilterPreset) throws
-    func deletePreset(_ preset: FilterPreset) throws
+    func savePreset(_ preset: FilterPreset)
+    func deletePreset(_ preset: FilterPreset)
 }
 
 extension FilterPresetStorage: FilterPresetStoring {}

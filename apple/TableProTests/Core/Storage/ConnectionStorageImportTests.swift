@@ -5,6 +5,7 @@
 
 import Combine
 import Foundation
+import os
 @testable import TablePro
 import TableProImport
 import TableProSSHConfig
@@ -18,7 +19,9 @@ struct ConnectionStorageImportTests {
     private let directory: URL
     private let keychain = InMemoryKeychain()
     private let suite: EphemeralDefaults
-    private let journal = SyncJournalRecorder()
+    private let syncSuite: EphemeralDefaults
+    private let syncDefaults: DirtyWriteCountingDefaults
+    private let metadata: SyncMetadataStorage
     private let events: AppEvents
 
     init() throws {
@@ -27,6 +30,9 @@ struct ConnectionStorageImportTests {
             .appendingPathComponent("connection-import-\(unique)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         suite = try EphemeralDefaults()
+        syncSuite = try EphemeralDefaults()
+        syncDefaults = try #require(DirtyWriteCountingDefaults(suiteName: syncSuite.suiteName))
+        metadata = SyncMetadataStorage(userDefaults: syncDefaults)
         events = AppEvents()
     }
 
@@ -38,7 +44,7 @@ struct ConnectionStorageImportTests {
         ConnectionStorage(
             fileURL: fileURL,
             userDefaults: suite.defaults,
-            syncJournal: journal.journal,
+            syncTracker: SyncChangeTracker(metadataStorage: metadata),
             keychain: keychain,
             appEvents: events,
             integrity: ConnectionStoreIntegrity(keySource: StoredIntegrityKeySource(store: keychain))
@@ -69,16 +75,15 @@ struct ConnectionStorageImportTests {
             tagStorage: live.tagStorage,
             sshProfileStorage: live.sshProfileStorage,
             credentialProfileStorage: live.credentialProfileStorage,
-            featureAccess: live.featureAccess,
+            syncMetadataStorage: metadata,
             favoritesExpansionState: live.favoritesExpansionState,
             linkedFolderWatcher: live.linkedFolderWatcher,
             queryHistoryManager: live.queryHistoryManager,
             dateFormattingService: live.dateFormattingService,
             copilotService: live.copilotService,
             mcpServerManager: live.mcpServerManager,
-            syncJournal: journal.journal,
-            welcomeRouter: live.welcomeRouter,
-            telemetry: live.telemetry
+            syncTracker: SyncChangeTracker(metadataStorage: metadata),
+            welcomeRouter: live.welcomeRouter
         )
     }
 
@@ -97,23 +102,18 @@ struct ConnectionStorageImportTests {
         #expect(storage.applyImport(adding: [DatabaseConnection(name: "Imported")], replacing: []) == nil)
 
         #expect(try Data(contentsOf: fileURL) == corrupt)
-        #expect(journal.changes.isEmpty)
+        #expect(syncDefaults.dirtyWrites(for: .connection) == 0)
     }
 
     @Test("The connection form blames the unreadable library, not the disk, and writes nothing")
     func connectionFormExplainsUnreadableLibrary() throws {
         let corrupt = Data("not json".utf8)
         try corrupt.write(to: fileURL)
-        let store = ConnectionEditorStore(
-            request: .new(type: .mysql, parsedURL: nil),
-            services: services(with: try makeStorage())
-        )
-        store.update { $0.name = "Orders" }
+        let coordinator = ConnectionFormCoordinator(connectionId: nil, services: try services(with: makeStorage()))
 
-        store.save()
+        coordinator.save()
 
-        #expect(store.saveError == .libraryUnreadable)
-        #expect(store.saveError?.errorDescription == String(
+        #expect(coordinator.saveError == String(
             localized: "TablePro could not read your saved connections, so it did not save over them."
         ))
         #expect(try Data(contentsOf: fileURL) == corrupt)
@@ -134,7 +134,7 @@ struct ConnectionStorageImportTests {
 
         #expect(write == nil)
         #expect(!FileManager.default.fileExists(atPath: fileURL.path))
-        #expect(journal.changes.isEmpty)
+        #expect(syncDefaults.dirtyWrites(for: .connection) == 0)
         #expect(announcements == 0)
     }
 
@@ -164,7 +164,8 @@ struct ConnectionStorageImportTests {
         let storage = try makeStorage()
         let existing = DatabaseConnection(name: "Existing")
         #expect(storage.addConnection(existing))
-        journal.clear()
+        metadata.clearDirty(type: .connection)
+        syncDefaults.resetWrites()
         var announcements: [UUID?] = []
         let subscription = events.connectionUpdated.sink { announcements.append($0) }
         defer { subscription.cancel() }
@@ -176,8 +177,8 @@ struct ConnectionStorageImportTests {
         let write = storage.applyImport(adding: [synced, localOnly], replacing: [replacement])
 
         #expect(write == ConnectionImportWrite(added: [synced.id, localOnly.id], replaced: [existing.id]))
-        #expect(journal.dirtyIds(for: .connection) == [existing.id.uuidString, synced.id.uuidString])
-        #expect(journal.changes.count == 1)
+        #expect(metadata.dirtyIds(for: .connection) == [existing.id.uuidString, synced.id.uuidString])
+        #expect(syncDefaults.dirtyWrites(for: .connection) == 1)
         #expect(announcements == [nil])
     }
 
@@ -338,5 +339,25 @@ struct ConnectionStorageImportTests {
         #expect(orders.count == 3)
         #expect(orders == orders.sorted())
         #expect(Set(orders).count == 3)
+    }
+}
+
+private final class DirtyWriteCountingDefaults: UserDefaults {
+    private let writes = OSAllocatedUnfairLock(initialState: [String: Int]())
+
+    func dirtyWrites(for type: SyncRecordType) -> Int {
+        let suffix = ".dirty.\(type.rawValue)"
+        return writes.withLock { counts in
+            counts.filter { $0.key.hasSuffix(suffix) }.values.reduce(0, +)
+        }
+    }
+
+    func resetWrites() {
+        writes.withLock { $0 = [:] }
+    }
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        writes.withLock { $0[defaultName, default: 0] += 1 }
+        super.set(value, forKey: defaultName)
     }
 }

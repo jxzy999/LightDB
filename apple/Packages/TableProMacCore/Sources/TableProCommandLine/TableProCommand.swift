@@ -7,14 +7,14 @@ protocol CLIRunnable {
 
 struct TableProCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "tablepro",
-        abstract: "Open databases in TablePro and work with them from the shell.",
+        commandName: "lightdb",
+        abstract: "Open databases in LightDB and work with them from the shell.",
         discussion: """
         EXAMPLES:
-          tablepro "postgresql://user@127.0.0.1:5432/app"
-          tablepro schema.sql
-          tablepro query -c Staging "SELECT id, email FROM users LIMIT 5"
-          tablepro query -c Staging -f report.sql --format csv > report.csv
+          lightdb "postgresql://user@127.0.0.1:5432/app"
+          lightdb schema.sql
+          lightdb query -c Staging "SELECT id, email FROM users LIMIT 5"
+          lightdb query -c Staging -f report.sql --format csv > report.csv
         """,
         version: CLIHostApp.current.versionLine,
         subcommands: [
@@ -57,10 +57,10 @@ struct TableProCommand: AsyncParsableCommand {
             try await runnable.run(in: session)
             return .success
         } catch let failure as CLIFailure {
-            session.writeError("tablepro: \(failure.message)")
+            session.writeError("lightdb: \(failure.message)")
             return failure.exitCode
         } catch {
-            session.writeError("tablepro: \(error.localizedDescription)")
+            session.writeError("lightdb: \(error.localizedDescription)")
             return .failure
         }
     }
@@ -92,7 +92,7 @@ public enum CommandLineTool {
         console.flush()
         // A full disk or a closed file must not pass for a complete export.
         if let failure = console.outputFailure, code == .success {
-            console.err("tablepro: could not write the output: \(failure.localizedDescription)\n")
+            console.err("lightdb: could not write the output: \(failure.localizedDescription)\n")
             return CLIExitCode.failure.rawValue
         }
         return code.rawValue

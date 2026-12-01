@@ -171,16 +171,15 @@ struct AIChatSchemaFixture {
             tagStorage: live.tagStorage,
             sshProfileStorage: live.sshProfileStorage,
             credentialProfileStorage: live.credentialProfileStorage,
-            featureAccess: live.featureAccess,
+            syncMetadataStorage: live.syncMetadataStorage,
             favoritesExpansionState: live.favoritesExpansionState,
             linkedFolderWatcher: live.linkedFolderWatcher,
             queryHistoryManager: live.queryHistoryManager,
             dateFormattingService: live.dateFormattingService,
             copilotService: live.copilotService,
             mcpServerManager: live.mcpServerManager,
-            syncJournal: live.syncJournal,
-            welcomeRouter: live.welcomeRouter,
-            telemetry: live.telemetry
+            syncTracker: live.syncTracker,
+            welcomeRouter: live.welcomeRouter
         )
     }
 }

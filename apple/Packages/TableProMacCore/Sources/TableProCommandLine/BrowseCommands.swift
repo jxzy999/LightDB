@@ -122,7 +122,7 @@ struct DescribeCommand: ParsableCommand, CLIRunnable {
 
         if ddl {
             guard let statement = description["ddl"]?.stringValue, !statement.isEmpty else {
-                throw CLIFailure(.failure, "TablePro could not produce a CREATE statement for \(table) on this engine.")
+                throw CLIFailure(.failure, "LightDB could not produce a CREATE statement for \(table) on this engine.")
             }
             session.writeText(statement)
             return

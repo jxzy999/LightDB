@@ -583,10 +583,13 @@ struct DatabaseTreeFavoriteRefreshTests {
     @Test("Adding and removing a favorite repaints every visible copy without replacing its host")
     func favoriteMutationRepaintsVisibleRows() async throws {
         let favoritesSuite = try EphemeralDefaults()
+        let syncSuite = try EphemeralDefaults()
         let favoritesDefaults = favoritesSuite.defaults
+        let syncDefaults = syncSuite.defaults
 
-        let tracker = SyncJournalRecorder()
-        let storage = FavoriteTablesStorage(userDefaults: favoritesDefaults, syncJournal: tracker.journal)
+        let metadata = SyncMetadataStorage(userDefaults: syncDefaults)
+        let tracker = SyncChangeTracker(metadataStorage: metadata)
+        let storage = FavoriteTablesStorage(userDefaults: favoritesDefaults, syncTracker: tracker)
         let coordinator = DatabaseTreeOutlineCoordinator(favoriteTablesStorage: storage)
         let connectionId = UUID()
         let table = TableInfo(name: "orders", type: .table, rowCount: nil, schema: "public")
@@ -651,11 +654,14 @@ struct DatabaseTreeFavoriteRefreshTests {
     func databaseFavoriteMutationRepaintsVisibleRow() async throws {
         let tableSuite = try EphemeralDefaults()
         let databaseSuite = try EphemeralDefaults()
+        let syncSuite = try EphemeralDefaults()
         let tableDefaults = tableSuite.defaults
         let databaseDefaults = databaseSuite.defaults
+        let syncDefaults = syncSuite.defaults
 
-        let tracker = SyncJournalRecorder()
-        let tableStorage = FavoriteTablesStorage(userDefaults: tableDefaults, syncJournal: tracker.journal)
+        let metadata = SyncMetadataStorage(userDefaults: syncDefaults)
+        let tracker = SyncChangeTracker(metadataStorage: metadata)
+        let tableStorage = FavoriteTablesStorage(userDefaults: tableDefaults, syncTracker: tracker)
         let databaseStorage = FavoriteDatabasesStorage(defaults: databaseDefaults)
         let coordinator = DatabaseTreeOutlineCoordinator(
             favoriteTablesStorage: tableStorage,

@@ -111,6 +111,42 @@ struct CreateTableDraftCompositionTests {
         #expect(sessionDriver.createTableRequests == 0)
     }
 
+    @Test("Moving a key member refreshes CREATE preview without moving a column")
+    func createTableOrderedPrimaryKey() {
+        let connection = TestFixtures.makeConnection(database: "shop", type: .mysql)
+        let scope = DatabaseScope(connectionId: connection.id, database: "shop", schema: nil)
+        let draft = Self.makeDraft(tableName: "orders", connection: connection, scope: scope)
+        var tenant = EditableColumnDefinition.placeholder()
+        tenant.name = "tenant"
+        tenant.dataType = "INT"
+        draft.changeManager.addColumn(tenant)
+        let first = draft.changeManager.workingColumns[0].id
+        draft.editor.setPrimaryKeyColumns([first, tenant.id])
+        let oldPreview = draft.compositionKey
+        draft.editor.setPrimaryKeyColumns([tenant.id, first])
+        #expect(draft.compositionKey != oldPreview)
+        #expect(draft.plan().definition?.primaryKeyColumns == ["tenant", "id"])
+        #expect(draft.plan().definition?.columns.map(\.name) == ["id", "tenant"])
+        draft.changeManager.undo()
+        #expect(draft.compositionKey == oldPreview)
+    }
+
+    @Test("Removing an implicit auto-increment key never silently puts it back into CREATE")
+    func removingImplicitKeyFromDraft() {
+        let connection = TestFixtures.makeConnection(database: "shop", type: .mysql)
+        let scope = DatabaseScope(connectionId: connection.id, database: "shop", schema: nil)
+        let draft = Self.makeDraft(tableName: "orders", connection: connection, scope: scope)
+        var column = draft.changeManager.workingColumns[0]
+        column.autoIncrement = true
+        draft.changeManager.updateColumn(id: column.id, with: column)
+        #expect(draft.editor.primaryKeyColumnIDs == [column.id])
+        draft.editor.setPrimaryKeyColumns([])
+        #expect(draft.plan().definition?.primaryKeyColumns == [])
+        #expect(!draft.plan().issues.isEmpty)
+        draft.changeManager.undo()
+        #expect(draft.plan().definition?.primaryKeyColumns == ["id"])
+    }
+
     @Test("The last composed statement stays on screen until the next one lands")
     func keepsTheLastStatementUntilTheNextLands() async throws {
         let (connection, _) = Self.inject(type: .pglite, sessionSchema: "reporting")

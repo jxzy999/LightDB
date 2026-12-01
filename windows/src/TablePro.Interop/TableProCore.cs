@@ -61,38 +61,12 @@ public sealed class TableProCore : IDisposable
         CoreCall.Run(() => Native.CoreMethods.CheckJumpHosts(list));
     }
 
-    // The other apps Windows has, each looked for where it keeps its files; nothing is decrypted yet. Presence reads
-    // no count, for a check that has to answer quickly.
-    public async Task<IReadOnlyList<ForeignSource>> GetForeignSourcesAsync(
-        ForeignAppDirs dirs,
-        ForeignScanDepth depth = ForeignScanDepth.Inventory)
+    // The other apps Windows has, each looked for where it keeps its files; nothing is decrypted yet.
+    public async Task<IReadOnlyList<ForeignSource>> GetForeignSourcesAsync(ForeignAppDirs dirs)
     {
         ArgumentNullException.ThrowIfNull(dirs);
-        var sources = await CoreCall.RunAsync(() => _core.ForeignSources(Mapping.Dirs(dirs), Mapping.Depth(depth)))
-            .ConfigureAwait(false);
+        var sources = await CoreCall.RunAsync(() => _core.ForeignSources(Mapping.Dirs(dirs))).ConfigureAwait(false);
         return [.. sources.Select(Mapping.Source)];
-    }
-
-    // A shortcut preset's rows for the platform named, never the one this build runs on. Throws TableProException
-    // with a keymap.* code.
-    public static IReadOnlyList<KeymapBinding> KeymapPreset(string id, KeymapPlatform platform)
-    {
-        ArgumentNullException.ThrowIfNull(id);
-        var bindings = CoreCall.Run(() => Native.CoreMethods.KeymapPreset(id, Mapping.Platform(platform)));
-        return [.. bindings.Select(Mapping.Binding)];
-    }
-
-    public static IReadOnlyList<KeymapPresetInfo> KeymapPresets(KeymapPlatform platform)
-    {
-        var presets = CoreCall.Run(() => Native.CoreMethods.KeymapPresets(Mapping.Platform(platform)));
-        return [.. presets.Select(Mapping.Preset)];
-    }
-
-    // Throws TableProException with keys.encoding for text that is not a KeyFingerprint's Qr.
-    public static QrModules FingerprintQrModules(string qr)
-    {
-        ArgumentNullException.ThrowIfNull(qr);
-        return Mapping.Modules(CoreCall.Run(() => Native.CoreMethods.FingerprintQrModules(qr)));
     }
 
     // File is the export the user picked, for an app imported from one. Throws foreign_import.* codes.
@@ -121,17 +95,7 @@ public sealed class TableProCore : IDisposable
         return new QueryHistory(store);
     }
 
-    // The saved queries, their folders and the favourites, a store apart from the history. Opened once per core and
-    // shared, and throws as OpenHistoryAsync does.
-    public async Task<SavedQueryDatabase> OpenSavedQueryDatabaseAsync(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var store = await CoreCall.RunAsync(() => _core.SavedQueryDatabase()).ConfigureAwait(false);
-        return new SavedQueryDatabase(store);
-    }
-
-    // Keeps the entitlement fresh until disposed; account.no_machine_id, account.no_install_id or ffi.account_config
-    // when it cannot start.
+    // Keeps the entitlement fresh until disposed; account.no_machine_id or ffi.account_config when it cannot start.
     public async Task<TableProAccount> OpenAccountAsync(AccountConfiguration configuration, IAccountBrowser browser)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -139,41 +103,9 @@ public sealed class TableProCore : IDisposable
         var native = Mapping.Account(configuration);
         var wake = new AccountWake();
         var service = await CoreCall.RunAsync(
-                () => _core.OpenAccount(native, new AccountBrowserAdapter(browser), null, wake))
+                () => _core.OpenAccount(native, new AccountBrowserAdapter(browser), wake))
             .ConfigureAwait(false);
         return new TableProAccount(service, wake);
-    }
-
-    // On a core with a storage directory, whose stores it syncs; with no account TablePro Sync is unavailable. The core
-    // keeps the device's keys in Credential Manager itself (core ADR 0054, Integrity and freshness).
-    public async Task<TableProSync> OpenSyncAsync(
-        SyncConfiguration configuration, TableProAccount? account, ISyncSettings? settings = null)
-    {
-        ArgumentNullException.ThrowIfNull(configuration);
-        var native = Mapping.Sync(configuration);
-        var signIn = account?.Handle;
-        var wake = new SyncWake();
-        var host = settings is null ? null : new SettingsBridge(settings);
-        // The core keeps the connections' and the profiles' synced secrets in Credential Manager itself (core 0088).
-        var service = await CoreCall.RunAsync(() => _core.OpenSync(
-                native,
-                signIn,
-                cloudkit: null,
-                settings: host,
-                deviceStore: null,
-                legacyMirror: null,
-                syncedSecrets: null,
-                listener: wake))
-            .ConfigureAwait(false);
-        return new TableProSync(service, wake);
-    }
-
-    // Every account's Team Library data on this computer but keep's, as a sign-in by another account after an
-    // involuntary sign-out needs; null deletes every account's. Needs no sync service.
-    public Task DeleteOtherTeamLibraryDataAsync(TeamLibraryOwner? keep)
-    {
-        var kept = keep is null ? null : new Native.TeamLibraryOwnerArg(keep.ApiOrigin, keep.AccountId);
-        return CoreCall.RunAsync(() => _core.DeleteOtherTeamLibraryData(kept));
     }
 
     // One per app: its tools reach the saved connections connected through this core, and the app through host.
@@ -222,44 +154,6 @@ public sealed class TableProCore : IDisposable
             adapter?.Dispose();
             throw;
         }
-    }
-
-    // A Team Library copy, which this computer never saves: it logs in with secrets and the prompter's answers only,
-    // never with a password Credential Manager holds, and nothing of it is kept. The app asks first when the copy would
-    // use this computer's own credentials (SharedRowLocalUses).
-    public async Task<DatabaseSession> ConnectSharedRowAsync(
-        TeamConnectionCopy row,
-        ConnectionSecrets? secrets = null,
-        ICredentialPrompter? prompter = null,
-        string? database = null,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(row);
-        var record = row.Record;
-        var typed = Mapping.Secrets(secrets ?? ConnectionSecrets.None);
-        var adapter = prompter is null ? null : new CredentialPrompterAdapter(prompter);
-        using var registration = cancellationToken.Register(() => adapter?.Cancel());
-        try
-        {
-            var session = await CoreCall.RunAsync(
-                    token => _core.ConnectSharedRow(record, database, typed, adapter, token),
-                    cancellationToken)
-                .ConfigureAwait(false);
-            return new DatabaseSession(session, adapter);
-        }
-        catch
-        {
-            adapter?.Dispose();
-            throw;
-        }
-    }
-
-    // What the copy would use of this computer when it connects, each SSH use with the server it signs in to: the
-    // agent, a key file, the default keys, an SSH profile, or a database file or socket here.
-    public IReadOnlyList<LocalUse> SharedRowLocalUses(TeamConnectionCopy row)
-    {
-        ArgumentNullException.ThrowIfNull(row);
-        return [.. CoreCall.Run(() => _core.SharedRowLocalUses(row.Record, null)).Select(Mapping.LocalUse)];
     }
 
     // Logs in with what a form holds, then closes the connection again.

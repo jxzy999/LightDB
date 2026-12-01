@@ -267,13 +267,18 @@ struct PluginInstallerHelpersTests {
         #expect(error?.isOutdated == true)
     }
 
-    @Test("isCompatibleKit accepts the floor through the current kit and nothing outside it")
+    @Test("The fork accepts its own kit and the upstream ABIs it implements")
     func compatibleKitRange() {
         let minimumKit = PluginManager.minimumCompatiblePluginKitVersion
         let currentKit = PluginManager.currentPluginKitVersion
 
         #expect(PluginManager.isCompatibleKit(minimumKit))
         #expect(PluginManager.isCompatibleKit(currentKit))
+        #expect(PluginManager.isCompatibleKit(PluginManager.maximumUpstreamKit))
+        for unportedKit in (PluginManager.maximumUpstreamKit + 1)..<currentKit {
+            #expect(!PluginManager.isCompatibleKit(unportedKit))
+        }
+        #expect(!PluginManager.compatibleKits.contains(currentKit))
         #expect(!PluginManager.isCompatibleKit(minimumKit - 1))
         #expect(!PluginManager.isCompatibleKit(currentKit + 1))
     }
@@ -346,37 +351,6 @@ struct PluginInstallerHelpersTests {
 
         await #expect(throws: PluginError.self) {
             try await installer.install(plugin, release: release, into: pluginsDir) { _ in }
-        }
-        #expect(try stagingLeftovers(for: pluginsDir).isEmpty)
-    }
-
-    @Test("With the registry off by policy, an install or update from a manifest held from before downloads nothing")
-    func managedCatalogDownloadsNothing() async throws {
-        let root = try makeTempDir()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let pluginsDir = root.appendingPathComponent("Plugins", isDirectory: true)
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [ChunkedDownloadProtocol.self]
-        let session = URLSession(configuration: config)
-        defer { session.finishTasksAndInvalidate() }
-        let installer = PluginInstaller(session: { session }, catalogAllowed: { false })
-        let (plugin, release) = makeRegistryPlugin()
-
-        for stage in [false, true] {
-            do {
-                if stage {
-                    _ = try await installer.stage(
-                        plugin, release: release, pluginId: plugin.id, bundleName: "Driver.tableplugin", into: pluginsDir
-                    ) { _ in }
-                } else {
-                    _ = try await installer.install(plugin, release: release, into: pluginsDir) { _ in }
-                }
-                Issue.record("Expected the registry to be off")
-            } catch PluginError.pluginInstallManaged(let name) {
-                #expect(name == plugin.name)
-            } catch {
-                Issue.record("Expected pluginInstallManaged, got \(error)")
-            }
         }
         #expect(try stagingLeftovers(for: pluginsDir).isEmpty)
     }

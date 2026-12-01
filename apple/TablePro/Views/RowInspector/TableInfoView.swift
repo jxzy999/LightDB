@@ -1,3 +1,8 @@
+//
+//  TableInfoView.swift
+//  TablePro
+//
+
 import SwiftUI
 
 // The table's own statistics, when the inspector has a table but no row selected. Not a grouped `Form`: its 30pt
@@ -17,7 +22,7 @@ internal struct TableInfoView: View {
 
 // The statistics alone, for a pane that scrolls them with its own content.
 internal struct TableInfoSections: View {
-    @ObservedObject private var generalSettings = AppSettingsManager.shared.generalSlice
+    @ObservedObject private var settingsManager = AppSettingsManager.shared
     internal let metadata: TableMetadata
     internal var includesComment = true
 
@@ -28,7 +33,7 @@ internal struct TableInfoSections: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if includesComment, generalSettings.value.showObjectComments,
+            if includesComment, settingsManager.general.showObjectComments,
                let comment = metadata.comment, !comment.isEmpty {
                 section(String(localized: "Comment")) {
                     Text(comment)

@@ -5,14 +5,10 @@
 #
 # 1. with network, it downloads the build dependencies the .dsc declares
 #    from the archive and, where the archive lacks the toolchain,
-#    ppa:rust-toolchain/staging, and lintian;
-# 2. with no network, it installs only the build dependencies, unpacks the
-#    source and runs every Meson suite inside dpkg-buildpackage, as a user
-#    that is not root;
-# 3. with no network, it installs lintian and runs it, failing on a warning.
-#
-# Only the first step reaches the archive. A check that downloaded lintian
-# after the build failed whenever the archive was down by then.
+#    ppa:rust-toolchain/staging;
+# 2. with no network, it installs only those, unpacks the source and runs
+#    every Meson suite inside dpkg-buildpackage, as a user that is not root;
+# 3. it runs lintian, which fails on a warning.
 #
 # Unlike Launchpad, the build runs the C and C++ compilers through ccache,
 # which nothing in the package declares. The tests build every crate again
@@ -22,8 +18,7 @@
 # The steps share a container volume that is removed at the end, so the
 # build never writes into a container's own layer.
 # Usage: build-deb.sh <tablepro_V.dsc> <output dir>
-# CONTAINER_ENGINE picks docker (the default) or podman. UBUNTU_IMAGE names
-# the image the steps run in, ubuntu by default, tagged with the series.
+# CONTAINER_ENGINE picks docker (the default) or podman.
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -31,10 +26,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 download() {
     rust="$(grep -o 'rustc-[0-9][0-9.]*' "$1" | head -n 1)"
     "$here/add-rust-toolchain-ppa.sh" "${rust#rustc-}"
-    mkdir -p /build/debs/partial /build/lintian/partial
+    mkdir -p /build/debs/partial
     apt-get build-dep -y --download-only -o Dir::Cache::Archives=/build/debs "$1"
     apt-get install -y --download-only --no-install-recommends -o Dir::Cache::Archives=/build/debs ccache
-    apt-get install -y --download-only --no-install-recommends -o Dir::Cache::Archives=/build/lintian lintian
 }
 
 build() {
@@ -69,7 +63,8 @@ build() {
 }
 
 check() {
-    apt-get install -y --no-install-recommends /build/lintian/*.deb
+    apt-get update
+    apt-get install -y --no-install-recommends lintian
     version="$(basename "$1" _source.changes)"
     lintian --fail-on error,warning --display-info "$1" /out/"$version"_*.changes
 }
@@ -95,7 +90,6 @@ source_dir="$(cd "$(dirname "$1")" && pwd)"
 dsc="$(basename "$1")"
 changes="${dsc%.dsc}_source.changes"
 series="$(sed -n 's/^Distribution: //p' "$source_dir/$changes")"
-image="${UBUNTU_IMAGE:-ubuntu}:$series"
 mkdir -p "$2"
 out="$(cd "$2" && pwd)"
 
@@ -106,9 +100,9 @@ trap '"$engine" volume rm -f "$volume" >/dev/null' EXIT
 step() {
     if [ "$1" = offline ]; then
         shift
-        set -- --network none "$image" /packaging/build-deb.sh --step "$@"
+        set -- --network none "ubuntu:$series" /packaging/build-deb.sh --step "$@"
     else
-        set -- "$image" /packaging/build-deb.sh --step "$@"
+        set -- "ubuntu:$series" /packaging/build-deb.sh --step "$@"
     fi
     "$engine" run --rm -v "$volume:/build" -v "$here:/packaging:ro" -v "$source_dir:/source:ro" \
         -v "$out:/out" "$@"
@@ -116,5 +110,5 @@ step() {
 
 step download "/source/$dsc"
 step offline build "/source/$dsc"
-step offline check "/source/$changes"
+step check "/source/$changes"
 ls -l "$out"

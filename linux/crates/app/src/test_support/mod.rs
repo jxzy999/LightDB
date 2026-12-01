@@ -13,7 +13,6 @@ mod focus_thief;
 mod icon_buttons;
 mod key_injection_error;
 mod key_injector;
-mod keyword_queries;
 mod log_lines;
 mod main_loop;
 mod memory_settings;
@@ -31,14 +30,11 @@ mod widget_lookup;
 
 pub(crate) use access_keys::{access_key_problems, assert_access_keys, menu_pages};
 pub(crate) use accessible_label::{assert_labelled, test_backend_records_properties};
-pub(crate) use account_fakes::{Approving, MemoryKeyring, deliver, development_account};
+pub(crate) use account_fakes::{Approving, MemoryKeyring, deliver};
 pub(crate) use alert_response::{click_response, respond};
 pub(crate) use application_end::end_application;
 pub(crate) use cloud_stub::CloudStub;
-pub(crate) use connection_groups::{
-    NestedLibrary, detached_list, group_id, library, project_named, save_filed, saved_connection, seed_library,
-    show_projects,
-};
+pub(crate) use connection_groups::{NestedLibrary, group_id, library, save_filed, saved_connection, seed_library};
 pub(crate) use fake_clocks::FakeClocks;
 pub(crate) use fake_reachability::{Attached, FakeProbe, attach_remote};
 pub(crate) use fake_session::FakeSession;
@@ -48,7 +44,6 @@ pub(crate) use icon_buttons::{
 };
 pub(crate) use key_injection_error::KeyInjectionError;
 pub(crate) use key_injector::KeyInjector;
-pub(crate) use keyword_queries::KeywordQueries;
 pub(crate) use log_lines::LogLines;
 pub(crate) use main_loop::{after_next_frame, drain_main_context, finish_on_main, wait_until};
 pub(crate) use memory_settings::MemorySettings;
@@ -82,10 +77,12 @@ pub(crate) fn read_text_file(path: &std::path::Path) -> String {
     std::fs::read_to_string(path).expect("read the test's file")
 }
 
-/// A snippet library with no saved queries, for a test that needs the
-/// built-in snippets alone.
+/// A snippet library on a folder that never exists, for a test that
+/// needs the built-in snippets alone.
 pub(crate) fn builtin_snippets_only() -> std::rc::Rc<crate::services::snippet_library::SnippetLibrary> {
-    crate::services::snippet_library::SnippetLibrary::new()
+    crate::services::snippet_library::SnippetLibrary::new(std::path::PathBuf::from(
+        "/nonexistent/tablepro-test/snippets",
+    ))
 }
 
 /// A runtime a GTK test can borrow `Tasks` from.

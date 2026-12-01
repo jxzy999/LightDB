@@ -109,8 +109,7 @@ struct ERDiagramSelfReferenceTests {
             nodeIndex: ["employees": table.id],
             clusterColors: [:],
             selectedNodeIds: [],
-            size: CGSize(width: 800, height: 600),
-            connectsColumns: false
+            size: CGSize(width: 800, height: 600)
         )
 
         let bounds = ERDiagramSceneRenderer.drawnBounds(of: scene)
@@ -123,31 +122,14 @@ struct ERDiagramSelfReferenceTests {
 
     /// The canvas the scroll view can reach is the node bounds plus a fixed padding, so a nested
     /// loop has to stay inside that padding or it cannot be scrolled to.
-    @Test("A nested loop never reaches past the canvas padding", arguments: [false, true])
-    func nestedLoopsStayOnTheCanvas(connectsColumns: Bool) {
-        let columns = (0..<40).map { column("c\($0)") }
-        let table = node("employees", columns: columns)
+    @Test("A nested loop never reaches past the canvas padding")
+    func nestedLoopsStayOnTheCanvas() {
         let nodeRect = CGRect(x: 60, y: 60, width: ERDiagramLayout.nodeWidth, height: 916)
-        let edges = (0..<8).map { index in
-            EREdge(
-                id: UUID(),
-                fkName: "fk_\(index)",
-                fromTable: "employees",
-                toTable: "employees",
-                columns: [ERColumnPair(from: "c\(index)", to: "c\(39 - index)")],
-                cardinality: .zeroOrManyToOne
-            )
+
+        for index in 0..<8 {
+            let bulge = ERDiagramEdgeRenderer.selfLoopBounds(in: nodeRect, index: index).maxX - nodeRect.maxX
+            #expect(bulge < 80)
         }
-
-        let routes = ERDiagramEdgeRenderer.routes(
-            edges: edges,
-            nodeRects: [table.id: nodeRect],
-            nodeIndex: ["employees": table.id],
-            columnsByNode: connectsColumns ? [table.id: columns.map(\.name)] : nil
-        )
-
-        #expect(routes.count == 8)
-        #expect(routes.allSatisfy { $0.bounds.maxX - nodeRect.maxX < 80 })
     }
 
     private func selfEdge() -> EREdge {
@@ -155,8 +137,9 @@ struct ERDiagramSelfReferenceTests {
             id: UUID(),
             fkName: "fk_manager",
             fromTable: "employees",
+            fromColumn: "manager_id",
             toTable: "employees",
-            columns: [ERColumnPair(from: "manager_id", to: "id")],
+            toColumn: "id",
             cardinality: .zeroOrManyToOne
         )
     }
@@ -194,7 +177,7 @@ struct ERDiagramSelfReferenceTests {
         let selfEdges = graph.edges.filter { $0.fromTable == $0.toTable }
 
         #expect(selfEdges.count == 1)
-        #expect(selfEdges.first?.fromColumns == ["manager_id"])
+        #expect(selfEdges.first?.fromColumn == "manager_id")
     }
 
     /// The end-to-end proof: the scene draws edges before it fills the nodes, so a loop routed
@@ -224,8 +207,9 @@ struct ERDiagramSelfReferenceTests {
             id: UUID(),
             fkName: "fk_manager",
             fromTable: "employees",
+            fromColumn: "manager_id",
             toTable: "employees",
-            columns: [ERColumnPair(from: "manager_id", to: "id")],
+            toColumn: "id",
             cardinality: .zeroOrManyToOne
         )
         let scene = ERDiagramScene(

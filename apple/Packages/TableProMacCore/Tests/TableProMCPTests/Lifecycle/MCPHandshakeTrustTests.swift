@@ -166,13 +166,13 @@ final class MCPHandshakeTrustTests: XCTestCase {
         let sandbox = MCPHandshakeLocation.supportDirectory(
             environment: [MCPHandshakeLocation.sandboxEnvironmentVariable: "/tmp/tablepro-sandbox"]
         )
-        XCTAssertEqual(sandbox.path, "/tmp/tablepro-sandbox/TablePro")
+        XCTAssertEqual(sandbox.path, "/tmp/tablepro-sandbox/LightDB")
 
         let blank = MCPHandshakeLocation.supportDirectory(
             environment: [MCPHandshakeLocation.sandboxEnvironmentVariable: "   "]
         )
-        XCTAssertTrue(blank.path.hasSuffix("/TablePro"))
-        XCTAssertNotEqual(blank.path, "/TablePro")
+        XCTAssertTrue(blank.path.hasSuffix("/LightDB"))
+        XCTAssertNotEqual(blank.path, "/LightDB")
         XCTAssertEqual(MCPHandshakeLocation.file(in: sandbox).lastPathComponent, "mcp-handshake.json")
     }
 

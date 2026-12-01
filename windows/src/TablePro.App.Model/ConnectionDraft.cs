@@ -37,7 +37,6 @@ public sealed class ConnectionDraft
     // The record's own, which a save leaves as it was unless the form changed it.
     private AiPolicy? _savedAiPolicy;
     private ExternalAccess? _savedExternalAccess;
-    private bool? _savedLocalOnly;
 
     public Guid? Id { get; set; }
 
@@ -101,23 +100,17 @@ public sealed class ConnectionDraft
 
     // What MCP clients and the tablepro command may do with it; a new one starts at ReadOnly, as the core saves it.
     public ExternalAccess ExternalAccess { get; set; } = ExternalAccess.ReadOnly;
-
-    // Kept on this computer and off TablePro Sync, as the Mac's Local Only.
-    public bool LocalOnly { get; set; }
     public string Timeout { get; set; } = string.Empty;
 
     public string? Color { get; set; }
 
     public Guid? GroupId { get; set; }
 
-    // Where a new connection with no group lands; null on an edit keeps the project it is in.
-    public Guid? ProjectId { get; set; }
-
     public DateTimeOffset? LastOpened { get; set; }
 
     public bool IsNew => Id is null;
 
-    public bool VerifiesCertificate => TlsMode is TlsMode.VerifyCa or TlsMode.VerifyFull or TlsMode.Strict;
+    public bool VerifiesCertificate => TlsMode is TlsMode.VerifyFull or TlsMode.Strict;
 
     public bool UsesClientIdentity => SupportsClientIdentity && TlsMode != TlsMode.Disable;
 
@@ -188,8 +181,6 @@ public sealed class ConnectionDraft
             _savedAiPolicy = connection.AiPolicy,
             ExternalAccess = connection.ExternalAccess ?? ExternalAccess.ReadOnly,
             _savedExternalAccess = connection.ExternalAccess,
-            LocalOnly = connection.LocalOnly ?? false,
-            _savedLocalOnly = connection.LocalOnly,
             Timeout = connection.QueryTimeoutSeconds?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
             Color = connection.Color,
             GroupId = connection.GroupId,
@@ -231,17 +222,10 @@ public sealed class ConnectionDraft
     public void FollowTlsDefault(DatabaseEngine engine)
     {
         ArgumentNullException.ThrowIfNull(engine);
-        var start = engine.NewConnectionTls(ParsePort(Port));
-        if (!TlsModeChosen)
+        if (!TlsModeChosen || !engine.SupportedTlsModes.Contains(TlsMode))
         {
-            TlsMode = start;
-        }
-        else if (!engine.SupportedTlsModes.Contains(TlsMode))
-        {
-            // Verify CA from a Mac, say: never weaker, and still chosen so a port change cannot weaken it.
-            TlsMode = TlsModes.Strictness(start) >= TlsModes.Strictness(TlsMode)
-                ? start
-                : TlsModes.AtLeastIn(TlsMode, engine.SupportedTlsModes);
+            TlsMode = engine.NewConnectionTls(ParsePort(Port));
+            TlsModeChosen = false;
         }
     }
 
@@ -327,8 +311,6 @@ public sealed class ConnectionDraft
             {
                 AiPolicy = ChosenAiPolicy(),
                 ExternalAccess = ChosenExternalAccess(),
-                ProjectId = ProjectId,
-                LocalOnly = ChosenLocalOnly(),
             };
         }
 
@@ -368,8 +350,6 @@ public sealed class ConnectionDraft
         {
             AiPolicy = ChosenAiPolicy(),
             ExternalAccess = ChosenExternalAccess(),
-            ProjectId = ProjectId,
-            LocalOnly = ChosenLocalOnly(),
         };
     }
 
@@ -378,14 +358,7 @@ public sealed class ConnectionDraft
     private ExternalAccess? ChosenExternalAccess() =>
         ExternalAccess == (_savedExternalAccess ?? ExternalAccess.ReadOnly) ? _savedExternalAccess : ExternalAccess;
 
-    // As on the Mac, only while a service syncs; a team's copy goes to its team, so the switch would do nothing there.
-    public static bool OffersLocalOnly(SyncProvider provider, bool teamCopy) =>
-        provider == SyncProvider.TableProSync && !teamCopy;
-
-    // Unchanged, the save sends nothing, so an exclusion made from the list while the form was open stands.
-    private bool? ChosenLocalOnly() => LocalOnly == (_savedLocalOnly ?? false) ? null : LocalOnly;
-
-    // The name, colour, group, AI policy and Local only are nothing a connect reads, so a connect under way goes on.
+    // A rename, a colour, a group or the AI policy is nothing a connect reads, so a connect under way goes on.
     public static bool ChangesConnect(SavedConnection before, SavedConnection after)
     {
         ArgumentNullException.ThrowIfNull(before);
@@ -403,7 +376,6 @@ public sealed class ConnectionDraft
             Tags = before.Tags,
             AiPolicy = before.AiPolicy,
             ExternalAccess = before.ExternalAccess,
-            LocalOnly = before.LocalOnly,
             Ssh = ssh,
         } != before;
     }

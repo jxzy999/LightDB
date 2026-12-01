@@ -30,10 +30,6 @@ packages:
     path: ../Packages/TableProCore
   TableProOracle:
     path: ../Packages/TableProOracle
-  # The shared Rust core, for the TablePro account (core ADR 0047). ../scripts/build-core.sh ios-simulator, or ios for a
-  # device, builds its binary target first: SwiftPM resolves nothing here without it.
-  TableProFFI:
-    path: ../Packages/TableProFFI
   # Usage data (clients.md, iOS). The same pin as ../project.yml; a build sends it only with POSTHOG_PROJECT_KEY set.
   PostHog:
     url: https://github.com/PostHog/posthog-ios
@@ -52,8 +48,8 @@ targets:
       - TableProWidget/Shared/QueryActivityAttributes.swift
       - TableProWidget/Shared/SharedConnectionStore.swift
       - TableProWidget/Shared/WidgetConnectionItem.swift
-      # The sample database every app ships, opened from the empty connection list.
-      - path: ../../core/resources/Chinook.sqlite
+      # The sample database the macOS app ships, opened from the empty connection list.
+      - path: ../TablePro/Resources/SampleDatabases/Chinook.sqlite
         buildPhase: resources
       # FreeTDS bridging the iOS build compiles directly; there is no plugin
       # bundle on iOS, so the driver links into the app.
@@ -82,6 +78,10 @@ targets:
       # The socket key a Mac connection stores, so iOS refuses exactly what the Mac driver dials
       # through a socket.
       - ../Plugins/MySQLDriverPlugin/MySQLLocalSocket.swift
+      # The expression depth limit and the open's stack both apps open a DuckDB file with.
+      - ../Plugins/DuckDBDriverPlugin/DuckDBExpressionDepth.swift
+      # The transaction both apps prepare a DuckDB statement inside.
+      - ../Plugins/DuckDBDriverPlugin/DuckDBPreparedRun.swift
       - ../Plugins/Shared/PluginQueryTimeout.swift
       # The toolbar glyph rule both apps follow on and before the 26 releases.
       - ../TablePro/Core/Services/Infrastructure/Toolbar/ToolbarSymbols.swift
@@ -89,12 +89,6 @@ targets:
       - ../TablePro/Theme/MotionAccessibility.swift
       # The PostHog client and what it may collect, the same in both apps.
       - ../TablePro/Core/Services/Telemetry/PostHogTelemetryClient.swift
-      # The account's adapter over the core, its Keychain host secrets and its sign-in sheet, the same in both apps.
-      - ../TablePro/Core/Services/Account/Shared
-      # What the core sync engine's status and pass reasons mean, the same in both apps.
-      - ../TablePro/Core/Sync/Coordinator/SyncEngineRules.swift
-      # The core sync engine's device store over the Keychain, the same in both apps.
-      - ../TablePro/Core/Sync/DeviceStore
       # The ClickHouse plugin driver runs whole behind PluginBackedDriver, so every file of the plugin is compiled in.
       - path: ../Plugins/ClickHouseDriverPlugin
         excludes:
@@ -105,23 +99,6 @@ targets:
           - Info.plist
       - ../Plugins/Shared/PluginConnectTimeout.swift
       - ../Plugins/Shared/PluginRedirectRefusingDelegate.swift
-      - ../Plugins/Shared/PluginURLSessionTaskBox.swift
-      # The DuckDB plugin driver runs whole behind PluginBackedDriver; the iOS CDuckDB bridge stands in for the plugin's own.
-      - path: ../Plugins/DuckDBDriverPlugin
-        excludes:
-          - Info.plist
-          - CDuckDB/**
-      # The SQLite plugin driver runs whole behind PluginBackedDriver on the SDK's SQLite. The agent that runs SQLite on an
-      # SSH server stays on the Mac.
-      - path: ../Plugins/SQLiteDriverPlugin
-        excludes:
-          - Info.plist
-          - SQLiteAgentBackend.swift
-          - SQLiteAgentProtocol.swift
-      - ../Plugins/SharedSpill/PluginRowSpill.swift
-      - ../Plugins/Shared/PluginRowBatcher.swift
-      # The MongoDB driver holds back a statement a Stop covers.
-      - ../Plugins/Shared/PluginStatementTickets.swift
       # The MongoDB plugin driver runs behind PluginBackedDriver too; the iOS CLibMongoc bridge stands in for the
       # plugin's own, and the principal class stays on the Mac.
       - path: ../Plugins/MongoDBDriverPlugin
@@ -129,15 +106,6 @@ targets:
           - Info.plist
           - MongoDBPlugin.swift
           - CLibMongoc/**
-      # The Oracle plugin driver runs whole behind PluginBackedDriver. The routine debugger and the connection diagnostics
-      # are Mac UI, so they stay on the Mac.
-      - path: ../Plugins/OracleDriverPlugin
-        excludes:
-          - Info.plist
-          - OraclePlugin+Diagnostics.swift
-          - OraclePluginDriver+Debugging.swift
-          - OracleRoutineDebugSession.swift
-          - OracleDebugText.swift
       # The column default reading both apps show and the version floor that says which catalog
       # quotes its defaults.
       - ../Plugins/MySQLDriverPlugin/MySQLCatalogDefault.swift
@@ -213,6 +181,16 @@ targets:
       - ../Plugins/MySQLDriverPlugin/MySQLPrivilegeCatalog.swift
       - ../Plugins/MySQLDriverPlugin/MySQLCreateTableSQL.swift
       - ../Plugins/MySQLDriverPlugin/MySQLColumnDefinitionSQL.swift
+      - ../Plugins/SQLiteDriverPlugin/SQLiteCatalogReads.swift
+      - ../Plugins/SQLiteDriverPlugin/SQLiteCreateTableDDL.swift
+      - ../Plugins/SQLiteDriverPlugin/SQLiteTemporarySchema.swift
+      - ../Plugins/SQLiteDriverPlugin/SQLiteCheckConstraintParser.swift
+      - ../Plugins/SQLiteDriverPlugin/SQLiteDefaultValue.swift
+      - ../Plugins/DuckDBDriverPlugin/DuckDBExportCatalog.swift
+      - ../Plugins/DuckDBDriverPlugin/DuckDBCreateTableSQL.swift
+      - ../Plugins/DuckDBDriverPlugin/DuckDBSchemaQueries.swift
+      - ../Plugins/DuckDBDriverPlugin/DuckDBIndexClauses.swift
+      - ../Plugins/DuckDBDriverPlugin/DuckDBLexicalFeatures.swift
       - ../Plugins/PostgreSQLDriverPlugin/PostgreSQLCatalogExport.swift
       - ../Plugins/PostgreSQLDriverPlugin/PostgreSQLCreateTableSQL.swift
       - ../Plugins/PostgreSQLDriverPlugin/RedshiftCatalogExport.swift
@@ -239,6 +217,18 @@ targets:
       - ../Plugins/MSSQLDriverPlugin/MSSQLExportCatalog.swift
       - ../Plugins/MSSQLDriverPlugin/MSSQLObjectQueries.swift
       - ../Plugins/MSSQLDriverPlugin/MSSQLTableDefinitionSQL.swift
+      - ../Plugins/OracleDriverPlugin/OracleExportCatalog.swift
+      - ../Plugins/OracleDriverPlugin/OracleStatementError.swift
+      - ../Plugins/OracleDriverPlugin/OraclePluginValues.swift
+      - ../Plugins/OracleDriverPlugin/OracleCreateTableSQL.swift
+      - ../Plugins/OracleDriverPlugin/OracleObjectQueries.swift
+      - ../Plugins/OracleDriverPlugin/OracleIndexStatements.swift
+      - ../Plugins/OracleDriverPlugin/OracleTableDDL.swift
+      - ../Plugins/OracleDriverPlugin/OracleTypeCatalog.swift
+      - ../Plugins/OracleDriverPlugin/OracleBindPlaceholders.swift
+      - ../Plugins/OracleDriverPlugin/OracleRowWriter.swift
+      - ../Plugins/OracleDriverPlugin/OracleNationalText.swift
+      - ../Plugins/OracleDriverPlugin/OracleColumnStatements.swift
       # The libssh2 half of the SSH transport, shared with the macOS app by file reference.
       # The C-free half is the TableProSSHTransport package target; these touch libssh2
       # and cannot be, because a manifest cannot express the slice-dependent header path the
@@ -291,7 +281,6 @@ targets:
           - TableProRedisCore
           - TableProSQLFile
           - TableProSQLGrammar
-          - TableProSQLiteCore
           - TableProSQLQuoting
           - TableProSQLVocabulary
           - TableProSSHTransport
@@ -299,10 +288,8 @@ targets:
           - TableProSyncTransport
           - TableProTabularIO
           - TableProTLSClientIdentity
-          - TableProWireIO
       - package: TableProOracle
         product: TableProOracleCore
-      - package: TableProFFI
       - package: PostHog
       - framework: ../Libs/ios/DuckDB.xcframework
         embed: false
@@ -402,6 +389,7 @@ targets:
     platform: iOS
     sources:
       - TableProMobileTests
+      - ../Plugins/DuckDBDriverPlugin/DuckDBReadOnlyStatement.swift
     dependencies:
       - target: TableProMobile
       - package: TableProCore

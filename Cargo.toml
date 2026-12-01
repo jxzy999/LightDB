@@ -5,19 +5,14 @@ members = [
     "core/crates/ai",
     "core/crates/bindgen",
     "core/crates/cli",
-    "core/crates/cloud-api",
     "core/crates/core",
     "core/crates/ffi",
     "core/crates/foreign-import",
-    "core/crates/keys",
     "core/crates/mcp",
     "core/crates/net",
-    "core/crates/records",
     "core/crates/session",
     "core/crates/ssh",
     "core/crates/storage",
-    "core/crates/sync",
-    "core/crates/sync/testing",
     "core/crates/test-fixtures",
     "core/crates/test-support",
     "core/crates/drivers/cassandra",
@@ -43,7 +38,6 @@ publish = false
 tablepro-account = { path = "core/crates/account" }
 tablepro-ai = { path = "core/crates/ai" }
 tablepro-cli = { path = "core/crates/cli" }
-tablepro-cloud-api = { path = "core/crates/cloud-api" }
 tablepro-core = { path = "core/crates/core" }
 tablepro-driver-cassandra = { path = "core/crates/drivers/cassandra" }
 tablepro-driver-clickhouse = { path = "core/crates/drivers/clickhouse" }
@@ -55,16 +49,12 @@ tablepro-driver-postgres = { path = "core/crates/drivers/postgres" }
 tablepro-driver-redis = { path = "core/crates/drivers/redis" }
 tablepro-driver-sqlite = { path = "core/crates/drivers/sqlite" }
 tablepro-foreign-import = { path = "core/crates/foreign-import" }
-tablepro-keys = { path = "core/crates/keys" }
 tablepro-mcp = { path = "core/crates/mcp" }
 tablepro-net = { path = "core/crates/net" }
-tablepro-records = { path = "core/crates/records" }
 tablepro-linux-platform = { path = "linux/crates/platform" }
 tablepro-session = { path = "core/crates/session" }
 tablepro-ssh = { path = "core/crates/ssh" }
 tablepro-storage = { path = "core/crates/storage" }
-tablepro-sync = { path = "core/crates/sync" }
-tablepro-sync-testing = { path = "core/crates/sync/testing" }
 tablepro-test-fixtures = { path = "core/crates/test-fixtures" }
 tablepro-test-support = { path = "core/crates/test-support" }
 async-trait = "0.1"
@@ -75,8 +65,6 @@ regex = "1"
 # Edits a TOML config file and keeps its comments and layout.
 toml_edit = "0.25.15"
 sqlparser = { version = "0.63", default-features = false, features = ["std"] }
-# The core's SQL formatter, checked statement by statement against the script lexer.
-sqlformat = "0.5"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "process"] }
 tokio-util = { version = "0.7", default-features = false, features = ["codec", "rt"] }
 secrecy = { version = "0.10", features = ["serde"] }
@@ -143,7 +131,7 @@ libsqlite3-sys = "0.40.0"
 # DuckDB 2.0, compiled from the sources the crate ships, since only Ubuntu
 # 26.10 packages libduckdb (docs/decisions/0031-duckdb-2.md). json and
 # parquet are linked in, since extensions are never downloaded.
-duckdb = { version = "~1.20001.0", default-features = false, features = ["bundled", "json", "parquet"] }
+duckdb = { version = "~1.20000.1", default-features = false, features = ["bundled", "json", "parquet"] }
 num-bigint = { version = "0.4", default-features = false, features = ["std"] }
 proptest = "1.11"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
@@ -164,8 +152,6 @@ hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "query", "form"] }
 tower-service = "0.3"
 http = "1"
-# `Retry-After` as an HTTP date; already in the tree through hyper.
-httpdate = "1"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 rustls-pki-types = { version = "1", features = ["std"] }
 gtk4 = { version = "0.11", features = ["gnome_50"] }
@@ -218,8 +204,6 @@ hmac = "0.13"
 hex = "0.4"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 zeroize = "1.9"
-# The fingerprint's QR code (core ADR 0110): the modules only, with no image or vector renderer.
-qrcode = { version = "0.15", default-features = false }
 # The volume and index that name a file on Windows, which std reads only on nightly.
 winapi-util = "0.1"
 tempfile = "3"
@@ -236,12 +220,6 @@ oo7 = { version = "0.6", default-features = false, features = ["tokio", "native_
 tokio-postgres = { git = "https://github.com/TableProApp/rust-postgres", rev = "f8bdf78d12df410a1c1b485445a9d0683361a173" }
 postgres-types = { git = "https://github.com/TableProApp/rust-postgres", rev = "f8bdf78d12df410a1c1b485445a9d0683361a173" }
 postgres-protocol = { git = "https://github.com/TableProApp/rust-postgres", rev = "f8bdf78d12df410a1c1b485445a9d0683361a173" }
-# TablePro's fork of sqlx, pinned by revision: the v0.9.1 tag plus a sqlx-mysql fix that reads a
-# result set wider than 4096 columns, which 0.9.1 refuses though MySQL returns one. sqlx-core
-# comes from the fork too, unchanged, since sqlx-mysql takes it from its own repository and every
-# sqlx crate must build on one sqlx-core. Remove this once a sqlx release has the fix (core ADR 0042).
-sqlx-core = { git = "https://github.com/TableProApp/sqlx", rev = "642b5cec1deb0f3d801c27b4221ad9e40a4f6712" }
-sqlx-mysql = { git = "https://github.com/TableProApp/sqlx", rev = "642b5cec1deb0f3d801c27b4221ad9e40a4f6712" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

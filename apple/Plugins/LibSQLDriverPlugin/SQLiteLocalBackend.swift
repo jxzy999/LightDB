@@ -31,12 +31,8 @@ struct LibSQLLocalRawResult: Sendable {
     let isTruncated: Bool
 }
 
-// Its jobs run on a queue of its own, since a statement and a lock wait each block the thread.
 actor SQLiteLocalBackend {
     private static let logger = Logger(subsystem: "com.TablePro", category: "SQLiteLocalBackend")
-
-    nonisolated private let executor = SQLiteConnectionExecutor(label: "com.TablePro.libsql.connection")
-    nonisolated var unownedExecutor: UnownedSerialExecutor { executor.asUnownedSerialExecutor() }
 
     private let runtime: any LibSQLLocalDatabaseRuntime
     private var db: OpaquePointer?
@@ -173,28 +169,31 @@ actor SQLiteLocalBackend {
             estimatedRowCount: nil
         ))
 
-        var batch = PluginRowBatcher()
+        let batchSize = 5_000
+        var batch: [PluginRow] = []
+        batch.reserveCapacity(batchSize)
 
         var stepResult = firstStep.result
         while stepResult == SQLITE_ROW {
             if Task.isCancelled {
                 if !batch.isEmpty {
-                    spill.deliver(batch.rows)
+                    spill.deliver(batch)
                 }
                 spill.finish(throwing: CancellationError())
                 return
             }
 
-            if batch.append(rowValues(of: statement, count: columnCount)) {
+            batch.append(rowValues(of: statement, count: columnCount))
+            if batch.count >= batchSize {
                 // Synchronous on the actor's thread: an await here would let another call reach the handle mid-statement.
-                guard spill.deliver(batch.rows) else { return }
-                batch.removeAll()
+                guard spill.deliver(batch) else { return }
+                batch.removeAll(keepingCapacity: true)
             }
             stepResult = sqlite3_step(statement)
         }
 
         if !batch.isEmpty {
-            spill.deliver(batch.rows)
+            spill.deliver(batch)
         }
 
         do {

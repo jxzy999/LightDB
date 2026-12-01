@@ -18,7 +18,7 @@ extension VimEngine {
             selectedRegister = char == "\"" ? nil : char
             return true
         }
-        if isCountKey(char), let digit = char.wholeNumberValue {
+        if !takesCharacterArgument, char.isASCII, let digit = char.wholeNumberValue, countPrefix > 0 || digit > 0 {
             if countPrefix <= 99_999 { countPrefix = countPrefix * 10 + digit }
             return true
         }
@@ -35,14 +35,6 @@ extension VimEngine {
     private var takesCharacterArgument: Bool {
         pendingFindChar != nil || pendingReplaceChar || pendingMarkSet || pendingMarkJumpExact != nil || pendingZ
             || pendingTextObject || pendingMacroTarget != nil || pendingBracket != nil
-    }
-
-    // A digit that adds to the count, not one that names a register, a character or the `0` motion.
-    func isCountKey(_ char: Character) -> Bool {
-        guard !pendingRegisterSelect, !takesCharacterArgument, char.isASCII, let digit = char.wholeNumberValue else {
-            return false
-        }
-        return countPrefix > 0 || digit > 0
     }
 
     private func processNormalCommand(_ char: Character, shift: Bool, in buffer: VimTextBuffer) -> Bool { // swiftlint:disable:this function_body_length
@@ -123,7 +115,12 @@ extension VimEngine {
             executeMotion(in: buffer) { self.moveRight(count, in: buffer) }
             return true
         case "w":
-            wordMotion(consumeCount(), bigWord: false, in: buffer)
+            let count = consumeCount()
+            let op = pendingOperator
+            wordMotion(count, bigWord: false, in: buffer)
+            if let op {
+                recordDot(.operatorWithMotion(op: op, motion: "w", shift: false, count: count))
+            }
             return true
         case "b" where buffer.selectedRange().location == 0, "B" where buffer.selectedRange().location == 0:
             // Nothing before the start of the text, so the motion fails and an operator does nothing.
@@ -198,7 +195,8 @@ extension VimEngine {
                 pendingTextObjectAround = false
                 return true
             }
-            beginInsert(count: consumeCount())
+            countPrefix = 0
+            setMode(.insert)
             return true
         case "a":
             if pendingOperator != nil {
@@ -206,22 +204,22 @@ extension VimEngine {
                 pendingTextObjectAround = true
                 return true
             }
-            let count = consumeCount()
+            countPrefix = 0
             let pos = buffer.selectedRange().location
             // On an empty line the caret is on the line break, and the text goes before it.
             if pos < contentEnd(ofLineAt: pos, in: buffer) {
                 buffer.setSelectedRange(NSRange(location: characterEnd(at: pos, in: buffer), length: 0))
             }
-            beginInsert(count: count)
+            setMode(.insert)
             return true
         case "I":
-            let count = consumeCount()
+            countPrefix = 0
             let target = firstNonBlankOffset(from: buffer.selectedRange().location, in: buffer)
             buffer.setSelectedRange(NSRange(location: target, length: 0))
-            beginInsert(count: count)
+            setMode(.insert)
             return true
         case "A":
-            let count = consumeCount()
+            countPrefix = 0
             moveToLineEnd(in: buffer)
             let pos = buffer.selectedRange().location
             let lineRange = buffer.lineRange(forOffset: pos)
@@ -229,29 +227,27 @@ extension VimEngine {
             let targetEnd = lineEnd > lineRange.location && lineEnd <= buffer.length
                 && buffer.character(at: lineEnd - 1) == 0x0A ? lineEnd - 1 : lineEnd
             buffer.setSelectedRange(NSRange(location: targetEnd, length: 0))
-            beginInsert(count: count)
+            setMode(.insert)
             return true
         case "o":
-            let count = consumeCount()
-            if count > 1 { openInsertUndoStep() }
+            countPrefix = 0
             let pos = buffer.selectedRange().location
             let lineRange = buffer.lineRange(forOffset: pos)
             let lineEnd = lineRange.location + lineRange.length
             let lineEndsWithNewline = lineEnd > lineRange.location
                 && buffer.character(at: lineEnd - 1) == 0x0A
-            replace(NSRange(location: lineEnd, length: 0), with: "\n", in: buffer)
+            buffer.replaceCharacters(in: NSRange(location: lineEnd, length: 0), with: "\n")
             let cursorPos = lineEndsWithNewline ? lineEnd : lineEnd + 1
             buffer.setSelectedRange(NSRange(location: cursorPos, length: 0))
-            beginInsert(count: count, opensLine: true)
+            setMode(.insert)
             return true
         case "O":
-            let count = consumeCount()
-            if count > 1 { openInsertUndoStep() }
+            countPrefix = 0
             let pos = buffer.selectedRange().location
             let lineRange = buffer.lineRange(forOffset: pos)
-            replace(NSRange(location: lineRange.location, length: 0), with: "\n", in: buffer)
+            buffer.replaceCharacters(in: NSRange(location: lineRange.location, length: 0), with: "\n")
             buffer.setSelectedRange(NSRange(location: lineRange.location, length: 0))
-            beginInsert(count: count, opensLine: true)
+            setMode(.insert)
             return true
 
         case "v":
@@ -436,7 +432,8 @@ extension VimEngine {
             return true
 
         case ".":
-            repeatLastChange(count: countPrefix > 0 ? consumeCount() : nil)
+            let count = consumeCount()
+            replayLastDot(count: count, in: buffer)
             return true
 
         case "(", ")":
@@ -511,7 +508,9 @@ extension VimEngine {
             return true
 
         case "x":
-            deleteCharUnderCursor(consumeCount(), in: buffer)
+            let count = consumeCount()
+            deleteCharUnderCursor(count, in: buffer)
+            recordDot(.deleteCharForward(count: count))
             return true
 
         default:

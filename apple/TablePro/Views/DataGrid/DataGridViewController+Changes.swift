@@ -50,7 +50,6 @@ extension DataGridViewController {
         reconcileColumns(widening: changed)
         applyRowNumberWidth()
         syncSortIndicators()
-        gridFocusDidChange()
         redrawVisibleRows()
         updateFittingHeight()
         syncWrapGeometry()
@@ -93,13 +92,14 @@ extension DataGridViewController {
     // Only an accessory that came or went can move a width, and a wider column can leave the frozen pane with an open editor.
     private func columnMetadataDidChange() {
         let changed = presenter.refreshColumnPresentations()
-        if !changed.isEmpty {
+        if changed.isEmpty {
+            refreshHeaders()
+        } else {
             suspendFieldEditing(unmounting: true)
             reconcileColumns(widening: changed)
             resumeFieldEditing()
             followRowChangesWithPopovers()
         }
-        refreshHeaders()
         redrawVisibleRows()
     }
 

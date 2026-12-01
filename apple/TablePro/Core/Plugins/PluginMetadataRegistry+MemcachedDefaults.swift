@@ -32,12 +32,12 @@ extension PluginMetadataRegistry {
                     dataCommands: memcachedDataCommands
                 ),
                 schema: PluginMetadataSnapshot.SchemaInfo(
-                    defaultSchemaName: "public",
+                    defaultSchemaName: "",
                     defaultGroupName: "default",
                     tableEntityName: "Keys",
                     containerEntityName: "Server",
                     defaultPrimaryKeyColumn: "Key",
-                    immutableColumns: [],
+                    immutableColumns: ["Key"],
                     systemDatabaseNames: [],
                     systemSchemaNames: [],
                     fileExtensions: [],

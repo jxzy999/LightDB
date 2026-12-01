@@ -99,7 +99,7 @@ mod tests {
             )),
             target,
             workspace_settings: WorkspaceSettings::workspace(false),
-            safe_mode: tablepro_core::SafeModeLevel::Silent,
+            safe_mode: tablepro_core::SafeModeLevel::Off,
         }
     }
 

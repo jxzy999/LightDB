@@ -111,6 +111,26 @@ struct SQLiteCreateTableDDLTests {
         #expect(sql.contains("PRIMARY KEY (`a`, `b`)"))
     }
 
+    @Test("An explicit composite primary key follows key order even when both column flags are set")
+    func orderedCompositePrimaryKey() throws {
+        let columns = [
+            PluginColumnDefinition(name: "a", dataType: "TEXT", isPrimaryKey: true),
+            PluginColumnDefinition(name: "b", dataType: "INTEGER", isPrimaryKey: true)
+        ]
+        let sql = try #require(sqliteCreateTableSQL(definition: definition(columns: columns, primaryKeyColumns: ["b", "a"])))
+        let expected = ["b", "a"].map(sqliteQuoteIdentifier).joined(separator: ", ")
+        #expect(sql.contains("PRIMARY KEY (\(expected))"))
+    }
+
+    @Test("AUTOINCREMENT requires a single INTEGER primary key", arguments: [["a", "b"], ["b"], []])
+    func refusesInvalidAutoIncrement(key: [String]) {
+        let columns = [
+            PluginColumnDefinition(name: "a", dataType: "INTEGER", autoIncrement: true),
+            PluginColumnDefinition(name: "b", dataType: "TEXT")
+        ]
+        #expect(sqliteCreateTableSQL(definition: definition(columns: columns, primaryKeyColumns: key)) == nil)
+    }
+
     @Test("no columns produces no statement")
     func emptyColumns() {
         #expect(sqliteCreateTableSQL(definition: definition(columns: [])) == nil)

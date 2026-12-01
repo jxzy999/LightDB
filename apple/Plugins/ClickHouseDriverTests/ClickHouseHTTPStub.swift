@@ -107,14 +107,14 @@ struct ClickHouseStubServer {
     }
 
     /// A driver whose own `connect()` reaches this stub.
-    func unconnectedDriver(database: String = "default") -> ClickHousePluginDriver {
+    func unconnectedDriver() -> ClickHousePluginDriver {
         ClickHousePluginDriver(
             config: DriverConnectionConfig(
                 host: host,
                 port: 8_123,
                 username: "default",
                 password: "",
-                database: database
+                database: "default"
             ),
             sessionConfiguration: Self.stubConfiguration()
         )

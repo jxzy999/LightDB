@@ -114,12 +114,12 @@ public enum MCPHandshakeLocation {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if let sandbox, !sandbox.isEmpty {
             return URL(fileURLWithPath: sandbox, isDirectory: true)
-                .appendingPathComponent("TablePro", isDirectory: true)
+                .appendingPathComponent("LightDB", isDirectory: true)
         }
         // swiftlint:disable:next storage_environment_directory
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return root.appendingPathComponent("TablePro", isDirectory: true)
+        return root.appendingPathComponent("LightDB", isDirectory: true)
     }
 }
 
@@ -158,11 +158,11 @@ public enum MCPHandshakeTrustFailure: Error, LocalizedError, Equatable {
         case .expired:
             return "Handshake credential expired"
         case .hostNotRunning(let pid):
-            return "TablePro process \(pid) is not running"
+            return "LightDB process \(pid) is not running"
         case .hostIsNotTablePro(let path):
-            return "Handshake points at a process that is not TablePro: \(path)"
+            return "Handshake points at a process that is not LightDB: \(path)"
         case .socketOutsidePrivateFolder:
-            return "Handshake socket is not in TablePro's private folder"
+            return "Handshake socket is not in LightDB's private folder"
         case .socketFolderNotPrivate:
             return "Handshake socket folder is open to other users"
         case .notASocket:
@@ -326,7 +326,7 @@ public enum MCPHandshakeTrust {
             return
         }
 
-        guard URL(fileURLWithPath: hostPath).lastPathComponent == "TablePro" else {
+        guard URL(fileURLWithPath: hostPath).lastPathComponent == "LightDB" else {
             throw MCPHandshakeTrustFailure.hostIsNotTablePro(path: hostPath)
         }
     }

@@ -801,8 +801,6 @@ public sealed partial class QueryTab : IWorkspaceTab
 
             var startedAt = DateTimeOffset.Now;
             var started = Stopwatch.GetTimestamp();
-            // Where the run begins, before a typed USE moves the editor.
-            var ranIn = _editor.Database ?? ShownDatabase;
             var settings = _settings();
             _run = _editor.Run(sql, RunOptions(settings), cancellationToken);
             await _results.ShowRunAsync(_run, _sort, int.MaxValue, settings.ResultSetsKeptPerRun, cancellationToken)
@@ -819,7 +817,7 @@ public sealed partial class QueryTab : IWorkspaceTab
 
                 if (record)
                 {
-                    ran = Ran(sql, startedAt, Stopwatch.GetElapsedTime(started), ranIn);
+                    ran = Ran(sql, startedAt, Stopwatch.GetElapsedTime(started));
                     ended = Ended(Stopwatch.GetElapsedTime(began));
                     LastFailure = _results.Outcome is QueryOutcome.Failed failed
                         ? new RunFailure(sql, _view.WordError(failed.Error))
@@ -865,7 +863,7 @@ public sealed partial class QueryTab : IWorkspaceTab
     }
 
     // As the Linux app keeps a run: a timeout is a failure, and a run with no end is not kept.
-    private HistoryRun? Ran(string sql, DateTimeOffset startedAt, TimeSpan waited, string? database)
+    private HistoryRun? Ran(string sql, DateTimeOffset startedAt, TimeSpan waited)
     {
         if (_history is null)
         {
@@ -888,7 +886,7 @@ public sealed partial class QueryTab : IWorkspaceTab
 
         // The time the results pane showed, where the core gave one.
         var duration = outcome is QueryOutcome.Completed completed ? completed.Elapsed : waited;
-        return new HistoryRun(sql, startedAt, duration, _results.RowsAffected, kept, database);
+        return new HistoryRun(sql, startedAt, duration, _results.RowsAffected, kept);
     }
 
     // A run with no end, as one whose connection dropped, has no outcome to tell.

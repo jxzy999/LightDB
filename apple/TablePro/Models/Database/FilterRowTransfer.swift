@@ -8,7 +8,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 internal extension UTType {
-    static let tableProFilterRow = UTType(exportedAs: "com.tablepro.filter-row")
+    static let tableProFilterRow = UTType(exportedAs: "com.zw.lightDB.filter-row")
 }
 
 internal struct FilterRowTransfer: Codable, Transferable {

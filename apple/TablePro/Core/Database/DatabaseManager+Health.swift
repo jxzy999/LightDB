@@ -37,10 +37,27 @@ extension DatabaseManager {
 
         let monitor = ConnectionHealthMonitor(
             connectionId: connectionId,
-            pingInterval: { await Self.healthCheckInterval() },
+            pingInterval: { await AppSettingsManager.shared.general.connectionHealthCheck.interval },
             pingHandler: { [weak self] in
                 guard let self else { return false }
-                return await self.pingSessionDriver(connectionId)
+                await self.closeIdleOpenedLanes(for: connectionId)
+                if await self.queriesInFlight[connectionId] != nil {
+                    Self.logger.debug("Ping skipped, operation in flight for \(connectionId)")
+                    return true
+                }
+                guard let mainDriver = await self.activeSessions[connectionId]?.driver else {
+                    Self.logger.debug("Ping skipped, no active driver for \(connectionId)")
+                    return false
+                }
+                await self.notePinged(mainDriver, for: connectionId)
+                do {
+                    try await mainDriver.ping()
+                    await self.noteAnsweredPing(connectionId, driver: mainDriver)
+                    return true
+                } catch {
+                    Self.logger.debug("Ping failed for \(connectionId): \(error.publicLogShape, privacy: .public)")
+                    return false
+                }
             },
             onPingFailed: { [weak self] in
                 guard let self else { return .handedOff }
@@ -50,63 +67,6 @@ extension DatabaseManager {
 
         healthMonitors[connectionId] = monitor
         await monitor.startMonitoring()
-    }
-
-    /// While the app is inactive nobody is waiting on an answer, and `verifyBeforeUse` checks a connection older
-    /// than `ConnectionHealthCheck.freshness` when the user comes back to it, so a ping more often than that only
-    /// wakes the network and keeps a serverless database billing.
-    internal static func healthCheckInterval(
-        setting: ConnectionHealthCheck = AppSettingsManager.shared.general.connectionHealthCheck,
-        appIsActive: Bool = NSApp?.isActive ?? true
-    ) -> Duration? {
-        guard let interval = setting.interval else { return nil }
-        return appIsActive ? interval : max(interval, ConnectionHealthCheck.freshness)
-    }
-
-    /// The ping is a turn on the session driver's gate, so it never sits on the driver between two pieces of the
-    /// user's work. A held gate means the connection is busy, and the work holding it reports a dead connection
-    /// itself, so the ping is skipped rather than queued.
-    internal func pingSessionDriver(_ connectionId: UUID) async -> Bool {
-        await closeIdleOpenedLanes(for: connectionId)
-        let key = browsedGateKey(for: connectionId)
-        guard queriesInFlight[connectionId] == nil, !sessionDriverGate.isHeld(key) else {
-            Self.logger.debug("Ping skipped, the connection is in use for \(connectionId)")
-            return true
-        }
-        guard let mainDriver = activeSessions[connectionId]?.driver else {
-            Self.logger.debug("Ping skipped, no active driver for \(connectionId)")
-            return false
-        }
-        do {
-            return try await sessionDriverGate.withExclusiveAccess(key) {
-                // A switch or a reconnect that held the gate first replaced the driver, which needs no ping.
-                guard activeSessions[connectionId]?.driver === mainDriver else { return true }
-                notePinged(mainDriver, for: connectionId)
-                do {
-                    // Counted as an operation, so a check before use skips instead of pinging the same driver beside it.
-                    try await trackOperation(sessionId: connectionId) {
-                        try await mainDriver.ping()
-                    }
-                    noteAnsweredPing(connectionId, driver: mainDriver)
-                    return true
-                } catch {
-                    Self.logger.debug("Ping failed for \(connectionId): \(error.publicLogShape, privacy: .public)")
-                    return false
-                }
-            }
-        } catch {
-            // The gate was drained: the connection is going away, and nothing is left to report.
-            return true
-        }
-    }
-
-    /// Starts each running monitor again, so one that stretched its interval while the app was inactive pings on
-    /// the configured one from now on.
-    internal func restartHealthMonitors() async {
-        for connectionId in Array(healthMonitors.keys) {
-            guard let session = activeSessions[connectionId], session.liveness == .live else { continue }
-            await startHealthMonitor(for: connectionId)
-        }
     }
 
     internal func healthCheckFailed(_ connectionId: UUID) -> ConnectionHealthMonitor.FailureHandling {
@@ -164,7 +124,6 @@ extension DatabaseManager {
         // Debug drivers are dedicated connections the pool's fence does not hold back.
         await RoutineDebugSessions.shared.stopAll(connectionId: connectionId)
         defer { RoutineDebugSessions.shared.reopenAdmission(for: connectionId) }
-        SchemaService.shared.markAllStale(connectionId: connectionId)
         await SchemaService.shared.prepareForReload(connectionId: connectionId)
         await DatabaseTreeMetadataService.shared.handleReconnect(connectionId: connectionId)
         // A switch that landed during the suspensions installed a connection that never failed.
@@ -197,7 +156,7 @@ extension DatabaseManager {
                 for: connectionId
             )
             updateSession(connectionId) { session in
-                session.install(result.driver, openedDatabase: result.openedDatabase)
+                session.driver = result.driver
                 session.effectiveConnection = result.effectiveConnection
                 session.status = .connected
                 session.connectionWarning = warning
@@ -210,7 +169,6 @@ extension DatabaseManager {
                     session.cachedPassword = cachedPassword
                 }
             }
-            followReconnectedDatabase(result.openedDatabase, for: connectionId)
             markSessionLive(connectionId)
             AppEvents.shared.databaseDidConnect.send(DatabaseDidConnect(connectionId: connectionId))
             return .success
@@ -304,7 +262,6 @@ extension DatabaseManager {
 
     internal struct ReconnectResult {
         let driver: DatabaseDriver
-        let openedDatabase: String?
         let effectiveConnection: DatabaseConnection
         let cachedPassword: String?
         let startupFailures: [StartupCommandFailure]
@@ -321,8 +278,6 @@ extension DatabaseManager {
         let connectionId = session.connection.id
         noteSessionLost(with: session.driver, for: connectionId)
         session.driver?.disconnect()
-        // An approval the row no longer has, such as for a key its SSH profile now names, needs a person.
-        let approvedSSHChain = try await localCredentialConsent.check(session.connection, trigger: .background)
         // Resolved as the connect resolved it; a reference that lost its approval needs a person.
         let resolved = try await envVarReferenceConsent.resolve(session.connection, trigger: .background)
         // Followed again, for a direct dial too: the CNAME may lead to another RDS endpoint than at the connect.
@@ -338,7 +293,6 @@ extension DatabaseManager {
         }
         let connectionForDriver = try await buildEffectiveConnection(
             for: connection,
-            approvedSSHChain: approvedSSHChain,
             pinnedSSHRoute: session.connection.destinationTunnel,
             deadline: deadline,
             ownsAttempt: { self.isCurrentAttempt(generation, for: connectionId) }
@@ -371,17 +325,14 @@ extension DatabaseManager {
             startupCommands: session.connection.startupCommands,
             connectionName: session.connection.name
         )
-        let openedDatabase = ConnectionSession.openedDatabase(reportedBy: driver)
         let restoreWarning = await restoreSchemaAndDatabase(
             on: driver,
             savedSchema: session.browseSchema,
-            savedDatabase: databaseSwitchRequiresReconnect(session.connection) ? nil : session.browseDatabase,
-            startupCommands: session.connection.startupCommands
+            savedDatabase: databaseSwitchRequiresReconnect(session.connection) ? nil : session.browseDatabase
         )
 
         return ReconnectResult(
             driver: driver,
-            openedDatabase: openedDatabase,
             effectiveConnection: connectionForDriver,
             cachedPassword: connectResult.cachedPassword,
             startupFailures: startupFailures,
@@ -415,8 +366,7 @@ extension DatabaseManager {
     func restoreSchemaAndDatabase(
         on driver: DatabaseDriver,
         savedSchema: String?,
-        savedDatabase: String?,
-        startupCommands: String?
+        savedDatabase: String?
     ) async -> String? {
         var warnings: [String?] = []
         // The schema lives inside the database, and a database switch can leave the driver on none.
@@ -432,16 +382,9 @@ extension DatabaseManager {
             }
         }
 
-        // The reconnect asked the driver to land on the schema, so only a move it cannot see is sent again: one by
-        // the user's startup commands, or by the database switch above.
-        let schemaMayHaveMoved = savedDatabase != nil || Self.hasStartupCommands(startupCommands)
         if let savedSchema, let schemaDriver = driver as? SchemaSwitchable {
             do {
-                if schemaMayHaveMoved {
-                    try await schemaDriver.switchSchema(to: savedSchema)
-                } else {
-                    try await schemaDriver.switchSchemaIfNeeded(to: savedSchema)
-                }
+                try await schemaDriver.switchSchema(to: savedSchema)
             } catch {
                 Self.logger.warning("Failed to restore schema '\(savedSchema)' on reconnect: \(error.localizedDescription)")
                 warnings.append(String(
@@ -481,7 +424,6 @@ extension DatabaseManager {
             session.status = .connecting
         }
 
-        SchemaService.shared.markAllStale(connectionId: sessionId)
         await SchemaService.shared.prepareForReload(connectionId: sessionId)
         await DatabaseTreeMetadataService.shared.handleReconnect(connectionId: sessionId)
         // Only a rebuilt tunnel or a session that stopped answering moves the pooled transport; a switch
@@ -526,8 +468,6 @@ extension DatabaseManager {
             }
             try requireCurrentAttempt(generation, for: sessionId)
 
-            let approvedSSHChain = try await localCredentialConsent.check(session.connection, trigger: .request)
-            try requireCurrentAttempt(generation, for: sessionId)
             // Resolved as the connect resolved it: the session keeps the row as saved, `${VAR}` references included.
             let resolved = try await envVarReferenceConsent.resolve(session.connection, trigger: .request)
             try requireCurrentAttempt(generation, for: sessionId)
@@ -537,7 +477,6 @@ extension DatabaseManager {
             let deadline = ConnectionDeadline(configuredSeconds: connection.connectTimeoutSeconds)
             let effectiveConnection = try await buildEffectiveConnection(
                 for: connection,
-                approvedSSHChain: approvedSSHChain,
                 pinnedSSHRoute: session.connection.destinationTunnel,
                 deadline: deadline,
                 ownsAttempt: { self.isCurrentAttempt(generation, for: sessionId) }
@@ -579,12 +518,10 @@ extension DatabaseManager {
                 startupCommands: session.connection.startupCommands,
                 connectionName: session.connection.name
             )
-            let openedDatabase = ConnectionSession.openedDatabase(reportedBy: driver)
             let restoreWarning = await restoreSchemaAndDatabase(
                 on: driver,
                 savedSchema: activeSessions[sessionId]?.browseSchema,
-                savedDatabase: databaseSwitchRequiresReconnect(session.connection) ? nil : activeSessions[sessionId]?.browseDatabase,
-                startupCommands: session.connection.startupCommands
+                savedDatabase: databaseSwitchRequiresReconnect(session.connection) ? nil : activeSessions[sessionId]?.browseDatabase
             )
             guard isCurrentAttempt(generation, for: sessionId) else {
                 driver.disconnect()
@@ -595,7 +532,7 @@ extension DatabaseManager {
                 driver: driver, startupFailures: startupFailures, restoreWarning: restoreWarning, for: sessionId
             )
             updateSession(sessionId) { session in
-                session.install(driver, openedDatabase: openedDatabase)
+                session.driver = driver
                 session.status = .connected
                 session.effectiveConnection = effectiveConnection
                 session.connectionWarning = warning
@@ -608,7 +545,6 @@ extension DatabaseManager {
                     session.cachedPassword = cachedPassword
                 }
             }
-            followReconnectedDatabase(openedDatabase, for: sessionId)
             markSessionLive(sessionId)
 
             await startHealthMonitor(for: sessionId)
@@ -664,9 +600,7 @@ extension DatabaseManager {
                     deadline: deadline,
                     timeoutEndpoint: timeoutEndpoint,
                     effectiveQueryTimeoutSeconds: session.effectiveQueryTimeoutSeconds,
-                    preparedConfiguration: preparedConfiguration,
-                    initialSchema: Self.hasStartupCommands(session.connection.startupCommands) ? nil : session.browseSchema,
-                    tunnelForwards: tunnelForwards(for: session.connection)
+                    preparedConfiguration: preparedConfiguration
                 )
                 driver = candidate
                 try await candidate.connect()

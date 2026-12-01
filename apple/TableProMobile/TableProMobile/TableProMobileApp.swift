@@ -22,7 +22,7 @@ struct TableProMobileApp: App {
         ConnectionListTips.configure()
         // Nothing transfers at launch, so whatever tmp/Exports and tmp/Imports hold was left by a kill.
         TransferFiles.sweep()
-        SQLiteBackedDriver.removeLeftoverSnapshots()
+        SQLiteDriver.removeLeftoverSnapshots()
         let appState = AppState()
         _appState = State(initialValue: appState)
         TableProAppDelegate.appState = appState
@@ -60,8 +60,6 @@ struct TableProMobileApp: App {
             lockState.handleScenePhase(phase)
             switch phase {
             case .active:
-                appState.refreshManagedConfiguration()
-                appState.account.sceneBecameActive()
                 Task { await appState.queryActivities.reapOrphans() }
                 appState.backgroundRelease.cancelPreparation()
                 MemoryPressureMonitor.shared.start()
@@ -90,9 +88,9 @@ struct TableProMobileApp: App {
                 break
             }
         }
-        .onChange(of: appState.onboarding.isUsageDataEnabled) { _, enabled in
+        .onChange(of: appState.onboarding.usageDataChoice) { _, choice in
             guard !TestRuntime.isActive else { return }
-            Telemetry.shared.setEnabled(enabled)
+            Telemetry.shared.setEnabled(choice == true)
         }
         .backgroundTask(.appRefresh(Self.backgroundSyncIdentifier)) {
             await runBackgroundSync()

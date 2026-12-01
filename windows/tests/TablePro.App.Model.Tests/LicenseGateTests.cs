@@ -89,25 +89,21 @@ public sealed class LicenseGateTests
     {
         string[] mac =
         [
-            "icloud_sync", "service_sync", "encrypted_export", "env_var_references", "linked_folders",
-            "query_insights", "result_charts", "team_catalog", "team_library", "compare_sync", "data_rewind",
+            "icloud_sync", "encrypted_export", "env_var_references", "linked_folders", "query_insights",
+            "result_charts", "team_catalog", "team_library", "compare_sync", "data_rewind",
         ];
 
         Assert.Equal(
             mac.Append(PlanFeatures.SharedLinks).Order(StringComparer.Ordinal),
             PlanFeatures.All.Select(feature => feature.Code).Order(StringComparer.Ordinal));
-        Assert.Equal(
-            [PlanFeatures.ServiceSync, PlanFeatures.TeamLibrary, PlanFeatures.SharedLinks],
-            PlanFeatures.OnWindows.Select(feature => feature.Code));
+        Assert.Equal([PlanFeatures.SharedLinks], PlanFeatures.OnWindows.Select(feature => feature.Code));
     }
 
-    // The core names a gate from its feature code, so every app sends the same referrer.
     [Fact]
-    public void AGateNamesThePricingReferrerEveryAppSends()
+    public void AGateNamesThePricingReferrerTheMacAppSends()
     {
-        Assert.Equal("app-gate-compare-sync", SupportReferrer.Gate(PlanFeatures.CompareSync).Code);
-        Assert.Equal("app-gate-service-sync", SupportReferrer.Gate(PlanFeatures.ServiceSync).Code);
-        Assert.Equal("app-gate-icloud-sync", SupportReferrer.Gate(PlanFeatures.ICloudSync).Code);
+        Assert.Equal("app-gate-compare-sync", PlanFeatures.GateReferrer(PlanFeatures.CompareSync));
+        Assert.Equal("app-gate-data-rewind", PlanFeatures.GateReferrer(PlanFeatures.DataRewind));
     }
 
     private static AccountStatus SignedIn(IReadOnlyList<string>? features = null, EntitlementProblem? problem = null) =>

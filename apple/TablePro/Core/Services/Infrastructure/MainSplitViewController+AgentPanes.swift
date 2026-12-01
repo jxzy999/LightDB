@@ -82,7 +82,7 @@ internal extension MainSplitViewController {
                     ConnectionRecoveryBar(
                         content: ConnectionRecoveryBarContent(connectionName: connection.name, progress: recovery)
                     ) { [weak self] in
-                        self?.cancelRecovery(for: connection.id)
+                        self?.cancelRecovery(for: workspace.connectionId)
                     }
                 }
                 AgentConversationView(

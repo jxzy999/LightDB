@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProSyncTransport
 
 @MainActor
 struct AppServices {
@@ -23,18 +24,15 @@ struct AppServices {
     let tagStorage: TagStorage
     let sshProfileStorage: SSHProfileStorage
     let credentialProfileStorage: CredentialProfileStorage
-    let featureAccess: FeatureAccess
+    let syncMetadataStorage: SyncMetadataStorage
     let favoritesExpansionState: FavoritesExpansionState
     let linkedFolderWatcher: LinkedFolderWatcher
     let queryHistoryManager: QueryHistoryManager
     let dateFormattingService: DateFormattingService
     let copilotService: CopilotService
     let mcpServerManager: MCPServerManager
-    let syncJournal: SyncHostJournal
+    let syncTracker: SyncChangeTracker
     let welcomeRouter: WelcomeRouter
-    let telemetry: Telemetry
-    // Defaulted, so a fixture that never touches projects builds without one.
-    var projectStorage: ProjectStorage = .shared
 
     static let live = AppServices(
         appEvents: .shared,
@@ -58,16 +56,15 @@ struct AppServices {
         tagStorage: .shared,
         sshProfileStorage: .shared,
         credentialProfileStorage: .shared,
-        featureAccess: .shared,
+        syncMetadataStorage: .appDefault,
         favoritesExpansionState: .shared,
         linkedFolderWatcher: .shared,
         queryHistoryManager: .shared,
         dateFormattingService: .shared,
         copilotService: .shared,
         mcpServerManager: .shared,
-        syncJournal: .shared,
-        welcomeRouter: .shared,
-        telemetry: .shared
+        syncTracker: .shared,
+        welcomeRouter: .shared
     )
 }
 

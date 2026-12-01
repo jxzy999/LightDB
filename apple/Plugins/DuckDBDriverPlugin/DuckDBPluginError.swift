@@ -6,7 +6,7 @@
 import Foundation
 import TableProPluginKit
 
-nonisolated enum DuckDBPluginError: Error {
+enum DuckDBPluginError: Error {
     case connectionFailed(String)
     case notConnected
     case catalogUnresolved
@@ -16,7 +16,7 @@ nonisolated enum DuckDBPluginError: Error {
     case fileMissing(String)
 }
 
-nonisolated extension DuckDBPluginError: PluginDriverError {
+extension DuckDBPluginError: PluginDriverError {
     var pluginErrorMessage: String {
         switch self {
         case .connectionFailed(let msg): return msg

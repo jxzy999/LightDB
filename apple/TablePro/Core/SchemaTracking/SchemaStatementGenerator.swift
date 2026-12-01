@@ -24,6 +24,7 @@ struct SchemaStatementGenerator {
 
     /// Queried from the database, for engines that drop a primary key by name (PostgreSQL).
     private let primaryKeyConstraintName: String?
+    private let primaryKeySource: PluginPrimaryKeySource?
 
     private let pluginDriver: any PluginDatabaseDriver
 
@@ -32,12 +33,14 @@ struct SchemaStatementGenerator {
         schema: String? = nil,
         objectType: TableInfo.TableType = .table,
         primaryKeyConstraintName: String? = nil,
+        primaryKeySource: PluginPrimaryKeySource? = nil,
         pluginDriver: any PluginDatabaseDriver
     ) {
         self.tableName = tableName
         self.schema = schema
         self.objectType = objectType
         self.primaryKeyConstraintName = primaryKeyConstraintName
+        self.primaryKeySource = primaryKeySource
         self.pluginDriver = pluginDriver
     }
 
@@ -72,6 +75,24 @@ struct SchemaStatementGenerator {
             }
         }
 
+        if let driver = pluginDriver as? any PluginAtomicPrimaryKeyAlter,
+           let keyChange = sortedChanges.first(where: { if case .modifyPrimaryKey = $0 { true } else { false } }),
+           case .modifyPrimaryKey(_, let newKey) = keyChange {
+            let protectsNullableKeyColumns = sortedChanges.contains { change in
+                guard case .modifyColumn(let old, let new) = change else { return false }
+                return old.isNullable && newKey.contains(new.name)
+            }
+            guard let sql = driver.combinePrimaryKeyAlter(
+                table: tableName, schema: schema, statements: statements.map(\.sql), protectsNullableKeyColumns: protectsNullableKeyColumns
+            ) else {
+                throw SchemaOperationRefusedError(reason: String(localized: "The driver cannot apply these changes together with the primary key."))
+            }
+            return [SchemaStatement(
+                sql: sql.hasSuffix(";") ? sql : sql + ";",
+                description: statements.map(\.description).joined(separator: "\n"),
+                isDestructive: true
+            )]
+        }
         return statements
     }
 
@@ -175,7 +196,9 @@ struct SchemaStatementGenerator {
 
         let constraintHandoffs = Self.inNameOrder(constraintModifies)
         let indexHandoffs = Self.inNameOrder(indexAdds)
-        let keyHandoff = Self.keyDropsBeforeColumnDrops(pkChanges, columnDeletes: columnDeletes)
+        let keyHandoff = pluginDriver is any PluginAtomicPrimaryKeyAlter
+            ? (drops: [], adds: pkChanges)
+            : Self.keyDropsBeforeColumnDrops(pkChanges, columnDeletes: columnDeletes)
 
         return constraintDeletes + constraintHandoffs.drops + constraintHandoffs.ordered + fkDeletes
             + indexDeletes + indexHandoffs.drops + keyHandoff.drops + columnDeletes + characterSetChanges
@@ -557,10 +580,14 @@ struct SchemaStatementGenerator {
     // MARK: - Primary Key Operations
 
     private func generateModifyPrimaryKey(old: [String], new: [String]) -> [SchemaStatement] {
-        guard let sqls = pluginDriver.generateModifyPrimaryKeySQL(
-            table: tableName, schema: schema, oldColumns: old, newColumns: new, constraintName: primaryKeyConstraintName
-        ) else {
-            return []
+        let sqls: [String]
+        if !old.isEmpty, !new.isEmpty, let primaryKeySource, let driver = pluginDriver as? any PluginAtomicPrimaryKeyAlter {
+            guard let sql = driver.replacePrimaryKey(table: tableName, schema: schema, columns: new, source: primaryKeySource) else { return [] }
+            sqls = [sql]
+        } else {
+            sqls = pluginDriver.generateModifyPrimaryKeySQL(
+                table: tableName, schema: schema, oldColumns: old, newColumns: new, constraintName: primaryKeyConstraintName
+            ) ?? []
         }
         return sqls.map { sql in
             SchemaStatement(

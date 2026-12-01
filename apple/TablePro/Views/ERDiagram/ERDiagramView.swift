@@ -148,6 +148,7 @@ struct ERDiagramView: View {
             },
             toggleSelection: { viewModel.toggleSelection($0) },
             buildJoinQuery: buildJoinQuery,
+            edgeAt: { viewModel.edgeId(at: $0, tolerance: $1) },
             columnAt: { viewModel.columnHit(at: $0) },
             selectEdge: { viewModel.selectEdge($0) },
             openTable: { id in
@@ -175,8 +176,7 @@ struct ERDiagramView: View {
             clusterColors: nodeClusterColors(nodes: viewModel.graph.nodes),
             selectedNodeIds: viewModel.selectedNodeIds,
             selectedEdgeId: viewModel.selectedEdgeId,
-            size: viewModel.cachedCanvasSize,
-            connectsColumns: viewModel.connectsColumns
+            size: viewModel.cachedCanvasSize
         )
     }
 

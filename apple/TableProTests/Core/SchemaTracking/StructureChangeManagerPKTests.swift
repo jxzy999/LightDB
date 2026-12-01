@@ -144,4 +144,89 @@ struct StructureChangeManagerPKTests {
         }
         #expect(manager.workingPrimaryKey.isEmpty)
     }
+
+    @MainActor @Test("An ordered key edit is one undo step and leaves the table's columns in place")
+    func orderAndMembershipUndoTogether() {
+        let manager = makeManager()
+        manager.loadSchema(tableName: "users", columns: sampleColumns(), indexes: [], foreignKeys: [], primaryKey: ["id"])
+        let before = manager.workingColumns
+        let ids = before.map(\.id)
+        manager.setPrimaryKeyColumns([ids[1], ids[0]])
+        #expect(manager.workingPrimaryKey == ["name", "id"])
+        #expect(manager.pendingChanges[.primaryKey] == .modifyPrimaryKey(old: ["id"], new: ["name", "id"]))
+        #expect(manager.workingColumns[1].isNullable == false)
+        #expect(manager.workingColumns.map(\.id) == ids)
+        manager.undo()
+        #expect(manager.workingColumns == before)
+        #expect(manager.workingPrimaryKey == ["id"])
+        #expect(!manager.hasChanges)
+        manager.redo()
+        #expect(manager.workingPrimaryKey == ["name", "id"])
+        #expect(manager.workingColumns[1].isNullable == false)
+        manager.setPrimaryKeyColumns([])
+        #expect(manager.pendingChanges[.primaryKey] == .modifyPrimaryKey(old: ["id"], new: []))
+        manager.undo()
+        #expect(manager.workingPrimaryKey == ["name", "id"])
+    }
+
+    @MainActor @Test("A pure reorder survives a renamed member and a partially written save")
+    func reorderAcrossRenameAndRebase() {
+        let manager = makeManager()
+        manager.loadSchema(tableName: "users", columns: sampleColumns(), indexes: [], foreignKeys: [], primaryKey: ["name", "id"])
+        let ids = manager.workingColumns.map(\.id)
+        manager.setPrimaryKeyColumns(ids)
+        #expect(manager.getChangesArray() == [.modifyPrimaryKey(old: ["name", "id"], new: ["id", "name"])])
+        var renamed = manager.workingColumns[1]
+        renamed.name = "title"
+        manager.updateColumn(id: renamed.id, with: renamed)
+        #expect(manager.workingPrimaryKey == ["id", "title"])
+        let columns = [sampleColumns()[0], ColumnInfo(name: "title", dataType: "VARCHAR(255)", isNullable: true, isPrimaryKey: true)]
+        _ = manager.rebaseStagedChanges(onto: .init(columns: columns, indexes: [], foreignKeys: [], primaryKey: ["title", "id"]))
+        #expect(manager.getChangesArray() == [.modifyPrimaryKey(old: ["title", "id"], new: ["id", "title"])])
+        _ = manager.rebaseStagedChanges(onto: .init(columns: columns, indexes: [], foreignKeys: [], primaryKey: ["id", "title"]))
+        #expect(!manager.hasChanges)
+        #expect(manager.workingPrimaryKey == ["id", "title"])
+    }
+
+    @MainActor @Test("Invalid or disappearing key members leave the draft untouched")
+    func invalidKeyDoesNotReplaceTheLoadedKey() {
+        let manager = makeManager()
+        manager.loadSchema(tableName: "users", columns: sampleColumns(), indexes: [], foreignKeys: [], primaryKey: ["id"])
+        let id = manager.workingColumns[0].id
+        manager.setPrimaryKeyColumns([id, id])
+        manager.setPrimaryKeyColumns([UUID()])
+        #expect(!manager.hasChanges)
+        manager.loadSchema(tableName: "users", columns: sampleColumns(), indexes: [], foreignKeys: [], primaryKey: ["unknown"])
+        manager.setPrimaryKeyColumns([])
+        #expect(manager.workingPrimaryKey == ["unknown"])
+        #expect(!manager.hasChanges)
+    }
+
+    @MainActor @Test("A newly added column reusing a deleted key member's name does not inherit its index attributes")
+    func retainedKeyColumnIdentities() {
+        let manager = makeManager()
+        manager.loadSchema(tableName: "users", columns: sampleColumns(), indexes: sampleIndexes(), foreignKeys: [], primaryKey: ["id"])
+        let oldID = manager.workingColumns[0].id
+        var replacement = EditableColumnDefinition.placeholder()
+        replacement.name = "id"
+        replacement.dataType = "INT"
+        manager.deleteColumn(id: oldID)
+        manager.addColumn(replacement)
+        manager.setPrimaryKeyColumns([replacement.id])
+        #expect(manager.primaryKeySource?.index.columns == ["id"])
+        #expect(manager.primaryKeySource?.sourceNames.isEmpty == true)
+    }
+
+    @MainActor @Test("Dropping a key member on a rebuild engine stages the surviving ordered key")
+    func droppingMemberOnRebuildEngine() {
+        let manager = StructureChangeManager(rebuildsDroppedKeyMembers: true)
+        manager.loadSchema(tableName: "users", columns: sampleColumns(), indexes: [], foreignKeys: [], primaryKey: ["name", "id"])
+        manager.deleteColumn(id: manager.workingColumns[0].id)
+        #expect(manager.pendingChanges[.primaryKey] == .modifyPrimaryKey(old: ["name", "id"], new: ["name"]))
+        manager.deleteColumn(id: manager.workingColumns[1].id)
+        #expect(manager.pendingChanges[.primaryKey] == .modifyPrimaryKey(old: ["name", "id"], new: []))
+        manager.undo()
+        manager.undo()
+        #expect(!manager.hasChanges)
+    }
 }

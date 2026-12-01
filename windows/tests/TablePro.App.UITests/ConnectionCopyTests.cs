@@ -13,7 +13,7 @@ public sealed partial class ShellTests
     public void ADuplicateOpensTheFormOnTheCopyAndExportAsksWhereToSave(string theme)
     {
         using var app = AppSession.Launch(theme);
-        app.OpenSampleFromHelp();
+        app.Click(app.Find("SampleCard"), () => app.TryFind("Rail_Chinook (Sample)") is not null);
         app.Find("HomeItem").AsListBoxItem().Select();
         var tree = app.Find("ConnectionTree");
 

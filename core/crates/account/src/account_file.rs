@@ -10,10 +10,6 @@ const VERSION: u32 = 1;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AccountFile {
     pub device_id: Option<String>,
-    // The install ID the device registered with (core ADR 0097). None for a row registered without one, which
-    // registers again once the server takes one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub install_id: Option<String>,
     // The last entitlement's sub, kept once it expires or a refresh is refused, so an offline file
     // of another account is refused then too.
     #[serde(default)]
@@ -22,22 +18,6 @@ pub(crate) struct AccountFile {
     // An offline file imported with no sign-in: the keyring holds nothing to open.
     #[serde(default)]
     pub offline_only: bool,
-    // The API the sign-in is with. None in a file from before company servers, which were all tablepro.app's or a
-    // development stack's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub server: Option<String>,
-    // A company server's license and JWKS as it answered them, so a restore without the network still verifies.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub license: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub entitlement_keys: Option<String>,
-    // The OAuth issuer a company server's sign-in came from, so its refresh token goes to no other.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub issuer: Option<String>,
-    // Binds the license and keys above to the sign-in whose refresh token keys it, so keys another process wrote in
-    // admit nothing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trust_tag: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -57,15 +37,11 @@ pub(crate) async fn read(path: &Path) -> Result<Option<AccountFile>, AccountErro
     let file = match serde_json::from_slice::<Stored>(&bytes) {
         Ok(stored) if stored.version == VERSION => stored.file,
         Ok(stored) => {
-            tracing::warn!(
-                code = crate::account_error::STORAGE,
-                version = stored.version,
-                "the account file is of another version"
-            );
+            tracing::warn!(version = stored.version, "the account file is of another version");
             AccountFile::default()
         }
         Err(error) => {
-            tracing::warn!(code = crate::account_error::STORAGE, %error, "the account file does not read");
+            tracing::warn!(%error, "the account file does not read");
             AccountFile::default()
         }
     };
@@ -110,15 +86,9 @@ mod tests {
         let path = dir.path().join("state").join("account.json");
         let file = AccountFile {
             device_id: Some("dev_01k8d6wpggfd68tbhz818p4ww4".to_owned()),
-            install_id: Some("ee7300254fff778d3983d41cd5876480cb87bb6a295be376da076ecc7b2751a4".to_owned()),
             account_id: Some("acct_01k8d6wk00f8xsr79e7x052rkk".to_owned()),
             entitlement: Some("header.payload.signature".to_owned()),
             offline_only: false,
-            server: Some("https://api.example.com/v2".to_owned()),
-            license: Some("license.payload.signature".to_owned()),
-            entitlement_keys: Some(r#"{"keys":[]}"#.to_owned()),
-            issuer: Some("https://account.example.com".to_owned()),
-            trust_tag: Some("tag".to_owned()),
         };
 
         write(&path, &file).await.expect("written");
@@ -142,10 +112,8 @@ mod tests {
         let file = read(&path).await.expect("read").expect("a file");
 
         assert_eq!(file.device_id.as_deref(), Some("dev_x"));
-        assert_eq!(file.install_id, None);
         assert_eq!(file.account_id, None);
         assert!(!file.offline_only);
-        assert_eq!((file.server, file.license), (None, None));
     }
 
     #[tokio::test]

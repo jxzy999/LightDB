@@ -45,8 +45,7 @@ internal struct FavoritesOutlineActions {
     internal let primaryAction: (FavoritesOutlineNode.Kind) -> Void
     internal let deleteSelection: (FavoritesOutlineNode.Kind) -> Void
     internal let commitRename: (SQLFavoriteFolder, String) -> Void
-    // The folder whose rename ended, so the end of one never clears a request made for another.
-    internal let cancelRename: (UUID) -> Void
+    internal let cancelRename: () -> Void
     /// Menu commands go back to the view, because several of them end in a confirmation the view
     /// owns. The menu itself stays a pure function of values either way.
     internal let performMenuCommand: (FavoritesMenuCommand) -> Void
@@ -139,7 +138,7 @@ internal final class FavoritesNSOutlineView: SidebarOutlineView {
         case #selector(copyRelativePath(_:)):
             return favoritesCoordinator?.selectedFilePath?.relative != nil
         case #selector(shareQuery(_:)):
-            return ShareAvailability.isAvailable && favoritesCoordinator?.selectedShareCommand != nil
+            return favoritesCoordinator?.selectedShareCommand != nil
         default:
             return super.validateUserInterfaceItem(item)
         }

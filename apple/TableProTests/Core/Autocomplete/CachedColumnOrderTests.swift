@@ -25,7 +25,7 @@ struct CachedColumnOrderTests {
             }
         )
 
-        let provider = SQLSchemaProvider.reading(from: driver)
+        let provider = SQLSchemaProvider()
         await provider.loadSchema(using: driver, connection: TestFixtures.makeConnection())
         for table in tables {
             _ = await provider.getColumns(for: table.name, schema: table.schema)

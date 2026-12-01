@@ -27,7 +27,6 @@ internal struct ConnectionBundleExporter {
     private let connections: ConnectionStorage
     private let groups: GroupStorage
     private let tags: TagStorage
-    private let projects: ProjectStorage
     private let profiles: CredentialProfileStorage
     private let sshProfiles: SSHProfileStorage
     private let favorites: SQLFavoriteManager
@@ -42,10 +41,8 @@ internal struct ConnectionBundleExporter {
         sshProfiles: SSHProfileStorage = .shared,
         favorites: SQLFavoriteManager = .shared,
         registry: PluginMetadataRegistry = .shared,
-        appVersion: String = ConnectionBundleExporter.bundledAppVersion,
-        projects: ProjectStorage = .shared
+        appVersion: String = ConnectionBundleExporter.bundledAppVersion
     ) {
-        self.projects = projects
         self.connections = connections
         self.groups = groups
         self.tags = tags
@@ -89,11 +86,6 @@ internal struct ConnectionBundleExporter {
         return settings
     }
 
-    // A teammate's copy drops both on read, so publishing them would only leave a token typed into one in the shared copy.
-    func teamShareableSettings(for connection: DatabaseConnection) -> ExportableConnection {
-        portableSettings(for: connection).withoutStartupCommands().withoutTunnelCommand()
-    }
-
     func groupPath(for connection: DatabaseConnection) -> [String] {
         let groupsById = Dictionary(groups.loadGroups().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var path: [String] = []
@@ -110,10 +102,9 @@ internal struct ConnectionBundleExporter {
         tags.tags(for: connection.tagIds).map(\.name)
     }
 
-    // The Team Catalog's file, so its settings follow what a team may see.
     func connectionsOnlyBundle(for connections: [DatabaseConnection]) throws -> ConnectionBundle {
         try BundleExportAssembler.assemble(
-            exportInput(for: connections, includesCredentials: false, library: nil, settings: teamShareableSettings(for:)),
+            exportInput(for: connections, includesCredentials: false, library: nil),
             options: .connectionsOnly,
             appVersion: appVersion
         )
@@ -219,19 +210,17 @@ internal struct ConnectionBundleExporter {
     private func exportInput(
         for exported: [DatabaseConnection],
         includesCredentials: Bool,
-        library: SavedQueryLibrary?,
-        settings: ((DatabaseConnection) -> ExportableConnection)? = nil
+        library: SavedQueryLibrary?
     ) -> BundleExportInput {
         BundleExportInput(
             connections: exported.map { connection in
                 BundleExportInput.Connection(
                     id: connection.id,
-                    settings: settings?(connection) ?? portableSettings(for: connection, keepingLocalCredentials: true),
+                    settings: portableSettings(for: connection, keepingLocalCredentials: true),
                     groupId: connection.groupId,
                     tagIds: connection.tagIds,
                     credentialProfileId: connection.credentialMode.profileId,
-                    credentials: includesCredentials ? credentials(for: connection) : nil,
-                    projectId: connection.projectId
+                    credentials: includesCredentials ? credentials(for: connection) : nil
                 )
             },
             groups: groups.loadGroups().map { group in
@@ -240,8 +229,7 @@ internal struct ConnectionBundleExporter {
                     name: group.name,
                     color: group.color.isDefault ? nil : group.color.rawValue,
                     iconName: group.iconName,
-                    parentId: group.parentId,
-                    projectId: group.projectId
+                    parentId: group.parentId
                 )
             },
             tags: tags.loadTags().map { tag in
@@ -272,14 +260,6 @@ internal struct ConnectionBundleExporter {
                     keyword: favorite.keyword,
                     folderId: favorite.folderId,
                     connectionId: favorite.connectionId
-                )
-            },
-            projects: projects.loadProjects().map { project in
-                BundleExportInput.Project(
-                    id: project.id,
-                    name: project.name,
-                    color: project.color.isDefault ? nil : project.color.rawValue,
-                    iconName: project.iconName
                 )
             }
         )

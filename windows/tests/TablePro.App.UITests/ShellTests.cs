@@ -12,17 +12,15 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    // Changed on purpose: the setup guide holds importing and the sample, so the empty page keeps two cards (core 0057).
-    public void AnEmptyLibraryAfterTheGuideShowsNewConnectionAndSetUpAndNoRail(string theme)
+    public void FirstRunShowsGetStartedAndNoRail(string theme)
     {
         using var app = AppSession.Launch(theme);
 
-        foreach (var card in new[] { "NewConnectionCard", "SetupGuideCard" })
+        foreach (var card in new[] { "NewConnectionCard", "OpenFileCard", "ImportCard", "SampleCard" })
         {
             Assert.True(app.Find(card).IsEnabled, card);
         }
 
-        Assert.True(app.TryFind("SetupTitle") is null or { IsOffscreen: true });
         Assert.True(app.TryFind("ConnectionTree") is null or { IsOffscreen: true });
         Assert.True(app.TryFind("HomeItem") is null or { IsOffscreen: true });
         Assert.True(app.Find("FileMenu").IsEnabled);
@@ -156,7 +154,7 @@ public sealed partial class ShellTests
     {
         using var app = AppSession.Launch(theme);
 
-        app.OpenSampleFromHelp();
+        app.Click(app.Find("SampleCard"), () => app.TryFind("Rail_Chinook (Sample)") is not null);
         app.FindByName("Track", app.Find("ObjectTree"));
         app.Find("HomeItem").AsListBoxItem().Select();
         var tree = app.Find("ConnectionTree");

@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -29,7 +28,7 @@ public sealed partial class HomeView : UserControl
     private readonly HashSet<string> _collapsed = [];
     private readonly LibrarySelection _selection = new();
     private LibrarySnapshot _snapshot = new([], [], [], []);
-    private readonly LibraryReads _reads = new();
+    private int _reload;
     private int _rebuild;
     private bool _rebuilding;
     private bool _checking;
@@ -38,19 +37,6 @@ public sealed partial class HomeView : UserControl
     private LibraryItem? _renaming;
     private string? _reveal;
 
-    // Connections an import wrote, checked once the snapshot that holds them is shown.
-    private IReadOnlyList<Guid>? _select;
-
-    // The first of them, scrolled to once the tree has opened the groups above it.
-    private string? _showRow;
-
-    // The search the tree was last built with.
-    private string _shownQuery = string.Empty;
-
-    // The team's copies the tree was last built with, and what its section said waits.
-    private IReadOnlyList<TeamConnectionRow> _shownTeamRows = [];
-    private string _shownTeamDetail = string.Empty;
-
     internal HomeView(Workbench workbench, IShell shell)
     {
         _workbench = workbench;
@@ -58,54 +44,14 @@ public sealed partial class HomeView : UserControl
         InitializeComponent();
         ConnectionTree.ItemInvoked += OnLibraryItemInvoked;
         workbench.LibraryChanged += async (_, _) => await ReloadAsync().ConfigureAwait(true);
-        // A read that changed none of the team's rows leaves the tree, and a rename in it, alone.
-        workbench.TeamLibraryChanged += (_, _) =>
-        {
-            if (!TeamRowsShown())
-            {
-                Rebuild();
-            }
-        };
-        // A rename changes the switcher's text and leaves the scope alone.
-        workbench.ProjectChanged += (_, _) => ShowSwitcher();
-        workbench.ScopeChanged += async (_, _) =>
-        {
-            ShowSwitcher();
-            // A snapshot of this scope already, as the one a library change brought, is not read twice.
-            if (_reads.ScopeNeedsRead(ScopedSet.Of(_snapshot), workbench.Scope))
-            {
-                await ReloadAsync().ConfigureAwait(true);
-            }
-        };
-        workbench.ScopeReadFailed += async (_, failed) =>
-        {
-            ShowMessage(Strings.Error(failed.Error), InfoBarSeverity.Error);
-            ShowSwitcher();
-            // A reload that ran during the failed switch read the project the setting has left.
-            if (failed.Reverted && _reads.ScopeNeedsRead(ScopedSet.Of(_snapshot), workbench.Scope))
-            {
-                await ReloadAsync().ConfigureAwait(true);
-            }
-        };
-        ShowSwitcher();
-        Loaded += async (_, _) =>
-        {
-            workbench.RefreshTeamLibrary();
-            await ReloadAsync().ConfigureAwait(true);
-        };
+        Loaded += async (_, _) => await ReloadAsync().ConfigureAwait(true);
         // The tag dots take the theme's shade of their colour.
         ActualThemeChanged += (_, _) => Rebuild();
     }
 
     public ObservableCollection<LibraryItem> Items { get; } = [];
 
-    // Each snapshot the page read; a failed read raises nothing, so the setup guide's gate sees only a read library.
-    public event EventHandler<LibrarySnapshot>? LibraryRead;
-
-    public event EventHandler? SetupGuideRequested;
-
-    // An empty project is not an empty library: the first-run page is for a library with nothing in it.
-    public bool IsLibraryEmpty => LibraryScope.Emptiness(_snapshot) == LibraryEmptiness.Library;
+    public bool IsLibraryEmpty => _snapshot.Connections.Count == 0 && _snapshot.Groups.Count == 0;
 
     private bool Selecting => ConnectionTree.SelectionMode == TreeViewSelectionMode.Multiple;
 
@@ -130,11 +76,11 @@ public sealed partial class HomeView : UserControl
 
     public async Task ReloadAsync()
     {
-        var read = _reads.Start();
+        var reload = ++_reload;
         LibrarySnapshot snapshot;
         try
         {
-            snapshot = await _workbench.Library.GetSnapshotAsync(_workbench.ActiveProject).ConfigureAwait(true);
+            snapshot = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
         }
         catch (TableProException exception)
         {
@@ -142,96 +88,15 @@ public sealed partial class HomeView : UserControl
             return;
         }
 
-        // A later reload started while this one read the file; its snapshot is the newer one, or the project's.
-        if (!_reads.Show(read))
+        // A later reload started while this one read the file; its snapshot is the newer one.
+        if (reload != _reload)
         {
             return;
         }
 
         _snapshot = snapshot;
-        ShowSwitcher();
         Rebuild();
-        LibraryRead?.Invoke(this, snapshot);
     }
-
-    // The connections an import wrote: selection mode with each of them checked.
-    public void SelectConnections(IReadOnlyList<Guid> ids)
-    {
-        ArgumentNullException.ThrowIfNull(ids);
-        _select = ids;
-        if (Holds(ids))
-        {
-            Rebuild();
-        }
-    }
-
-    private bool Holds(IReadOnlyList<Guid> ids) =>
-        ids.All(id => _snapshot.Connections.Any(connection => connection.Id == id));
-
-    // Before the rows are made, so they start with the search and the folds that would hide the import undone.
-    private IReadOnlyList<Guid>? TakeImported()
-    {
-        if (_select is not { } ids || !Holds(ids))
-        {
-            return null;
-        }
-
-        _select = null;
-        var reveal = LibraryTree.Reveal(_snapshot, LibrarySearch.Text, _collapsed, ids, _workbench.EngineName);
-        _collapsed.IntersectWith(reveal.Collapsed);
-        _showRow = reveal.First;
-        if (reveal.Query != LibrarySearch.Text)
-        {
-            _shownQuery = reveal.Query;
-            LibrarySearch.Text = reveal.Query;
-        }
-
-        return ids;
-    }
-
-    private void ShowSwitcher()
-    {
-        var name = _workbench.ActiveProjectRecord?.Name ?? Strings.Get("ProjectAllConnections");
-        ProjectSwitcher.Content = name;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
-            ProjectSwitcher, Strings.Format("ProjectSwitcherName", name));
-    }
-
-    private void OnProjectMenuOpening(object sender, object e) =>
-        ProjectMenus.Fill(
-            ProjectMenu.Items,
-            _workbench,
-            string.Empty,
-            async () => await NewProjectAsync().ConfigureAwait(true),
-            async () => await ManageProjectsAsync().ConfigureAwait(true));
-
-    // The new project becomes the active one, since the next step is to put connections in it.
-    public async Task NewProjectAsync()
-    {
-        ConnectionProject? created = null;
-        await AskNameAsync(
-            Strings.Get("NewProjectTitle"),
-            string.Empty,
-            Strings.Get("CreateButton"),
-            async name => created = await _workbench.Library.CreateProjectAsync(name).ConfigureAwait(true))
-            .ConfigureAwait(true);
-        if (created is not null)
-        {
-            _workbench.SetActiveProject(created.Id);
-        }
-    }
-
-    public async Task ManageProjectsAsync()
-    {
-        if (XamlRoot is null || WindowDialogs.IsOpen(XamlRoot))
-        {
-            return;
-        }
-
-        await ManageProjectsDialog.RunAsync(this, _workbench).ConfigureAwait(true);
-    }
-
-    private void OnSearchAllConnections(object sender, RoutedEventArgs e) => _workbench.SetActiveProject(null);
 
     private void Rebuild()
     {
@@ -240,27 +105,13 @@ public sealed partial class HomeView : UserControl
             return;
         }
 
-        var emptiness = LibraryScope.Emptiness(_snapshot);
-        var empty = emptiness != LibraryEmptiness.NotEmpty;
-        var firstRun = emptiness == LibraryEmptiness.Library;
-        GetStarted.Visibility = firstRun ? Visibility.Visible : Visibility.Collapsed;
-        EmptyProject.Visibility = emptiness == LibraryEmptiness.Project ? Visibility.Visible : Visibility.Collapsed;
-        if (LibraryScope.Active(_snapshot) is { } active)
-        {
-            EmptyProjectTitle.Text = Strings.Format("EmptyProjectTitle", active.Name);
-        }
-
+        var empty = IsLibraryEmpty;
+        GetStarted.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         ConnectionTree.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         LibrarySearch.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var command in new UIElement[] { TagsButton, SelectButton })
+        foreach (var command in new UIElement[] { LibrarySeparator, NewGroupButton, TagsButton, SelectButton })
         {
             command.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        }
-
-        // An empty project still takes a new group; the first-run page offers only its cards.
-        foreach (var command in new UIElement[] { LibrarySeparator, NewGroupButton })
-        {
-            command.Visibility = firstRun ? Visibility.Collapsed : Visibility.Visible;
         }
 
         if (empty && Selecting)
@@ -268,9 +119,7 @@ public sealed partial class HomeView : UserControl
             SetSelecting(false);
         }
 
-        var imported = TakeImported();
         var query = LibrarySearch.Text;
-        _shownQuery = query;
         var searching = !string.IsNullOrWhiteSpace(query);
         // Clearing the rows reports them collapsed and unchecked, which is not the user's doing.
         _rebuilding = true;
@@ -278,7 +127,7 @@ public sealed partial class HomeView : UserControl
         var rebuild = ++_rebuild;
         _renaming = null;
         Items.Clear();
-        var roots = LibraryTree.Build(_snapshot, query, _workbench.EngineName, TeamConnectionRows());
+        var roots = LibraryTree.Build(_snapshot, query, _workbench.EngineName);
         foreach (var node in roots)
         {
             Items.Add(ToItem(node, searching));
@@ -286,21 +135,10 @@ public sealed partial class HomeView : UserControl
 
         _checking = false;
         _selection.Retain(roots);
-        if (imported is { } ids)
-        {
-            SetSelecting(true);
-            _selection.Apply(
-                Flatten(Items).Select(item => item.Node).Where(node => node.Id is { } id && ids.Contains(id)),
-                []);
-        }
-
         ApplyExpansion(Items);
         SyncChecks();
         UpdateSelectionCommands();
-        var nothingFound = searching && Items.Count == 0 && !empty;
-        NoResultsText.Visibility = nothingFound ? Visibility.Visible : Visibility.Collapsed;
-        SearchAllConnectionsButton.Visibility =
-            nothingFound && _snapshot.Scope is not null ? Visibility.Visible : Visibility.Collapsed;
+        NoResultsText.Visibility = searching && Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
         // The tree sets each new row's state in a later pass, which can fold a row opened here (seen on Arm64).
         var reveal = _reveal;
@@ -323,11 +161,6 @@ public sealed partial class HomeView : UserControl
                     Expand(row);
                 }
 
-                if (_showRow is { } key)
-                {
-                    ShowRow(key);
-                }
-
                 // A slower machine lays the rows out over more than one pass.
                 if (passes > 1)
                 {
@@ -336,7 +169,6 @@ public sealed partial class HomeView : UserControl
                 else
                 {
                     _rebuilding = false;
-                    _showRow = null;
                 }
             });
         }
@@ -347,27 +179,6 @@ public sealed partial class HomeView : UserControl
     // Through the container: setting the node of a row the tree had not prepared yet left its section folded.
     private static void Expand(TreeViewItem row) => row.IsExpanded = true;
 
-    // TreeView has no ScrollIntoView; the list inside it holds the nodes and makes the row it scrolls to.
-    private void ShowRow(string key)
-    {
-        if (Flatten(Items).FirstOrDefault(item => item.Node.Key == key) is not { } item)
-        {
-            return;
-        }
-
-        if (ConnectionTree.ContainerFromItem(item) is TreeViewItem row)
-        {
-            row.StartBringIntoView();
-            return;
-        }
-
-        var node = Nodes(ConnectionTree.RootNodes).FirstOrDefault(candidate => ReferenceEquals(candidate.Content, item));
-        if (node is not null && Descendant<TreeViewList>(ConnectionTree) is { } list)
-        {
-            list.ScrollIntoView(node);
-        }
-    }
-
     private LibraryItem ToItem(LibraryNode node, bool searching)
     {
         var (title, detail, symbol) = node.Kind switch
@@ -376,8 +187,6 @@ public sealed partial class HomeView : UserControl
             LibraryNodeKind.Recent => (Strings.Get("SectionRecent"), string.Empty, Symbol.Clock),
             LibraryNodeKind.AllConnections => (Strings.Get("SectionConnections"), string.Empty, Symbol.Library),
             LibraryNodeKind.Group => (node.Title, string.Empty, Symbol.Folder),
-            LibraryNodeKind.TeamLibrary => (Strings.Get("SectionTeamLibrary"), TeamSectionDetail(), Symbol.People),
-            LibraryNodeKind.TeamConnection => (node.Title, Describe(node.TeamConnection!.Connection), Symbol.Library),
             _ => (node.Title, Describe(node.Connection!), Symbol.Library),
         };
         var fallback = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
@@ -398,14 +207,7 @@ public sealed partial class HomeView : UserControl
         _workbench.EngineName(connection.EngineId),
         ConnectionSearch.Describe(connection, _workbench.IsFileEngine(connection.EngineId)));
 
-    // An import's clear of the search was built before the box raised this.
-    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
-    {
-        if (sender.Text != _shownQuery)
-        {
-            Rebuild();
-        }
-    }
+    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => Rebuild();
 
     // Enter in the search box connects to the first match, as on Linux and macOS.
     private void OnSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
@@ -424,7 +226,7 @@ public sealed partial class HomeView : UserControl
             return;
         }
 
-        if (args.InvokedItem is LibraryItem { Node.Kind: not (LibraryNodeKind.Connection or LibraryNodeKind.TeamConnection) } item
+        if (args.InvokedItem is LibraryItem { Node.Kind: not LibraryNodeKind.Connection } item
             && sender.ContainerFromItem(item) is TreeViewItem container)
         {
             container.IsExpanded = !container.IsExpanded;
@@ -488,20 +290,11 @@ public sealed partial class HomeView : UserControl
 
     private void OnLibraryDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (Selecting || ConnectionTree.ItemFromContainer((DependencyObject)sender) is not LibraryItem item)
-        {
-            return;
-        }
-
-        if (item.Node.Connection is { } connection)
+        if (!Selecting
+            && ConnectionTree.ItemFromContainer((DependencyObject)sender) is LibraryItem { Node.Connection: { } connection })
         {
             e.Handled = true;
             _shell.Connect(connection);
-        }
-        else if (item.Node.TeamConnection is { } row)
-        {
-            e.Handled = true;
-            _shell.Connect(row);
         }
     }
 
@@ -518,10 +311,6 @@ public sealed partial class HomeView : UserControl
             case VirtualKey.Enter when !Selecting && item.Node.Connection is { } connection:
                 e.Handled = true;
                 _shell.Connect(connection);
-                break;
-            case VirtualKey.Enter when !Selecting && item.Node.TeamConnection is { } row:
-                e.Handled = true;
-                _shell.Connect(row);
                 break;
             case VirtualKey.F2 when item.CanRename:
                 e.Handled = true;
@@ -579,60 +368,15 @@ public sealed partial class HomeView : UserControl
                     ? _workbench.Library.RemoveFavoritesAsync(ids)
                     : _workbench.Library.AddFavoritesAsync(ids)).ConfigureAwait(true));
             menu.Items.Add(MoveMenu(targets));
-            if (_snapshot.Projects.Count > 0 && LibraryScope.CanMove(targets))
-            {
-                menu.Items.Add(ProjectMenus.MoveMenu(
-                    _snapshot.Projects,
-                    targets.Select(target => target.ProjectId),
-                    project => Write(() => _workbench.Library.MoveToProjectAsync(ids, project))));
-            }
-
             menu.Items.Add(TagMenu(targets));
-            if (PublishMenu(targets) is { } publish)
-            {
-                menu.Items.Add(publish);
-            }
-
-            // As on the Mac: only while a service syncs, and Include once every connection picked is kept here.
-            if (_workbench.Settings.Sync.Provider == SyncProvider.TableProSync)
-            {
-                var kept = targets.All(target => target.LocalOnly == true);
-                AddItem(
-                    menu,
-                    kept ? "MenuIncludeInSync" : "MenuExcludeFromSync",
-                    null,
-                    async () => await SetLocalOnlyAsync(targets, !kept).ConfigureAwait(true));
-            }
-
             menu.Items.Add(new MenuFlyoutSeparator());
             AddItem(menu, "MenuDelete", Symbol.Delete, async () => await DeleteConnectionsAsync(targets).ConfigureAwait(true));
-        }
-        else if (item.Node.Kind == LibraryNodeKind.TeamLibrary && _workbench.TeamLibrary.Conflicts.Count > 0)
-        {
-            AddItem(menu, "MenuResolveTeamConflicts", null, async () =>
-                await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true));
-        }
-        else if (item.Node.TeamConnection is { } row)
-        {
-            AddItem(menu, "MenuConnect", Symbol.Play, () => _shell.Connect(row));
-            if (row.CanWrite)
-            {
-                AddItem(menu, "MenuEdit", Symbol.Edit, () => _shell.EditTeamConnection(row));
-            }
         }
         else if (item.Node.Group is { } group)
         {
             AddItem(menu, "MenuNewSubgroup", Symbol.NewFolder, async () => await NewGroupAsync(group.Id).ConfigureAwait(true));
             AddItem(menu, "MenuRename", Symbol.Rename, () => StartRename(item));
             menu.Items.Add(GroupColorMenu(group));
-            if (_snapshot.Projects.Count > 0 && LibraryScope.CanMove(group))
-            {
-                menu.Items.Add(ProjectMenus.MoveMenu(
-                    _snapshot.Projects,
-                    [group.ProjectId],
-                    project => Write(() => _workbench.Library.MoveGroupsToProjectAsync([group.Id], project))));
-            }
-
             menu.Items.Add(new MenuFlyoutSeparator());
             AddItem(menu, "MenuDelete", Symbol.Delete, async () => await DeleteGroupAsync(group).ConfigureAwait(true));
         }
@@ -649,102 +393,6 @@ public sealed partial class HomeView : UserControl
         else
         {
             menu.ShowAt((FrameworkElement)sender);
-        }
-    }
-
-    // Every team's copies under the sign-in shown, which the tree lists last.
-    private IReadOnlyList<TeamConnectionRow> TeamConnectionRows()
-    {
-        _shownTeamRows = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Connections : [];
-        _shownTeamDetail = TeamSectionDetail();
-        return _shownTeamRows;
-    }
-
-    private bool TeamRowsShown()
-    {
-        IReadOnlyList<TeamConnectionRow> now = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Connections : [];
-        return now.Select(Shown).SequenceEqual(_shownTeamRows.Select(Shown)) && TeamSectionDetail() == _shownTeamDetail;
-    }
-
-    // What waits in Team Library, as the macOS section header counts it: conflicts first, then edits not uploaded.
-    private string TeamSectionDetail()
-    {
-        var library = _workbench.TeamLibrary;
-        return library.Conflicts.Count > 0
-            ? Strings.Plural("TeamSectionConflicts", library.Conflicts.Count, library.Conflicts.Count)
-            : library.Unsent.Count > 0
-                ? Strings.Plural("TeamSectionNotUploaded", library.Unsent.Count, library.Unsent.Count)
-                : string.Empty;
-    }
-
-    // What a row shows and opens with: its name, its glyph and the server its detail names.
-    private static string Shown(TeamConnectionRow row) => string.Join(
-        '\n',
-        row.Team,
-        row.Id,
-        row.CanWrite,
-        row.Name,
-        row.Connection.EngineId,
-        row.Connection.Color,
-        ConnectionSearch.Describe(row.Connection, isFileEngine: false));
-
-    // One item per team the account writes to, as macOS's Publish to Team Library submenu lists them.
-    private MenuFlyoutSubItem? PublishMenu(List<SavedConnection> targets)
-    {
-        if (!_workbench.TeamLibraryAvailable || _workbench.TeamLibrary.WritableTeams is not { Count: > 0 } teams)
-        {
-            return null;
-        }
-
-        var menu = new MenuFlyoutSubItem
-        {
-            Text = Strings.Plural("MenuPublishToTeamLibrary", targets.Count, targets.Count),
-            Icon = new SymbolIcon(Symbol.Upload),
-        };
-        AutomationProperties.SetAutomationId(menu, "MenuPublishToTeamLibrary");
-        foreach (var team in teams)
-        {
-            var item = new MenuFlyoutItem { Text = Strings.Format("MenuTeamName", TeamText.Team(team.Name)) };
-            item.Click += async (_, _) => await PublishAsync(targets, team).ConfigureAwait(true);
-            menu.Items.Add(item);
-        }
-
-        return menu;
-    }
-
-    private async Task PublishAsync(IReadOnlyList<SavedConnection> targets, TeamView team)
-    {
-        if (_workbench.TeamLibrary.IsPublishing
-            || await TeamConnectionDialogs.ConfirmPublishAsync(this, _workbench, targets, team).ConfigureAwait(true)
-                is not { } destination)
-        {
-            return;
-        }
-
-        await ShowTeamOutcomeAsync(
-            await _workbench.TeamLibrary.PublishConnectionsAsync(destination, Ids(targets)).ConfigureAwait(true))
-            .ConfigureAwait(true);
-    }
-
-    // What a publish or an edit of a team's copy did; what both sides changed is settled next.
-    internal async Task ShowTeamOutcomeAsync(TeamPublishOutcome outcome)
-    {
-        ArgumentNullException.ThrowIfNull(outcome);
-        if (outcome is TeamPublishOutcome.Failed failed)
-        {
-            CrashLog.Note("team publish", failed.Code);
-        }
-
-        ShowMessage(TeamText.Outcome(outcome), outcome switch
-        {
-            TeamPublishOutcome.Published or TeamPublishOutcome.Unchanged => InfoBarSeverity.Success,
-            TeamPublishOutcome.Queued or TeamPublishOutcome.PublishedWithoutPasswords => InfoBarSeverity.Warning,
-            TeamPublishOutcome.Conflicts => InfoBarSeverity.Informational,
-            _ => InfoBarSeverity.Error,
-        });
-        if (outcome is TeamPublishOutcome.Conflicts)
-        {
-            await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true);
         }
     }
 
@@ -917,34 +565,6 @@ public sealed partial class HomeView : UserControl
         _workbench.NotifyLibraryChanged();
     }
 
-    // Leaving asks first, as on the Mac; each device keeps its own passwords, so the others lose none.
-    private async Task SetLocalOnlyAsync(List<SavedConnection> connections, bool localOnly)
-    {
-        if (localOnly)
-        {
-            var dialog = new ContentDialog
-            {
-                XamlRoot = XamlRoot,
-                RequestedTheme = ActualTheme,
-                Title = Strings.Get("ExcludeFromSyncTitle"),
-                Content = new TextBlock
-                {
-                    Text = Strings.Plural("ExcludeFromSyncMessage", connections.Count, connections.Count),
-                    TextWrapping = TextWrapping.Wrap,
-                },
-                PrimaryButtonText = Strings.Get("ExcludeFromSyncButton"),
-                CloseButtonText = Strings.Get("Cancel"),
-                DefaultButton = ContentDialogButton.Close,
-            };
-            if (await WindowDialogs.ShowAsync(dialog, this) != ContentDialogResult.Primary)
-            {
-                return;
-            }
-        }
-
-        await Write(() => _workbench.Library.SetLocalOnlyAsync(Ids(connections), localOnly)).ConfigureAwait(true);
-    }
-
     // As macOS does, the form opens on the copy, which sits right after its original.
     private async Task DuplicateAsync(SavedConnection connection)
     {
@@ -973,21 +593,10 @@ public sealed partial class HomeView : UserControl
             _workbench.NotifyLibraryChanged();
         }
 
-        // As listed, since a save hands back no Local only, which the copy keeps from its original.
-        try
-        {
-            var listed = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
-            copy = listed.Connections.FirstOrDefault(connection => connection.Id == copy.Id) ?? copy;
-        }
-        catch (TableProException exception)
-        {
-            CrashLog.Note("duplicate read back", exception.Code);
-        }
-
         _shell.EditConnection(copy);
     }
 
-    // The file is the one Import reads: what the active project shows, or the whole library, and no password.
+    // The file is the one Import reads: every connection, group and tag, and no password.
     public async Task ExportConnectionsAsync()
     {
         if (XamlRoot is not { } root)
@@ -1009,7 +618,7 @@ public sealed partial class HomeView : UserControl
 
         try
         {
-            var count = await _workbench.Library.ExportAsync(result.Path, _snapshot.Scope).ConfigureAwait(true);
+            var count = await _workbench.Library.ExportAsync(result.Path).ConfigureAwait(true);
             ShowMessage(Strings.Plural("ExportConnectionsDone", count, count), InfoBarSeverity.Success);
         }
         catch (TableProException exception)
@@ -1025,12 +634,6 @@ public sealed partial class HomeView : UserControl
             return;
         }
 
-        // As Linux offers it: the runs stay unless asked, and then show only under all connections.
-        var history = new CheckBox
-        {
-            Content = Strings.Plural("DeleteHistoryChoice", connections.Count, connections.Count),
-        };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(history, "DeleteHistoryCheckBox");
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -1038,59 +641,22 @@ public sealed partial class HomeView : UserControl
             Title = connections is [var single]
                 ? Strings.Format("DeleteConnectionTitle", single.Name)
                 : Strings.Plural("DeleteConnectionsTitle", connections.Count, connections.Count),
-            Content = new StackPanel
-            {
-                Spacing = 12,
-                Children =
-                {
-                    new TextBlock
-                    {
-                        Text = Strings.Plural("DeleteConnectionsMessage", connections.Count, connections.Count),
-                        TextWrapping = TextWrapping.Wrap,
-                    },
-                    history,
-                },
-            },
+            Content = Strings.Plural("DeleteConnectionsMessage", connections.Count, connections.Count),
             PrimaryButtonText = Strings.Get("DeleteButton"),
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await WindowDialogs.ShowAsync(dialog, this) != ContentDialogResult.Primary)
+        if (await WindowDialogs.ShowAsync(dialog, this) == ContentDialogResult.Primary)
         {
-            return;
-        }
-
-        var deleteHistory = history.IsChecked == true;
-        var cleanup = new DeletedConnectionCleanup();
-        await Write(async () =>
-        {
-            foreach (var id in Ids(connections))
+            await Write(async () =>
             {
-                await _workbench.Library.DeleteAsync(id).ConfigureAwait(true);
-                await _workbench.PurgeDeletedAsync(id, deleteHistory, cleanup).ConfigureAwait(true);
-            }
-        }).ConfigureAwait(true);
-        if (!cleanup.IsClean)
-        {
-            ShowMessage(LeftBehind(cleanup), InfoBarSeverity.Warning);
+                foreach (var id in Ids(connections))
+                {
+                    await _workbench.Library.DeleteAsync(id).ConfigureAwait(true);
+                    await _workbench.ForgetSavedQueriesAsync(id).ConfigureAwait(true);
+                }
+            }).ConfigureAwait(true);
         }
-    }
-
-    // The dialog promised they leave the PC, so what stayed is said, as Linux reports a failed purge.
-    private static string LeftBehind(DeletedConnectionCleanup cleanup)
-    {
-        if (cleanup.HistoryKept == 0)
-        {
-            return Strings.Plural("DeleteKeptSavedQueries", cleanup.SavedQueriesKept, cleanup.SavedQueriesKept);
-        }
-
-        if (cleanup.SavedQueriesKept == 0)
-        {
-            return Strings.Plural("DeleteKeptHistory", cleanup.HistoryKept, cleanup.HistoryKept);
-        }
-
-        var count = Math.Max(cleanup.SavedQueriesKept, cleanup.HistoryKept);
-        return Strings.Plural("DeleteKeptBoth", count, count);
     }
 
     private async Task DeleteGroupAsync(ConnectionGroup group)
@@ -1134,7 +700,7 @@ public sealed partial class HomeView : UserControl
             Strings.Get("NewGroupTitle"),
             string.Empty,
             Strings.Get("CreateButton"),
-            name => _workbench.Library.CreateGroupAsync(name, parent, _snapshot.Scope));
+            name => _workbench.Library.CreateGroupAsync(name, parent));
 
     private Task NewTagAsync(List<Guid> connections)
     {
@@ -1606,9 +1172,12 @@ public sealed partial class HomeView : UserControl
     private async void OnImportFromApp(object sender, RoutedEventArgs e) =>
         await _shell.ImportFromAppAsync().ConfigureAwait(true);
 
+    private void OnImportCard(object sender, RoutedEventArgs e) =>
+        FlyoutBase.ShowAttachedFlyout((FrameworkElement)sender);
+
     private async void OnExportConnections(object sender, RoutedEventArgs e) => await ExportConnectionsAsync().ConfigureAwait(true);
 
-    private void OnSetupGuide(object sender, RoutedEventArgs e) => SetupGuideRequested?.Invoke(this, EventArgs.Empty);
+    private async void OnSample(object sender, RoutedEventArgs e) => await _shell.OpenSampleAsync().ConfigureAwait(true);
 
     private async void OnNewGroup(object sender, RoutedEventArgs e) => await NewGroupAsync(null).ConfigureAwait(true);
 

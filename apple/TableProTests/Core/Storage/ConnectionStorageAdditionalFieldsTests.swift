@@ -19,18 +19,19 @@ struct ConnectionStorageAdditionalFieldsTests {
         let unique = UUID().uuidString
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-tests")
-            .appendingPathComponent("connections_\(unique)", isDirectory: true)
-            .appendingPathComponent("connections.json")
+            .appendingPathComponent("connections_\(unique).json")
         try? FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
         self.defaults = try pool.make().defaults
-        let tracker = SyncJournalRecorder()
+        let syncDefaults = try pool.make().defaults
+        let metadata = SyncMetadataStorage(userDefaults: syncDefaults)
+        let tracker = SyncChangeTracker(metadataStorage: metadata)
         self.storage = ConnectionStorage(
             fileURL: fileURL,
             userDefaults: defaults,
-            syncJournal: tracker.journal
+            syncTracker: tracker
         )
     }
 

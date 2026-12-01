@@ -31,7 +31,8 @@ internal final class PluginInstallProgressPresenter: NSObject {
         }
     }
 
-    private let install: PluginInstallRun
+    private let pluginName: String
+    private let tracker: PluginInstallTracker
     private var panel: NSPanel?
     private var sheetParent: NSWindow?
     private let indicator = NSProgressIndicator()
@@ -41,10 +42,14 @@ internal final class PluginInstallProgressPresenter: NSObject {
         target: self,
         action: #selector(cancelInstall)
     )
-    private var rendered: AnyCancellable?
+    private var followed: AnyCancellable?
+    private var pluginId: String?
+    private var cancelTask: (() -> Void)?
+    private(set) var didCancel = false
 
     private init(pluginName: String, tracker: PluginInstallTracker) {
-        install = PluginInstallRun(pluginName: pluginName, tracker: tracker)
+        self.pluginName = pluginName
+        self.tracker = tracker
         super.init()
     }
 
@@ -56,22 +61,46 @@ internal final class PluginInstallProgressPresenter: NSObject {
         _ install: @escaping Install
     ) async throws {
         let presenter = PluginInstallProgressPresenter(pluginName: pluginName, tracker: tracker)
+        let task = Task { @MainActor in
+            try await install { pluginId in presenter.follow(pluginId: pluginId) }
+        }
+        presenter.cancelTask = { task.cancel() }
         presenter.begin(window: window)
         defer { presenter.end() }
-        try await presenter.install.run(install)
+        do {
+            try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+        } catch {
+            guard !presenter.didCancel, !PluginInstallTracker.isCancellation(error) else { throw CancellationError() }
+            throw error
+        }
+    }
+
+    private func follow(pluginId: String) {
+        self.pluginId = pluginId
+        followed = tracker.$entries.sink { [weak self] entries in
+            guard let self else { return }
+            render(Display.make(pluginName: pluginName, phase: entries[pluginId]?.phase))
+        }
     }
 
     @objc private func cancelInstall() {
-        install.cancel()
+        didCancel = true
+        cancelButton.isEnabled = false
+        if let pluginId {
+            tracker.cancel(pluginId: pluginId)
+        }
+        cancelTask?()
     }
 
     private func begin(window: NSWindow?) {
         guard panel == nil else { return }
         let panel = makePanel()
         self.panel = panel
-        rendered = install.$display.combineLatest(install.$didCancel).sink { [weak self] display, cancelled in
-            self?.render(display, cancelled: cancelled)
-        }
+        render(Display.make(pluginName: pluginName, phase: nil))
 
         guard let parent = AlertHelper.resolveWindow(window) else {
             panel.center()
@@ -82,12 +111,11 @@ internal final class PluginInstallProgressPresenter: NSObject {
         parent.beginSheet(panel)
     }
 
-    // @Published delivers before the property changes, so the cancel state comes in with the display.
-    private func render(_ display: Display, cancelled: Bool) {
+    private func render(_ display: Display) {
         label.stringValue = display.message
         indicator.setAccessibilityLabel(display.message)
         panel?.setAccessibilityLabel(display.message)
-        cancelButton.isEnabled = display.canCancel && !cancelled
+        cancelButton.isEnabled = display.canCancel && !didCancel
         if let fraction = display.fraction {
             if indicator.isIndeterminate {
                 indicator.stopAnimation(nil)
@@ -101,7 +129,7 @@ internal final class PluginInstallProgressPresenter: NSObject {
     }
 
     private func end() {
-        rendered = nil
+        followed = nil
         indicator.stopAnimation(nil)
         guard let panel else { return }
         self.panel = nil

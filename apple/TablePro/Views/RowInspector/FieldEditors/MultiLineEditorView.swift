@@ -1,8 +1,13 @@
+//
+//  MultiLineEditorView.swift
+//  TablePro
+//
+
 import SwiftUI
 
 internal struct MultiLineEditorView: View {
     @ObservedObject private var themeEngine = ThemeEngine.shared
-    @ObservedObject private var dataGridSettings = AppSettingsManager.shared.dataGridSlice
+    @ObservedObject private var settingsManager = AppSettingsManager.shared
     let context: FieldEditorContext
     var onPopOut: ((String) -> Void)?
     var isExpanded = false
@@ -24,7 +29,7 @@ internal struct MultiLineEditorView: View {
                     font: themeEngine.valueFont,
                     movesFocusOnTab: true,
                     style: .code,
-                    marksInvisibleCharacters: dataGridSettings.value.showInvisibleCharacters,
+                    marksInvisibleCharacters: settingsManager.dataGrid.showInvisibleCharacters,
                     documentID: context.documentID.map { AnyHashable($0) }
                 )
                 .valueWell(clipsContent: true)

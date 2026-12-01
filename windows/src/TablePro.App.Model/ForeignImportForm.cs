@@ -5,8 +5,7 @@ namespace TablePro.App.Model;
 // The core calls an import from another app makes.
 public interface IForeignImporter
 {
-    // Presence reads no count, for the launch's quick look; Inventory counts what each app holds.
-    Task<IReadOnlyList<ForeignSource>> GetSourcesAsync(ForeignScanDepth depth);
+    Task<IReadOnlyList<ForeignSource>> GetSourcesAsync();
 
     // File is the export the user picked, for an app imported from one. Throws foreign_import.* codes.
     Task<IForeignReview> ReadAsync(
@@ -35,14 +34,12 @@ public interface IForeignReview : IDisposable
 
     void SetIncluded(string reference, bool included);
 
-    // A new connection lands in the project; one that replaces a saved connection keeps its own.
-    Task<ForeignImportOutcome> ApplyAsync(Guid? projectId);
+    Task<ForeignImportOutcome> ApplyAsync();
 }
 
 public sealed class CoreForeignImporter(TableProCore core, ForeignAppDirs dirs) : IForeignImporter
 {
-    public Task<IReadOnlyList<ForeignSource>> GetSourcesAsync(ForeignScanDepth depth) =>
-        core.GetForeignSourcesAsync(dirs, depth);
+    public Task<IReadOnlyList<ForeignSource>> GetSourcesAsync() => core.GetForeignSourcesAsync(dirs);
 
     public async Task<IForeignReview> ReadAsync(
         ForeignApp app,
@@ -70,7 +67,7 @@ public sealed class CoreForeignImporter(TableProCore core, ForeignAppDirs dirs) 
 
         public void SetIncluded(string reference, bool included) => review.SetIncluded(reference, included);
 
-        public Task<ForeignImportOutcome> ApplyAsync(Guid? projectId) => review.ApplyAsync(projectId);
+        public Task<ForeignImportOutcome> ApplyAsync() => review.ApplyAsync();
 
         public void Dispose() => review.Dispose();
     }
@@ -92,9 +89,6 @@ public enum ForeignSourceNote
     Found,
     NotFound,
     PicksFile,
-
-    // Its files are there and could not be read; the availability carries why.
-    Unreadable,
 }
 
 public enum ForeignPasswordNote
@@ -191,14 +185,11 @@ public sealed record ForeignImportSentence(ForeignImportPart Part, int Count = 0
 public sealed record ForeignImportEnding(
     IReadOnlyList<ForeignImportSentence> Sentences,
     ForeignImportOutcome? Outcome,
-    CoreError? Error,
-    ImportSource Source)
+    CoreError? Error)
 {
     public const string OutdatedCode = "storage.import_outdated";
 
     public bool Wrote => Outcome is not null;
-
-    public IReadOnlyList<Guid> ConnectionIds => Outcome?.ConnectionIds ?? [];
 
     public bool Outdated => Error?.Code == OutdatedCode;
 
@@ -207,7 +198,7 @@ public sealed record ForeignImportEnding(
 
     public bool Nothing => Outcome is { Connections: 0, QueriesAdded: 0 };
 
-    public static ForeignImportEnding From(ForeignImportOutcome outcome, ImportSource source)
+    public static ForeignImportEnding From(ForeignImportOutcome outcome)
     {
         ArgumentNullException.ThrowIfNull(outcome);
         List<ForeignImportSentence> sentences = [];
@@ -236,14 +227,14 @@ public sealed record ForeignImportEnding(
             sentences.Add(new ForeignImportSentence(ForeignImportPart.Nothing));
         }
 
-        return new ForeignImportEnding(sentences, outcome, null, source);
+        return new ForeignImportEnding(sentences, outcome, null);
     }
 
-    public static ForeignImportEnding Refused(CoreError error, ImportSource source)
+    public static ForeignImportEnding Refused(CoreError error)
     {
         ArgumentNullException.ThrowIfNull(error);
         var part = error.Code == OutdatedCode ? ForeignImportPart.Outdated : ForeignImportPart.Failed;
-        return new ForeignImportEnding([new ForeignImportSentence(part)], null, error, source);
+        return new ForeignImportEnding([new ForeignImportSentence(part)], null, error);
     }
 }
 
@@ -254,33 +245,18 @@ public sealed class ForeignImportForm : IDisposable
     private IForeignReview? _review;
     private bool _importable;
 
-    // The boxes' own answers, kept while an app that cannot honour one is chosen; saved queries start on when counted.
+    // The boxes' own answers, kept while an app that cannot honour one is chosen.
     private bool _wantsPasswords = true;
-    private bool? _wantsQueries;
+    private bool _wantsQueries = true;
 
     // A read the user left for another is dropped when it lands.
     private int _read;
 
-    public ForeignImportForm(IForeignImporter importer, Guid? projectId = null)
+    public ForeignImportForm(IForeignImporter importer)
     {
         ArgumentNullException.ThrowIfNull(importer);
         _importer = importer;
-        ProjectId = projectId;
     }
-
-    // One app of the setup guide's queue, over the sources the guide already read.
-    public ForeignImportForm(
-        IForeignImporter importer, IReadOnlyList<ForeignSource> sources, ForeignApp app, Guid? projectId = null)
-        : this(importer, projectId)
-    {
-        ArgumentNullException.ThrowIfNull(sources);
-        Sources = sources;
-        Step = ForeignImportStep.Choosing;
-        Chosen = sources.FirstOrDefault(source => source.App == app && source.IsAvailable);
-    }
-
-    // The project the app showed when the dialog opened, where the new connections land.
-    public Guid? ProjectId { get; }
 
     public ForeignImportStep Step { get; private set; }
 
@@ -318,11 +294,10 @@ public sealed class ForeignImportForm : IDisposable
         ArgumentNullException.ThrowIfNull(source);
         return source.PicksFile ? ForeignSourceNote.PicksFile
             : source.IsAvailable ? ForeignSourceNote.Found
-            : source.Availability is ForeignSourceAvailability.Unreadable ? ForeignSourceNote.Unreadable
             : ForeignSourceNote.NotFound;
     }
 
-    // The core's pick: the app with the most connections, the earlier on a tie.
+    // The first app found is chosen.
     public async Task LoadAsync()
     {
         if (Step != ForeignImportStep.Loading)
@@ -332,7 +307,7 @@ public sealed class ForeignImportForm : IDisposable
 
         try
         {
-            Sources = await _importer.GetSourcesAsync(ForeignScanDepth.Inventory).ConfigureAwait(true);
+            Sources = await _importer.GetSourcesAsync().ConfigureAwait(true);
             SourcesError = null;
         }
         catch (TableProException exception)
@@ -346,7 +321,7 @@ public sealed class ForeignImportForm : IDisposable
             return;
         }
 
-        Chosen = Sources.FirstOrDefault(source => source.Preselected && source.IsAvailable);
+        Chosen = Sources.FirstOrDefault(source => source.IsAvailable);
         Step = ForeignImportStep.Choosing;
     }
 
@@ -482,16 +457,14 @@ public sealed class ForeignImportForm : IDisposable
             return null;
         }
 
-        // An export the user picked could have come from anyone, as a connections file could.
-        var source = Chosen is { PicksFile: false } ? ImportSource.ThisComputer : ImportSource.FileOrLink;
         Step = ForeignImportStep.Importing;
         try
         {
-            return ForeignImportEnding.From(await review.ApplyAsync(ProjectId).ConfigureAwait(true), source);
+            return ForeignImportEnding.From(await review.ApplyAsync().ConfigureAwait(true));
         }
         catch (TableProException exception)
         {
-            return ForeignImportEnding.Refused(exception.Error, source);
+            return ForeignImportEnding.Refused(exception.Error);
         }
         finally
         {
@@ -544,21 +517,21 @@ public sealed class ForeignImportForm : IDisposable
 
     private static ForeignPasswordOption PasswordOption(ForeignSource? source, bool wanted)
     {
-        var note = source?.PasswordOffer switch
+        var note = source switch
         {
-            null or ForeignPasswordOffer.DecryptedWhileReading => ForeignPasswordNote.DecryptedWhileReading,
-            ForeignPasswordOffer.PasswordFile => ForeignPasswordNote.PasswordFile,
-            ForeignPasswordOffer.KeyInCredentialManager => ForeignPasswordNote.KeyInCredentialManager,
+            null or { Passwords: ForeignPasswordSource.AppFiles } => ForeignPasswordNote.DecryptedWhileReading,
+            { App: ForeignApp.DataGrip } => ForeignPasswordNote.PasswordFile,
+            { App: ForeignApp.Dbx } => ForeignPasswordNote.KeyInCredentialManager,
             _ => ForeignPasswordNote.SystemStore,
         };
         var offered = source is not null && note != ForeignPasswordNote.SystemStore;
         return new ForeignPasswordOption(offered, offered && wanted, note);
     }
 
-    private static ForeignQueryOption QueryOption(ForeignSource? source, bool? wanted)
+    private static ForeignQueryOption QueryOption(ForeignSource? source, bool wanted)
     {
         var support = source?.SavedQuerySupport ?? ForeignSavedQuerySupport.NotInExport;
-        var offered = source?.OffersSavedQueries ?? false;
-        return new ForeignQueryOption(offered, offered && (wanted ?? source!.SavedQueries > 0), support);
+        var offered = support is ForeignSavedQuerySupport.Scripts or ForeignSavedQuerySupport.Consoles;
+        return new ForeignQueryOption(offered, offered && wanted, support);
     }
 }

@@ -22,8 +22,6 @@ private final class StubPermissionPresenter: UserNotificationPresenting {
     func post(_ request: UNNotificationRequest) async throws {}
 
     func removeDelivered(identifiers: [String]) {}
-
-    func deliveredIdentifiers() async -> [String] { [] }
 }
 
 @MainActor
@@ -43,18 +41,6 @@ struct NotificationPermissionMonitorTests {
         center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
 
         try await waitUntil { monitor.status == .denied }
-    }
-
-    @Test("A monitor built after a denied read shows the denied state before its own read")
-    func startsFromTheLastKnownStatus() async {
-        let presenter = StubPermissionPresenter()
-        presenter.status = .denied
-        let authorization = NotificationAuthorization(presenter: presenter)
-        await authorization.refresh()
-
-        let monitor = NotificationPermissionMonitor(authorization: authorization, center: NotificationCenter())
-
-        #expect(monitor.status == .denied)
     }
 
     @Test("Reading the permission never asks for it")

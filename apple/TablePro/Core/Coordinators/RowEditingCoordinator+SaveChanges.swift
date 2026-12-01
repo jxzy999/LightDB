@@ -417,27 +417,12 @@ extension RowEditingCoordinator {
         )
         guard let savedTabIndex = reloadIndex else { return }
 
-        // A retired total lets the reload's count replace a count the save made stale.
-        let effect = savedRowsCountEffect(onTabAt: savedTabIndex, truncatedTables: truncatedTables)
-        parent.tabManager.mutate(at: savedTabIndex) { tab in
-            switch effect {
-            case .estimate: tab.pagination.keepTotalAsEstimate()
-            case .retire: tab.pagination.retireDerivedRowCount()
-            }
-        }
+        /// An insert or a delete changes the number this tab is reporting, so a count
+        /// the user asked for before the save no longer describes the table. Without
+        /// retiring it the reload's automatic count refuses to replace it, and the bar
+        /// keeps the pre-save total with no `Count Exactly` offered to correct it.
+        parent.tabManager.mutate(at: savedTabIndex) { $0.pagination.retireDerivedRowCount() }
         parent.reloadActiveResult(onTab: parent.tabManager.tabs[savedTabIndex].id)
-    }
-
-    private func savedRowsCountEffect(onTabAt index: Int, truncatedTables: Set<DatabaseTreeTableRef>) -> SavedRowsCountEffect {
-        let tab = parent.tabManager.tabs[index]
-        return SavedRowsCountEffect.effect(
-            on: SavedRowsCountEffect.Tab(
-                narrowsRows: tab.filterState.narrowsRows(browseSearchIsSupported: parent.filterCoordinator.usesBrowseSearch),
-                showsTruncatedTable: self.tab(at: index, shows: truncatedTables),
-                totalRowCount: tab.pagination.totalRowCount
-            ),
-            threshold: AppSettingsManager.shared.dataGrid.countRowsIfEstimateLessThan
-        )
     }
 
     // The saving tab reloads itself and is left out.
@@ -633,7 +618,6 @@ extension RowEditingCoordinator {
         serverOwned: (generated: [String], identity: [String]),
         columnTypeNames: [String: String]
     ) {
-        guard parent.services.featureAccess.isAvailable(.dataRewind) else { return }
         guard AppSettingsManager.shared.history.keepRewindHistory else { return }
         let operations = plan.rowOperations
         guard !operations.isEmpty, let target = operations.first?.target else { return }

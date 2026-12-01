@@ -34,7 +34,6 @@ public sealed class AccountTests : IAsyncDisposable
         Assert.Equal(AccountState.SignedOut, first.State);
         Assert.Equal(AccountState.SignedOut, account.Status.State);
         Assert.Null(account.Status.Email);
-        Assert.False(account.Status.HasPaid);
         Assert.Equal(FeatureAccess.SignedOut, account.Access("shared_links"));
         Assert.Equal("account.signed_out", limits.Code);
         Assert.Equal("account.signed_out", profile.Code);
@@ -42,15 +41,14 @@ public sealed class AccountTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AKeptSignInAsksTheHostForItsServersRefreshTokenItem()
+    public async Task AKeptSignInAsksTheHostForTheRefreshTokenItem()
     {
         await File.WriteAllTextAsync(Path.Combine(_directory, "account.json"), "{}", TestContext.Current.CancellationToken);
         using var account = await OpenAsync(Unreachable(), new RecordingBrowser());
 
         await FirstChangeAsync(account);
 
-        Assert.Contains(SecretItem.AccountRefreshTokenFor(SignInKey(Unreachable())), _secrets.Asked);
-        Assert.DoesNotContain(SecretItem.AccountRefreshToken, _secrets.Asked);
+        Assert.Contains(SecretItem.AccountRefreshToken, _secrets.Asked);
         Assert.DoesNotContain(SecretItem.McpToken, _secrets.Asked);
         Assert.Equal(AccountState.SignedOut, account.Status.State);
     }
@@ -155,13 +153,13 @@ public sealed class AccountTests : IAsyncDisposable
             Path.Combine(_directory, "account.json"),
             """{"version":1,"device_id":"dev_01"}""",
             TestContext.Current.CancellationToken);
+        _secrets.StoreItem(SecretItem.AccountRefreshToken, "stub-refresh");
         _cloud = Stub.Start(request => (request.Method, request.Path) switch
         {
             ("POST", "/oauth/token") => (200, Tokens),
             ("POST", "/v2/shares") => (201, created),
             _ => (404, Problem(404, "not_found")),
         });
-        _secrets.StoreItem(SecretItem.AccountRefreshTokenFor(SignInKey(_cloud.Base)), "stub-refresh");
         using var account = await OpenAsync(_cloud.Base, new RecordingBrowser());
         await using var database = await SqliteDatabase.CreateAsync();
         using var run = database.Editor.Run(
@@ -222,79 +220,6 @@ public sealed class AccountTests : IAsyncDisposable
         Assert.Null(ShareLinks.TokenFromLink($"tablepro://open?token={Token}"));
     }
 
-    [Fact]
-    public async Task ADevelopmentStackNamesItsServerAndTakesNoOther()
-    {
-        var cloud = Unreachable();
-        using var account = await OpenAsync(cloud, new RecordingBrowser());
-
-        var server = account.Server;
-        var refused = await Assert.ThrowsAsync<TableProException>(
-            () => account.ChooseServerAsync(new Uri("https://tablepro.example.com")));
-
-        Assert.Equal(new Uri(cloud), server.ApiOrigin);
-        Assert.Equal(new Uri(cloud), server.AccountOrigin);
-        Assert.False(server.IsProduction);
-        Assert.False(server.OthersAllowed);
-        Assert.Null(account.License);
-        Assert.Equal("account.server_managed", refused.Code);
-    }
-
-    [Fact]
-    public async Task ACompanyServerIsChosenByItsAddressAndKeptForTheNextLaunch()
-    {
-        string? origin = null;
-        _cloud = Stub.Start(request => request.Path switch
-        {
-            "/.well-known/oauth-protected-resource" => (200, $$"""
-                {"resource":"{{origin}}","authorization_servers":["{{origin}}"],"jwks_uri":"{{origin}}/.well-known/jwks.json"}
-                """),
-            "/.well-known/openid-configuration" => (200, $$"""
-                {"issuer":"{{origin}}","authorization_endpoint":"{{origin}}/oauth/authorize",
-                "token_endpoint":"{{origin}}/oauth/token","revocation_endpoint":"{{origin}}/oauth/revoke",
-                "authorization_response_iss_parameter_supported":true}
-                """),
-            _ => (404, Problem(404, "not_found")),
-        });
-        origin = _cloud.Base;
-        AccountServer before;
-        AccountServer chosen;
-        using (var first = await _core.OpenAccountAsync(Resolved(), new RecordingBrowser()))
-        {
-            before = first.Server;
-            await first.ChooseServerAsync(new Uri(origin));
-            chosen = first.Server;
-        }
-
-        using var next = await _core.OpenAccountAsync(Resolved(), new RecordingBrowser());
-
-        Assert.True(before.IsProduction);
-        Assert.True(before.OthersAllowed);
-        Assert.Equal(new Uri(origin), chosen.ApiOrigin);
-        Assert.Equal(new Uri(origin), chosen.AccountOrigin);
-        Assert.Equal("127.0.0.1", chosen.Host);
-        Assert.False(chosen.IsProduction);
-        Assert.False(chosen.IsManaged);
-        Assert.True(chosen.OthersAllowed);
-        Assert.Equal(new Uri(origin), next.Server.ApiOrigin);
-        Assert.Equal(AccountState.SignedOut, next.Status.State);
-    }
-
-    [Fact]
-    public async Task AnAddressThatIsNoHttpsOriginIsRefusedAndTheServerStays()
-    {
-        using var account = await _core.OpenAccountAsync(Resolved(), new RecordingBrowser());
-
-        var other = await Assert.ThrowsAsync<TableProException>(
-            () => account.ChooseServerAsync(new Uri("ftp://tablepro.example.com")));
-        var plain = await Assert.ThrowsAsync<TableProException>(
-            () => account.ChooseServerAsync(new Uri("http://tablepro.example.com")));
-
-        Assert.Equal("account.server_invalid", other.Code);
-        Assert.Equal("account.server_insecure", plain.Code);
-        Assert.True(account.Server.IsProduction);
-    }
-
     public async ValueTask DisposeAsync()
     {
         if (_cloud is not null)
@@ -324,20 +249,8 @@ public sealed class AccountTests : IAsyncDisposable
     // Port 1 is below every system's ephemeral range, so no test's listener takes it and every request is refused.
     private static string Unreachable() => "http://127.0.0.1:1";
 
-    // The core keys a development stack's refresh token by 16 hex characters of SHA-256 over its API and account file.
-    private string SignInKey(string cloud) =>
-        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            Encoding.UTF8.GetBytes($"{cloud}/v2\n{Path.Combine(_directory, "account.json")}")))[..16];
-
     private Task<TableProAccount> OpenAsync(string cloud, IAccountBrowser browser) =>
         _core.OpenAccountAsync(Configuration(cloud), browser);
-
-    // tablepro.app or the server chosen, as a release build resolves it; no call here reaches tablepro.app.
-    private AccountConfiguration Resolved() =>
-        new("Lab", "1.0.0", "Windows 11", Path.Combine(_directory, "account.json"), "Done", "Unknown")
-        {
-            MachineGuid = MachineGuid,
-        };
 
     private AccountConfiguration Configuration(string cloud) =>
         new("Lab", "1.0.0", "Windows 11", Path.Combine(_directory, "account.json"), "Done", "Unknown")
@@ -376,8 +289,6 @@ public sealed class AccountTests : IAsyncDisposable
         public void Delete(Guid connectionId, SecretKind kind) => _store.Delete(connectionId, kind);
 
         public void DeleteConnection(Guid connectionId) => _store.DeleteConnection(connectionId);
-
-        public SecretDeletion DeleteProfile(Guid profileId, ProfileKind kind) => _store.DeleteProfile(profileId, kind);
 
         public string? LoadItem(SecretItem item)
         {

@@ -97,18 +97,36 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             groupReads: groupReads(for: tables, dataSource: dataSource, progress: progress))
         var statementTally = SQLExportStatementTally()
 
+        let actualDestination: URL
+        let gzipTempURL: URL?
+
+        if options.compressWithGzip {
+            let tempSQL = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString + ".sql")
+            gzipTempURL = tempSQL
+            actualDestination = tempSQL
+        } else {
+            gzipTempURL = nil
+            actualDestination = destination
+        }
+
+        // Compression runs over one file, so a compressed export never splits, and says so.
+        let splitSize = options.compressWithGzip ? 0 : options.splitSizeMegabytes
+        if options.compressWithGzip, options.splitSizeMegabytes > 0 {
+            run.metadataWarnings.append(String(localized:
+                "A compressed export is written as one file, so the split size was not applied."))
+        }
         var readScope = await SQLExportReadScope.open(on: dataSource, for: tables)
         let writer: SQLExportFileWriter
         do {
             writer = try SQLExportFileWriter(
-                destination: destination,
-                splitSizeMegabytes: options.splitSizeMegabytes,
+                destination: actualDestination,
+                splitSizeMegabytes: splitSize,
                 sessionDeclaration: .forDatabaseType(
                     dataSource.databaseTypeId,
                     readTimeZone: readScope.readTimeZone,
                     readsWithANSIQuotes: readScope.readsWithANSIQuotes,
-                    literalsEscapeBackslash: dataSource.lexicalFeatures.contains(.backslashEscapesInSingleQuotes)),
-                compressesWithGzip: options.compressWithGzip
+                    literalsEscapeBackslash: dataSource.lexicalFeatures.contains(.backslashEscapesInSingleQuotes))
             )
         } catch {
             await readScope.close(on: dataSource)
@@ -153,18 +171,12 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             let finishing = FinishingSteps(
                 progress: progress,
                 total: finishingStepCount(sortedTables: sortedTables, definitionObjects: definitionObjects))
-            // Routines before the indexes and triggers after them, as Oracle Data Pump and pg_dump order them: an
-            // expression index can call a routine, and a schema DDL trigger would fire on every CREATE INDEX.
-            try await writeObjectCreatePhase(
-                objects: definitionObjects,
-                kinds: Self.definitionKindsBeforeIndexes,
-                dataSource: dataSource, to: writer, progress: progress, run: run, finishing: finishing)
             try await writeFinalizationPhase(
                 sortedTables: sortedTables, fkMap: fkMap, columnsByTable: columnsByTable,
                 dataSource: dataSource, to: writer, progress: progress, run: run, finishing: finishing)
             try await writeObjectCreatePhase(
                 objects: definitionObjects,
-                kinds: Self.definitionKindsAfterIndexes,
+                kinds: Self.definitionKindsAfterRows,
                 dataSource: dataSource, to: writer, progress: progress, run: run, finishing: finishing)
             // PostgreSQL needs a materialized view's unique index for `REFRESH ... CONCURRENTLY`; it is not in `sortedTables`.
             if try await writeIndexPhase(
@@ -181,7 +193,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             await readScope.close(on: dataSource)
             // The publication point: a Stop during any phase above, the grant phase included, must not replace the file.
             try progress.checkCancellation()
-            let writtenParts = try writer.commit { try progress.checkCancellation() }
+            let writtenParts = try writer.commit()
             committed = true
             if writer.didSplit, let first = writtenParts.first, let last = writtenParts.last {
                 run.metadataWarnings.append(String(
@@ -199,6 +211,13 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             }
             await readScope.close(on: dataSource)
             throw error
+        }
+
+        if options.compressWithGzip, let gzipSource = gzipTempURL {
+            progress.setStatus(String(localized: "Compressing\u{2026}"))
+            defer { try? FileManager.default.removeItem(at: gzipSource) }
+            try await SQLExportCompressor.compress(
+                source: gzipSource, to: destination, progress: progress)
         }
 
         progress.finalizeTable()
@@ -237,8 +256,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         return ExportFormatResult(warnings: warnings, notes: Self.statementSizeNotes(tally: statementTally))
     }
 
-    private static let definitionKindsBeforeIndexes: [PluginExportObjectKind] = [.view, .materializedView, .routine]
-    private static let definitionKindsAfterIndexes: [PluginExportObjectKind] = [.trigger, .event]
+    private static let definitionKindsAfterRows: [PluginExportObjectKind] = [
+        .view, .materializedView, .routine, .trigger, .event
+    ]
 
     // What one export records. Every window and scene shares the plugin, so none of it lives on the instance.
     private final class ExportRun {
@@ -353,7 +373,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
 
     // One step per object the index, definition and grant phases below fetch, with the filters those loops use.
     private func finishingStepCount(sortedTables: [PluginExportTable], definitionObjects: [PluginExportTable]) -> Int {
-        let afterRows = Set(Self.definitionKindsBeforeIndexes + Self.definitionKindsAfterIndexes)
+        let afterRows = Set(Self.definitionKindsAfterRows)
         let wanted = definitionObjects.filter { optionValue($0, at: 0) }
         return sortedTables.filter { optionValue($0, at: 0) }.count
             + wanted.filter { afterRows.contains($0.kind) || $0.kind == .grant }.count
@@ -631,7 +651,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             try writer.write("-- Table: \(sanitizedName)\n")
             try writer.write("-- --------------------------------------------------------\n\n")
             do {
-                let ddl = rewriter.rewrite(try await run.groupReads.tableDDL(for: table))
+                let ddl = rewriter.rewrite(
+                    try await dataSource.fetchTableDDL(
+                        table: table.name, databaseName: table.databaseName))
                 guard !ddl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw SQLExportObjectError.emptyDefinition
                 }

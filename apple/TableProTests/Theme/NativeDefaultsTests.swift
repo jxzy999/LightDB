@@ -211,9 +211,9 @@ struct NativeDefaultsTests {
         let expected: [ThemeSlot: String] = [
             .gridHeaderBackground: "#21222C",
             .gridHeaderText: "#F8F8F2",
-            .gridSelection: "#554A71",
+            .gridSelection: "#44475A",
             .gridSelectionText: "#F8F8F2",
-            .gridInactiveSelection: "#3B3E52",
+            .gridInactiveSelection: "#44475A80",
             .gridFocusBorder: "#BD93F9",
         ]
 

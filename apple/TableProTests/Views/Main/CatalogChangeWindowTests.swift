@@ -470,7 +470,8 @@ struct CatalogChangeWindowTests {
         )
         let schema = FetchedTableSchema(
             columns: [ColumnInfo(name: "id", dataType: "INT", isNullable: false, isPrimaryKey: true)],
-            foreignKeys: nil
+            foreignKeys: nil,
+            approximateRowCount: nil
         )
 
         let before = coordinator.adoptLoadedDefinition(

@@ -1,13 +1,11 @@
+//
+//  MCPServerStore.swift
+//  TablePro
+//
+
 import Combine
 import Foundation
 import TableProMCP
-
-internal enum MCPServerSaveError: Error, Equatable, Sendable {
-    case invalid(MCPServerConfigurationError)
-    // A new server, or a saved one pointed at another scheme, host or port, must bring its own token.
-    case tokenRequired
-    case tokenNotSaved
-}
 
 // Device-local and never synced: a server this Mac reaches may not be reachable from another.
 @MainActor
@@ -28,9 +26,11 @@ internal final class MCPServerStore: ObservableObject {
     ) {
         self.defaults = defaults
         let environment = AppStorageEnvironment.shared
-        self.keychain = keychain ?? (environment.isProductionStore ? MCPServerTokenKeychain() : environment.keychain)
+        self.keychain = keychain ?? (environment.isIsolated ? environment.keychain : MCPServerTokenKeychain())
         servers = defaults.read(Self.serversKey).value ?? []
     }
+
+    // MARK: - Reads
 
     internal func server(id: UUID) -> MCPServerConfiguration? {
         servers.first { $0.id == id }
@@ -51,33 +51,27 @@ internal final class MCPServerStore: ObservableObject {
         servers.first { toolName.hasPrefix($0.toolNamespace) }
     }
 
-    // The token is written first, so a Keychain refusal leaves the list and the saved token as they were.
+    // MARK: - Writes
+
     @discardableResult
     internal func upsert(
         _ configuration: MCPServerConfiguration,
         token: String?
-    ) -> MCPServerSaveError? {
+    ) -> MCPServerConfigurationError? {
         if let error = MCPServerConfigurationValidator.validate(
             name: configuration.name,
             endpoint: configuration.endpoint
         ) {
-            return .invalid(error)
+            return error
         }
-        let newToken = token.flatMap { $0.isEmpty ? nil : $0 }
-        if newToken == nil {
-            guard let saved = server(id: configuration.id),
-                  Self.sharesOrigin(saved.endpoint, configuration.endpoint) else { return .tokenRequired }
-        }
-        if let newToken, !keychain.writeString(newToken, forKey: Self.tokenKey(configuration.id)) {
-            return .tokenNotSaved
-        }
-        var next = servers
-        if let index = next.firstIndex(where: { $0.id == configuration.id }) {
-            next[index] = configuration
+        if let index = servers.firstIndex(where: { $0.id == configuration.id }) {
+            servers[index] = configuration
         } else {
-            next.append(configuration)
+            servers.append(configuration)
         }
-        servers = next
+        if let token, !token.isEmpty {
+            _ = keychain.writeString(token, forKey: Self.tokenKey(configuration.id))
+        }
         persist()
         return nil
     }
@@ -121,23 +115,7 @@ internal final class MCPServerStore: ObservableObject {
         return token
     }
 
-    // A saved token may follow a path change, never a move to another scheme, host or port.
-    nonisolated internal static func sharesOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
-        guard let lhsScheme = lhs.scheme?.lowercased(), let rhsScheme = rhs.scheme?.lowercased(),
-              let lhsHost = lhs.host?.lowercased(), let rhsHost = rhs.host?.lowercased() else { return false }
-        return lhsScheme == rhsScheme
-            && lhsHost == rhsHost
-            && effectivePort(lhs, scheme: lhsScheme) == effectivePort(rhs, scheme: rhsScheme)
-    }
-
-    nonisolated private static func effectivePort(_ url: URL, scheme: String) -> Int? {
-        if let port = url.port { return port }
-        switch scheme {
-        case "https": return 443
-        case "http": return 80
-        default: return nil
-        }
-    }
+    // MARK: - Storage
 
     private static func tokenKey(_ serverId: UUID) -> String {
         "mcp.outsideServer.\(serverId.uuidString)"

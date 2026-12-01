@@ -268,9 +268,7 @@ final class MainContentCoordinator: ObservableObject {
 
     // Not published: the editor writes it on every caret move, and a publish re-rendered every view observing this
     // coordinator. Readers take it when they need it.
-    var cursorPositions: [CursorPosition] = [] {
-        didSet { tabManager.notePersistedStateChange() }
-    }
+    var cursorPositions: [CursorPosition] = []
     @Published var activeSheet: ActiveSheet? {
         didSet { releaseImportFileUnlessImporting() }
     }
@@ -339,6 +337,7 @@ final class MainContentCoordinator: ObservableObject {
     // Not on `QueryTab`: that is the persisted shape, and staying out of its `Equatable` keeps a push from re-publishing tabs.
     internal var navigationHistories: [UUID: TabNavigationHistory] = [:]
     internal var redisDatabaseSwitchTask: Task<Void, Never>?
+    var periodicSaveTask: Task<Void, Never>?
     var draftSaveTask: Task<Void, Never>?
     var draftSaveTabIds: Set<UUID> = []
     var draftSaveClock: any Clock<Duration> = ContinuousClock()
@@ -404,9 +403,6 @@ final class MainContentCoordinator: ObservableObject {
     // Updated by TabWindowController; read by event handlers such as the sidebar table-selection filter.
     var isKeyWindow = false
 
-    // What the sidebar was last marked with, so becoming key re-marks only when the open tab now shows something else.
-    var lastSidebarMark: Set<DatabaseTreeTableRef>?
-
     var refreshCoalesceTask: Task<Void, Never>?
     var refreshPendingTrailing = false
     let autoRefresh = TableAutoRefreshSchedule()
@@ -442,7 +438,6 @@ final class MainContentCoordinator: ObservableObject {
 
     private func registerForPersistence() {
         Self.activeCoordinators[instanceId] = self
-        tabManager.onPersistedStateChange = { [weak self] in self?.scheduleDraftSave() }
     }
 
     private func unregisterFromPersistence() {
@@ -485,11 +480,6 @@ final class MainContentCoordinator: ObservableObject {
                     .map(coordinator.enrichedForPersistence)
             }
             .filter { seen.insert($0.id).inserted }
-    }
-
-    // One generation per hosting window, the windows `aggregatedTabs` reads, so a window that joins or leaves counts too.
-    static func persistenceGenerations(for connectionId: UUID) -> [UUID: UInt64] {
-        activeCoordinators.filter { $0.value.connectionId == connectionId }.mapValues(\.tabManager.persistenceGeneration)
     }
 
     func enrichedForPersistence(_ tab: QueryTab) -> QueryTab {
@@ -719,6 +709,7 @@ final class MainContentCoordinator: ObservableObject {
             registerForPersistence()
             // Live coordinators change only here and in `teardown()`, so a switch has nothing new to write.
             SessionRecoveryTracker.sync()
+            startPeriodicSave()
             startFileWatcherIfNeeded()
         }
         setupPluginDriver()
@@ -845,16 +836,11 @@ final class MainContentCoordinator: ObservableObject {
     // Never from `onDisappear`: a workspace switch unparents panes the connection comes back to. Releases synchronously, not via deinit.
     // `endsTabSession` is false when only the session went: the workspace stays and reconnects into the same tab set.
     func teardown(endsTabSession: Bool = true) {
-        // Once: a window close tears the coordinator down and then its workspace, and the provider hold is refcounted.
-        let alreadyTornDown = _didTeardown.withLock { done in
-            defer { done = true }
-            return done
-        }
-        guard !alreadyTornDown else { return }
         let start = Date()
         Self.lifecycleLogger.info(
             "[close] MainContentCoordinator.teardown start connId=\(self.connection.id, privacy: .public) tabs=\(self.tabManager.tabs.count) windowId=\(self.windowId?.uuidString ?? "nil", privacy: .public)"
         )
+        _didTeardown.withLock { $0 = true }
 
         sheetWork.stopAll()
         unregisterFromPersistence()
@@ -889,8 +875,8 @@ final class MainContentCoordinator: ObservableObject {
         cancelAllRowCountTasks()
         cancelAllPhase2Work()
         cancelCatalogPageReloads()
-        // Only the activated owner set the hook; a throwaway instance sharing the manager must not take it away.
-        if isActivated { tabManager.onPersistedStateChange = nil }
+        periodicSaveTask?.cancel()
+        periodicSaveTask = nil
         draftSaveTask?.cancel()
         draftSaveTask = nil
         redisDatabaseSwitchTask?.cancel()
@@ -1104,7 +1090,6 @@ final class MainContentCoordinator: ObservableObject {
         guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return nil }
         TableLoadTracer.shared.stage(.executeRequested, tabId: tabId)
 
-        let keyedPage = keyedPageStatement(forTab: tabId)
         let sql = tab.content.query
         guard !sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             traceNavigationAbandoned(tabId: tabId, outcome: .emptyQuery)
@@ -1116,10 +1101,7 @@ final class MainContentCoordinator: ObservableObject {
             && tab.execution.lastExecutedAt == nil
         let gatesRawFilter = rawFilterNeedsReadOnlyGate(Self.browseFilters(tab.filterState))
         guard asksBeforeFirstLoad || gatesRawFilter else {
-            executeQueryInternal(
-                sql, onTab: tabId, isAutoLoad: true, trigger: trigger, viewport: viewport, source: .sameSource,
-                keyedPage: keyedPage
-            )
+            executeQueryInternal(sql, onTab: tabId, isAutoLoad: true, trigger: trigger, viewport: viewport, source: .sameSource)
             return nil
         }
         guard !isShowingSafeModePrompt else {
@@ -1160,8 +1142,7 @@ final class MainContentCoordinator: ObservableObject {
             switch decision {
             case .authorized:
                 executeQueryInternal(
-                    sql, onTab: tabId, isAutoLoad: true, trigger: trigger, viewport: viewport, source: .sameSource,
-                    keyedPage: keyedPage
+                    sql, onTab: tabId, isAutoLoad: true, trigger: trigger, viewport: viewport, source: .sameSource
                 )
             case .denied(let reason, _):
                 traceNavigationAbandoned(tabId: tabId, outcome: .safeModeDenied)
@@ -1178,8 +1159,7 @@ final class MainContentCoordinator: ObservableObject {
         bypassRowLimit: Bool = false,
         anchor: StatementAnchor? = nil,
         viewport: GridReloadIntent = .firstRow,
-        source: ResultSourceChange = .newSource,
-        keyedPage: KeyedPageStatement? = nil
+        source: ResultSourceChange = .newSource
     ) {
         queryExecutionCoordinator.startSingleRun(
             SingleRunRequest(
@@ -1188,8 +1168,7 @@ final class MainContentCoordinator: ObservableObject {
                 trigger: trigger,
                 bypassRowLimit: bypassRowLimit,
                 anchor: anchor,
-                install: ResultInstall(viewport: viewport, source: source),
-                keyedPage: keyedPage
+                install: ResultInstall(viewport: viewport, source: source)
             ),
             onTab: tabId
         )
@@ -1232,7 +1211,6 @@ final class MainContentCoordinator: ObservableObject {
         }
 
         if result.isEmpty,
-           services.pluginManager.readsCheckListsFromDDL(for: connectionType),
            let scope,
            let createSQL = try? await services.databaseManager.withMetadataDriver(scope: scope, { driver in
                try await driver.fetchTableDDL(table: tableName, schema: scope.schema)

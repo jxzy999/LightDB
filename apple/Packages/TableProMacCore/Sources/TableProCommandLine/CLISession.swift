@@ -73,10 +73,10 @@ struct CLISession: Sendable {
         guard terminal.standardError else {
             throw CLIFailure(
                 .refused,
-                "The tablepro command is not paired with TablePro yet. Run tablepro pair in Terminal."
+                "The lightdb command is not paired with LightDB yet. Run lightdb pair in Terminal."
             )
         }
-        writeError("tablepro: approve the tablepro command in TablePro to pair it.")
+        writeError("lightdb: approve the lightdb command in LightDB to pair it.")
         let token = try await environment.pair(server)
         try tokenStore.save(token)
         return CLIServerClient(socketPath: server.socketPath, serverPID: server.serverPID, token: token)
@@ -89,7 +89,7 @@ struct CLISession: Sendable {
             tokenStore.delete()
             throw CLIFailure(
                 .refused,
-                "TablePro no longer accepts this command's token: it was revoked or has expired. Run tablepro pair to pair it again."
+                "LightDB no longer accepts this command's token: it was revoked or has expired. Run lightdb pair to pair it again."
             )
         }
     }
@@ -115,7 +115,7 @@ struct CLISession: Sendable {
         guard let first = ids.first else {
             let subject = UUID(uuidString: value) == nil ? "named \"\(value)\"" : "with the id \(value)"
             throw CLIFailure.usage(
-                "No connection \(subject) is open to the tablepro command. Run tablepro connections to list them."
+                "No connection \(subject) is open to the lightdb command. Run lightdb connections to list them."
             )
         }
         guard ids.count == 1 else {

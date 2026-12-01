@@ -15,7 +15,7 @@ extension MainContentCoordinator {
 
     // What the tab's query was built from, and what its next page or count runs.
     static func browseFilters(_ filterState: TabFilterState) -> [TableFilter] {
-        filterState.applied?.filters ?? []
+        filterState.executedFilters + filterState.rerunFilters.filters
     }
 
     static func rawFilterExpressions(_ filters: [TableFilter]) -> [String] {

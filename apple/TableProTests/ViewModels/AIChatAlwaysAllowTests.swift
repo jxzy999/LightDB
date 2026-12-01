@@ -29,17 +29,16 @@ struct AIChatAlwaysAllowTests {
     init() throws {
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-tests")
-            .appendingPathComponent("always-allow-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("connections.json")
+            .appendingPathComponent("always-allow-\(UUID().uuidString).json")
         try FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        let tracker = SyncJournalRecorder()
+        let tracker = SyncChangeTracker(metadataStorage: SyncMetadataStorage(userDefaults: try pool.make().defaults))
         storage = ConnectionStorage(
             fileURL: fileURL,
             userDefaults: try pool.make().defaults,
-            syncJournal: tracker.journal,
+            syncTracker: tracker,
             appEvents: AppEvents()
         )
         registry = ChatToolRegistry()
@@ -134,16 +133,15 @@ struct AIChatAlwaysAllowTests {
             tagStorage: live.tagStorage,
             sshProfileStorage: live.sshProfileStorage,
             credentialProfileStorage: live.credentialProfileStorage,
-            featureAccess: live.featureAccess,
+            syncMetadataStorage: live.syncMetadataStorage,
             favoritesExpansionState: live.favoritesExpansionState,
             linkedFolderWatcher: live.linkedFolderWatcher,
             queryHistoryManager: live.queryHistoryManager,
             dateFormattingService: live.dateFormattingService,
             copilotService: live.copilotService,
             mcpServerManager: live.mcpServerManager,
-            syncJournal: live.syncJournal,
-            welcomeRouter: live.welcomeRouter,
-            telemetry: live.telemetry
+            syncTracker: live.syncTracker,
+            welcomeRouter: live.welcomeRouter
         )
     }
 }

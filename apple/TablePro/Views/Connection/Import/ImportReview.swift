@@ -16,19 +16,12 @@ internal final class ImportReview: ObservableObject {
     private let sqlByRef: [BundleRef: String]
     private let library: any ImportLibraryStore
     private let savedQueryStore: (any SavedQueryImportStore)?
-    // The file's own project wins. A connection it puts in none lands here. Read when a plan is made,
-    // since the active project can change under an open sheet.
-    private let targetProjectId: @MainActor () -> UUID?
-    private var scopeSubscription: AnyCancellable?
 
     init(
         preview: ImportPreview,
         library: any ImportLibraryStore = MacImportLibraryStore(),
-        savedQueries: (any SavedQueryImportStore)? = SQLFavoriteManager.shared,
-        targetProjectId: @escaping @MainActor () -> UUID? = { ConnectionScope.shared.activeProjectId },
-        scopeChanged: AnyPublisher<Void, Never> = ConnectionScope.shared.scopedSetChanged
+        savedQueries: (any SavedQueryImportStore)? = SQLFavoriteManager.shared
     ) {
-        self.targetProjectId = targetProjectId
         self.preview = preview
         self.sqlByRef = Dictionary(
             preview.collected.bundle.savedQueries.map { ($0.ref, $0.sql) },
@@ -37,18 +30,12 @@ internal final class ImportReview: ObservableObject {
         self.library = library
         self.savedQueryStore = savedQueries
         self.selection = ImportSelection.defaults(for: preview)
-        scopeSubscription = scopeChanged
-            .sink { [weak self] _ in
-                guard let self else { return }
-                objectWillChange.send()
-                cachedPlan = nil
-            }
     }
 
     /// Planned on first read after a change, so a header toggle that flips every row plans once.
     var plan: ImportPlan {
         if let cachedPlan { return cachedPlan }
-        let planned = ImportPlanner.plan(preview, selection: selection, targetProjectId: targetProjectId())
+        let planned = ImportPlanner.plan(preview, selection: selection)
         cachedPlan = planned
         return planned
     }
@@ -164,7 +151,7 @@ internal enum ImportReviewLoader {
 
     static func message(for error: any Error) -> String {
         if error is ImportStoreError {
-            return String(localized: "TablePro could not read your connection library, so nothing was imported.")
+            return String(localized: "LightDB could not read your connection library, so nothing was imported.")
         }
         return error.localizedDescription
     }

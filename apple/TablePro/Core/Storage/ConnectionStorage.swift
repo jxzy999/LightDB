@@ -23,54 +23,49 @@ final class ConnectionStorage {
     private let migratedToFileKey = "com.TablePro.connectionsMigratedToFile"
     private let defaults: UserDefaults
     private static let sshRoutePublisherKey = "com.TablePro.sshRoutePublisherId"
-    private let syncJournal: SyncHostJournal
+    private let syncTracker: SyncChangeTracker
     private let appSettingsProvider: () -> AppSettingsStorage
 
-    // The library's revision this store last recorded standing for.
-    private var revisionSeen = -1
+    private var cachedConnections: [DatabaseConnection]?
 
     private(set) var lastLoadFailed = false
-    var fileReadCount: Int { library.readCount }
-    var fileWriteCount: Int { library.writeCount }
+    private(set) var fileReadCount = 0
+    private(set) var fileWriteCount = 0
 
-    // False once something else edited the store, so a connection's password source does not run.
-    var storeIsTrusted: Bool { library.isTrusted }
+    // False once something else edited the file, so a connection's password source does not run.
+    var storeIsTrusted: Bool { file.isTrusted }
 
     // Records this build cannot read; what belongs to them is kept. Loads first, as `isLibraryUnreadable` does.
     var unreadableConnectionIds: Set<UUID> {
         _ = loadConnections()
-        return library.unreadableIds
+        return file.unreadableIds
     }
 
-    // The groups, tags and favourites share it, since the core writes the library in one commit.
-    let library: CoreLibraryStore
-    private var fileURL: URL { library.mirror.file.fileURL }
+    private let file: IntegrityStampedFileStore<StoredConnection>
+    private var fileURL: URL { file.fileURL }
 
     private let keychain: any KeychainStoring
-
-    // A team library row is never saved, so what it signs in with is opened from the team's envelopes at connect and
-    // read here when the Keychain holds no item for it, in memory only. A form's Test stages its own items, which win.
-    private var sharedRowSecrets: [String: String] = [:]
 
     private let appEventsProvider: () -> AppEvents
 
     init(
         fileURL: URL = ConnectionStorage.defaultFileURL(),
         userDefaults: UserDefaults = AppStorageEnvironment.shared.defaults,
-        syncJournal: SyncHostJournal = .shared,
+        syncTracker: SyncChangeTracker = .shared,
         appSettings: @escaping @autoclosure () -> AppSettingsStorage = .shared,
         keychain: any KeychainStoring = AppStorageEnvironment.shared.keychain,
         appEvents: @escaping @autoclosure () -> AppEvents = .shared,
         integrity: ConnectionStoreIntegrity = .shared
     ) {
-        self.library = CoreLibraryStore(
-            legacyFileURL: fileURL,
-            defaults: userDefaults,
-            keychain: keychain,
+        self.file = IntegrityStampedFileStore(
+            fileURL: fileURL,
+            label: "connections.json",
+            logger: Self.logger,
+            userSaveEstablishesTrust: true,
             integrity: integrity
         )
         self.defaults = userDefaults
-        self.syncJournal = syncJournal
+        self.syncTracker = syncTracker
         self.appSettingsProvider = appSettings
         self.keychain = keychain
         self.appEventsProvider = appEvents
@@ -80,7 +75,7 @@ final class ConnectionStorage {
 
     nonisolated static func defaultFileURL() -> URL {
         let appSupport = AppStorageEnvironment.shared.applicationSupportRoot
-        let dir = appSupport.appendingPathComponent("TablePro", isDirectory: true)
+        let dir = appSupport.appendingPathComponent("LightDB", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("connections.json")
     }
@@ -101,17 +96,29 @@ final class ConnectionStorage {
     // MARK: - Connection CRUD
 
     func loadConnections() -> [DatabaseConnection] {
-        guard let image = library.current() else {
+        if let cached = cachedConnections { return cached }
+
+        fileReadCount += 1
+        guard let storedConnections = file.load() else {
             lastLoadFailed = true
             return []
         }
         lastLoadFailed = false
-        guard library.revision != revisionSeen else { return image.connections }
-        revisionSeen = library.revision
 
-        let connections = image.connections
+        let connections = storedConnections.map { stored in
+            stored.toConnection()
+        }
+        syncTracker.recordConnectionStanding(
+            syncing: Set(connections.filter(\.participatesInSync).map(\.id)),
+            keptOff: Set(connections.filter { !$0.participatesInSync }.map(\.id)),
+            unreadable: file.unreadableIds
+        )
+
         let migrated = Self.numberingUnrankedGroups(connections)
-        guard migrated != connections, storeIsTrusted, persist(migrated, byUser: false) else { return connections }
+        if migrated != connections, storeIsTrusted {
+            persist(migrated)
+        }
+        cachedConnections = migrated
         return migrated
     }
 
@@ -125,7 +132,7 @@ final class ConnectionStorage {
         return lastLoadFailed
     }
 
-    // False refuses dependent writes (journal entries, keychain items), or a password goes while its record stays.
+    // False refuses dependent writes (sync marks, keychain items), or a password goes while its record stays.
     // `byUser` false is a write the app makes itself, which never clears a failed integrity check.
     // `removingUnreadable` drops records this build cannot read, by id, as a deletion another device made does.
     @discardableResult
@@ -154,57 +161,21 @@ final class ConnectionStorage {
         removingSecrets: Bool = false,
         removingUnreadable removedIds: Set<UUID> = []
     ) -> Bool {
-        guard var image = library.current() else { return false }
-        image.connections = connections
-        return library.commit(
-            image,
+        guard file.save(
+            connections.map { StoredConnection(from: $0) },
             byUser: byUser,
             removingSecrets: removingSecrets,
             removingUnreadable: removedIds
-        )
+        ) else {
+            return false
+        }
+        fileWriteCount += 1
+        cachedConnections = nil
+        return true
     }
 
-    // Reads the stores again, so a change another build made to them since is taken in.
     func invalidateCache() {
-        library.invalidate()
-    }
-
-    // After a sync pass, what the core's engine wrote into the library.
-    func readCoreWrites() {
-        let before = library.current()
-        guard library.readCoreWrites() else { return }
-        if let before, let after = library.current() {
-            handOverPulledProfileDeletions(before: before, after: after)
-        }
-        appEventsProvider().connectionUpdated.send(nil)
-    }
-
-    // A profile another device deleted hands its settings and secrets to the connections here still using it, as that
-    // device did for its own: a Local only connection gets no update from it, and a password that does not sync stays
-    // behind. The pull removed the record and left the profile's Keychain items for this.
-    private func handOverPulledProfileDeletions(before: LibraryImage, after: LibraryImage) {
-        let held = library.unreadableProfileIds
-        let sshKept = Set(after.sshProfiles.map(\.id)).union(held)
-        let credentialsKept = Set(after.credentialProfiles.map(\.id)).union(held)
-        let goneSSH = before.sshProfiles.filter { !sshKept.contains($0.id) }
-        let goneCredentials = before.credentialProfiles.filter { !credentialsKept.contains($0.id) }
-        guard !goneSSH.isEmpty || !goneCredentials.isEmpty else { return }
-        let sshProfiles = SSHProfileStorage(keychain: keychain, syncJournal: syncJournal, connectionStorage: self)
-        for profile in goneSSH {
-            guard sshProfiles.unlinkConnections(fromProfile: profile, byUser: false) else {
-                Self.logger.error("Kept SSH profile \(profile.id.uuidString, privacy: .public)'s secrets: its connections could not take them")
-                continue
-            }
-            sshProfiles.deleteSecrets(for: profile.id)
-        }
-        let credentialProfiles = CredentialProfileStorage(keychain: keychain, syncJournal: syncJournal, connectionStorage: self)
-        for profile in goneCredentials {
-            guard credentialProfiles.unlinkConnections(from: profile, byUser: false) else {
-                Self.logger.error("Kept credential profile \(profile.id.uuidString, privacy: .public)'s secrets: its connections could not take them")
-                continue
-            }
-            credentialProfiles.deleteSecrets(for: profile)
-        }
+        cachedConnections = nil
     }
 
     @discardableResult
@@ -218,7 +189,7 @@ final class ConnectionStorage {
             return false
         }
         if connection.participatesInSync {
-            syncJournal.recorded(.connection, written: [connection.id.uuidString])
+            syncTracker.markDirty(.connection, id: connection.id.uuidString)
         }
 
         if let password = password, !password.isEmpty {
@@ -264,7 +235,7 @@ final class ConnectionStorage {
         }
 
         // A record this build cannot read keeps its id, so the import leaves it alone.
-        var knownIds = Set(connections.map(\.id)).union(library.unreadableIds)
+        var knownIds = Set(connections.map(\.id)).union(file.unreadableIds)
         var added: [DatabaseConnection] = []
         for incoming in adding {
             guard knownIds.insert(incoming.id).inserted else { continue }
@@ -285,22 +256,21 @@ final class ConnectionStorage {
         let dirtyIds = (replaced + added)
             .filter(\.participatesInSync)
             .map { $0.id.uuidString }
-        syncJournal.recorded(.connection, written: dirtyIds)
+        syncTracker.markDirty(.connection, ids: dirtyIds)
         appEventsProvider().connectionUpdated.send(nil)
         return ConnectionImportWrite(added: added.map(\.id), replaced: replaced.map(\.id))
     }
 
-    // `byUser` false for a write the app makes itself, which never vouches for the store.
-    func updateConnection(_ connection: DatabaseConnection, password: String? = nil, byUser: Bool = true) {
+    func updateConnection(_ connection: DatabaseConnection, password: String? = nil) {
         var connections = loadConnections()
         if let index = connections.firstIndex(where: { $0.id == connection.id }) {
             connections[index] = connection
-            guard saveConnections(connections, byUser: byUser) else {
+            guard saveConnections(connections) else {
                 Self.logger.error("Aborted updateConnection: persistence failed for \(connection.id, privacy: .public)")
                 return
             }
             if connection.participatesInSync {
-                syncJournal.recorded(.connection, written: [connection.id.uuidString])
+                syncTracker.markDirty(.connection, id: connection.id.uuidString)
             }
 
             if let password = password {
@@ -331,7 +301,7 @@ final class ConnectionStorage {
         let dirtyIds = updatesById.values
             .filter(\.participatesInSync)
             .map { $0.id.uuidString }
-        syncJournal.recorded(.connection, written: dirtyIds)
+        syncTracker.markDirty(.connection, ids: dirtyIds)
         return true
     }
 
@@ -378,30 +348,8 @@ final class ConnectionStorage {
         let dirtyIds = changed
             .filter(\.participatesInSync)
             .map { $0.id.uuidString }
-        syncJournal.recorded(.connection, written: dirtyIds)
+        syncTracker.markDirty(.connection, ids: dirtyIds)
         appEventsProvider().connectionUpdated.send(changed.count == 1 ? changed.first?.id : nil)
-        return true
-    }
-
-    // For a group or project that goes, by the user or by a pull. Every connection is offered, a Local only
-    // one too, and the caller announces the change. False only when the write failed.
-    @discardableResult
-    func rewriteMembership(byUser: Bool, _ rewrite: (inout DatabaseConnection) -> Void) -> Bool {
-        var connections = loadConnections()
-        var changed: [DatabaseConnection] = []
-        for index in connections.indices {
-            let original = connections[index]
-            rewrite(&connections[index])
-            if connections[index] != original {
-                changed.append(connections[index])
-            }
-        }
-        guard !changed.isEmpty else { return true }
-        guard saveConnections(connections, byUser: byUser) else {
-            Self.logger.error("Aborted rewriteMembership: persistence failed for \(changed.count, privacy: .public) connection(s)")
-            return false
-        }
-        syncJournal.recorded(.connection, written: changed.filter(\.participatesInSync).map { $0.id.uuidString })
         return true
     }
 
@@ -436,10 +384,9 @@ final class ConnectionStorage {
         _ ids: [UUID],
         toGroup groupId: UUID?,
         before: UUID?,
-        groups: [ConnectionGroup]
+        validGroupIds: Set<UUID>
     ) -> Bool {
         let connections = loadConnections()
-        let validGroupIds = Set(groups.map(\.id))
         var seen: Set<UUID> = []
         let moving = ids.filter { id in connections.contains { $0.id == id } && seen.insert(id).inserted }
         guard !moving.isEmpty else { return true }
@@ -464,17 +411,9 @@ final class ConnectionStorage {
             ranks = Dictionary(uniqueKeysWithValues: moving.enumerated().map { ($0.element, start + $0.offset) })
         }
 
-        // Read before the move: a connection that leaves a group keeps the project that group was in.
-        let projects = LibraryProjectNormalizer.movingConnections(
-            moving,
-            toGroup: groupId,
-            connections: connections,
-            groups: groups
-        )
         return mutateConnections(ids: Set(ranks.keys)) { connection in
             if movingSet.contains(connection.id) {
                 connection.groupId = groupId
-                connection.projectId = projects.connectionProjectId(connection.id, current: connection.projectId)
             }
             if let rank = ranks[connection.id] {
                 connection.sortOrder = rank
@@ -516,7 +455,7 @@ final class ConnectionStorage {
 
         let updatedConnection = connections[index]
         if updatedConnection.participatesInSync {
-            syncJournal.recorded(.connection, written: [updatedConnection.id.uuidString])
+            syncTracker.markDirty(.connection, id: updatedConnection.id.uuidString)
         }
 
         return true
@@ -531,10 +470,16 @@ final class ConnectionStorage {
             return false
         }
         if connection.participatesInSync {
-            syncJournal.recorded(.connection, deleted: [connection.id.uuidString])
+            syncTracker.markDeleted(.connection, id: connection.id.uuidString)
         }
-        deleteSecrets(of: [connection], origin: connection.participatesInSync ? .local : .localOnly)
-        ConnectionLocalState.purge(connectionIds: [connection.id], appSettings: appSettingsProvider())
+        let origin: ConnectionLocalState.Origin = connection.participatesInSync ? .local : .localOnly
+        deleteSecrets(of: [connection], origin: origin)
+        ConnectionLocalState.purge(
+            connectionIds: [connection.id],
+            origin: origin,
+            appSettings: appSettingsProvider(),
+            syncTracker: syncTracker
+        )
         return true
     }
 
@@ -547,11 +492,24 @@ final class ConnectionStorage {
             Self.logger.error("Aborted deleteConnections: persistence failed for \(idsToDelete.count, privacy: .public) connection(s)")
             return false
         }
+        for conn in connectionsToDelete where conn.participatesInSync {
+            syncTracker.markDeleted(.connection, id: conn.id.uuidString)
+        }
         let syncedIds = Set(connectionsToDelete.filter(\.participatesInSync).map(\.id))
-        syncJournal.recorded(.connection, deleted: syncedIds.map(\.uuidString))
         deleteSecrets(of: connectionsToDelete.filter { syncedIds.contains($0.id) }, origin: .local)
         deleteSecrets(of: connectionsToDelete.filter { !syncedIds.contains($0.id) }, origin: .localOnly)
-        ConnectionLocalState.purge(connectionIds: idsToDelete, appSettings: appSettingsProvider())
+        ConnectionLocalState.purge(
+            connectionIds: syncedIds,
+            origin: .local,
+            appSettings: appSettingsProvider(),
+            syncTracker: syncTracker
+        )
+        ConnectionLocalState.purge(
+            connectionIds: idsToDelete.subtracting(syncedIds),
+            origin: .localOnly,
+            appSettings: appSettingsProvider(),
+            syncTracker: syncTracker
+        )
         return true
     }
 
@@ -575,7 +533,6 @@ final class ConnectionStorage {
             iconName: connection.iconName,
             tagIds: connection.tagIds,
             groupId: connection.groupId,
-            projectId: connection.projectId,
             sshProfileId: connection.sshProfileId,
             sshTunnelMode: connection.sshTunnelMode,
             credentialMode: connection.credentialMode,
@@ -623,7 +580,7 @@ final class ConnectionStorage {
         let dirtyIds = ([placedDuplicate] + renumbered)
             .filter(\.participatesInSync)
             .map { $0.id.uuidString }
-        syncJournal.recorded(.connection, written: dirtyIds)
+        syncTracker.markDirty(.connection, ids: dirtyIds)
 
         /// A duplicate that shares a credential profile takes the link, not a copy of the secret.
         /// Copying it would put the connection straight back into the N-copies-of-one-password
@@ -677,22 +634,17 @@ final class ConnectionStorage {
 
     @discardableResult
     func savePassword(_ password: String, for connectionId: UUID) -> Bool {
-        let key = Self.secretKey(.password, for: connectionId)
+        let key = "com.TablePro.password.\(connectionId.uuidString)"
         return writeSecret(password, forKey: key, connectionId: connectionId)
     }
 
     func loadPassword(for connectionId: UUID) -> String? {
-        let key = Self.secretKey(.password, for: connectionId)
+        let key = "com.TablePro.password.\(connectionId.uuidString)"
         return resolveString(.init(label: "Database password", connectionId: connectionId), forKey: key)
     }
 
-    func passwordRead(for connectionId: UUID) -> DeferredSecretRead {
-        let key = Self.secretKey(.password, for: connectionId)
-        return deferredRead(.init(label: "Database password", connectionId: connectionId), forKey: key)
-    }
-
     func deletePassword(for connectionId: UUID) {
-        let key = Self.secretKey(.password, for: connectionId)
+        let key = "com.TablePro.password.\(connectionId.uuidString)"
         deleteSecret(forKey: key, connectionId: connectionId)
     }
 
@@ -700,22 +652,17 @@ final class ConnectionStorage {
 
     @discardableResult
     func saveSSHPassword(_ password: String, for connectionId: UUID) -> Bool {
-        let key = Self.secretKey(.sshPassword, for: connectionId)
+        let key = "com.TablePro.sshpassword.\(connectionId.uuidString)"
         return writeSecret(password, forKey: key, connectionId: connectionId)
     }
 
     func loadSSHPassword(for connectionId: UUID) -> String? {
-        let key = Self.secretKey(.sshPassword, for: connectionId)
+        let key = "com.TablePro.sshpassword.\(connectionId.uuidString)"
         return resolveString(.init(label: "SSH password", connectionId: connectionId), forKey: key)
     }
 
-    func sshPasswordRead(for connectionId: UUID) -> DeferredSecretRead {
-        let key = Self.secretKey(.sshPassword, for: connectionId)
-        return deferredRead(.init(label: "SSH password", connectionId: connectionId), forKey: key)
-    }
-
     func deleteSSHPassword(for connectionId: UUID) {
-        let key = Self.secretKey(.sshPassword, for: connectionId)
+        let key = "com.TablePro.sshpassword.\(connectionId.uuidString)"
         deleteSecret(forKey: key, connectionId: connectionId)
     }
 
@@ -723,22 +670,17 @@ final class ConnectionStorage {
 
     @discardableResult
     func saveKeyPassphrase(_ passphrase: String, for connectionId: UUID) -> Bool {
-        let key = Self.secretKey(.sshKeyPassphrase, for: connectionId)
+        let key = "com.TablePro.keypassphrase.\(connectionId.uuidString)"
         return writeSecret(passphrase, forKey: key, connectionId: connectionId)
     }
 
     func loadKeyPassphrase(for connectionId: UUID) -> String? {
-        let key = Self.secretKey(.sshKeyPassphrase, for: connectionId)
+        let key = "com.TablePro.keypassphrase.\(connectionId.uuidString)"
         return resolveString(.init(label: "Key passphrase", connectionId: connectionId), forKey: key)
     }
 
-    func keyPassphraseRead(for connectionId: UUID) -> DeferredSecretRead {
-        let key = Self.secretKey(.sshKeyPassphrase, for: connectionId)
-        return deferredRead(.init(label: "Key passphrase", connectionId: connectionId), forKey: key)
-    }
-
     func deleteKeyPassphrase(for connectionId: UUID) {
-        let key = Self.secretKey(.sshKeyPassphrase, for: connectionId)
+        let key = "com.TablePro.keypassphrase.\(connectionId.uuidString)"
         deleteSecret(forKey: key, connectionId: connectionId)
     }
 
@@ -746,22 +688,17 @@ final class ConnectionStorage {
 
     @discardableResult
     func saveSSLClientKeyPassphrase(_ passphrase: String, for connectionId: UUID) -> Bool {
-        let key = Self.secretKey(.sslClientKeyPassphrase, for: connectionId)
+        let key = "com.TablePro.sslkeypassphrase.\(connectionId.uuidString)"
         return writeSecret(passphrase, forKey: key, connectionId: connectionId)
     }
 
     func loadSSLClientKeyPassphrase(for connectionId: UUID) -> String? {
-        let key = Self.secretKey(.sslClientKeyPassphrase, for: connectionId)
+        let key = "com.TablePro.sslkeypassphrase.\(connectionId.uuidString)"
         return resolveString(.init(label: "SSL client key passphrase", connectionId: connectionId), forKey: key)
     }
 
-    func sslClientKeyPassphraseRead(for connectionId: UUID) -> DeferredSecretRead {
-        let key = Self.secretKey(.sslClientKeyPassphrase, for: connectionId)
-        return deferredRead(.init(label: "SSL client key passphrase", connectionId: connectionId), forKey: key)
-    }
-
     func deleteSSLClientKeyPassphrase(for connectionId: UUID) {
-        let key = Self.secretKey(.sslClientKeyPassphrase, for: connectionId)
+        let key = "com.TablePro.sslkeypassphrase.\(connectionId.uuidString)"
         deleteSecret(forKey: key, connectionId: connectionId)
     }
 
@@ -776,11 +713,6 @@ final class ConnectionStorage {
     func loadPluginSecureField(fieldId: String, for connectionId: UUID) -> String? {
         let key = "com.TablePro.plugin.\(fieldId).\(connectionId.uuidString)"
         return resolveString(.init(label: "Plugin field \(fieldId)", connectionId: connectionId), forKey: key)
-    }
-
-    func pluginSecureFieldRead(fieldId: String, for connectionId: UUID) -> DeferredSecretRead {
-        let key = "com.TablePro.plugin.\(fieldId).\(connectionId.uuidString)"
-        return deferredRead(.init(label: "Plugin field \(fieldId)", connectionId: connectionId), forKey: key)
     }
 
     func deletePluginSecureField(fieldId: String, for connectionId: UUID) {
@@ -798,22 +730,17 @@ final class ConnectionStorage {
 
     @discardableResult
     func saveTOTPSecret(_ secret: String, for connectionId: UUID) -> Bool {
-        let key = Self.secretKey(.totpSecret, for: connectionId)
+        let key = "com.TablePro.totpsecret.\(connectionId.uuidString)"
         return writeSecret(secret, forKey: key, connectionId: connectionId)
     }
 
     func loadTOTPSecret(for connectionId: UUID) -> String? {
-        let key = Self.secretKey(.totpSecret, for: connectionId)
+        let key = "com.TablePro.totpsecret.\(connectionId.uuidString)"
         return resolveString(.init(label: "TOTP secret", connectionId: connectionId), forKey: key)
     }
 
-    func totpSecretRead(for connectionId: UUID) -> DeferredSecretRead {
-        let key = Self.secretKey(.totpSecret, for: connectionId)
-        return deferredRead(.init(label: "TOTP secret", connectionId: connectionId), forKey: key)
-    }
-
     func deleteTOTPSecret(for connectionId: UUID) {
-        let key = Self.secretKey(.totpSecret, for: connectionId)
+        let key = "com.TablePro.totpsecret.\(connectionId.uuidString)"
         deleteSecret(forKey: key, connectionId: connectionId)
     }
 
@@ -921,7 +848,7 @@ final class ConnectionStorage {
     func deleteSecrets(of connections: [DatabaseConnection], origin: ConnectionLocalState.Origin) {
         for connection in connections {
             for key in secretKeys(for: connection) {
-                if origin.isFollowedEverywhere {
+                if origin.leavesTombstones {
                     deleteSecret(forKey: key, connectionId: connection.id)
                 } else {
                     keychain.delete(forKey: key, deviceOnly: true)
@@ -1145,15 +1072,15 @@ final class ConnectionStorage {
     }
 
     func passwordState(for connectionId: UUID) -> StoredSecretState {
-        secretState(forKey: Self.secretKey(.password, for: connectionId), connectionId: connectionId)
+        secretState(forKey: "com.TablePro.password.\(connectionId.uuidString)", connectionId: connectionId)
     }
 
     func sshPasswordState(for connectionId: UUID) -> StoredSecretState {
-        secretState(forKey: Self.secretKey(.sshPassword, for: connectionId), connectionId: connectionId)
+        secretState(forKey: "com.TablePro.sshpassword.\(connectionId.uuidString)", connectionId: connectionId)
     }
 
     func keyPassphraseState(for connectionId: UUID) -> StoredSecretState {
-        secretState(forKey: Self.secretKey(.sshKeyPassphrase, for: connectionId), connectionId: connectionId)
+        secretState(forKey: "com.TablePro.keypassphrase.\(connectionId.uuidString)", connectionId: connectionId)
     }
 
     private func secretState(forKey key: String, connectionId: UUID) -> StoredSecretState {
@@ -1168,10 +1095,7 @@ final class ConnectionStorage {
     }
 
     private func readSecret(forKey key: String, connectionId: UUID) -> KeychainStringResult {
-        var result = keychain.readStringResult(forKey: key, deviceOnly: readsOwnItemFirst(connectionId))
-        if case .notFound = result, let shared = sharedRowSecrets[key] {
-            result = .found(shared)
-        }
+        let result = keychain.readStringResult(forKey: key, deviceOnly: readsOwnItemFirst(connectionId))
         switch result {
         case .found(let value):
             loadedSecretsSeen?[key] = value
@@ -1186,42 +1110,11 @@ final class ConnectionStorage {
     private struct SecretContext {
         let label: String
         let connectionId: UUID
-
-        var logLabel: String { "\(label) (connId=\(connectionId.uuidString))" }
     }
 
     private func resolveString(_ context: SecretContext, forKey key: String) -> String? {
         readSecret(forKey: key, connectionId: context.connectionId)
-            .value(label: context.logLabel, logger: Self.logger)
-    }
-
-    // A driver open's read: the scope is decided here, and the result never reaches a form's recorded reads.
-    private func deferredRead(_ context: SecretContext, forKey key: String) -> DeferredSecretRead {
-        let keychain = keychain
-        let deviceOnly = readsOwnItemFirst(context.connectionId)
-        let shared = sharedRowSecrets[key]
-        return DeferredSecretRead(key: key, label: context.logLabel, logger: Self.logger) {
-            let result = keychain.readStringResult(forKey: key, deviceOnly: deviceOnly)
-            if case .notFound = result, let shared { return .found(shared) }
-            return result
-        }
-    }
-
-    // MARK: - Shared Row Secrets
-
-    nonisolated static func secretKey(_ item: ConnectionSecretItem, for connectionId: UUID) -> String {
-        "\(item.keyPrefix).\(connectionId.uuidString)"
-    }
-
-    // Replaces what the row had: a secret the team no longer holds is never read again.
-    func setSharedRowSecrets(_ secrets: [ConnectionSecretItem: String], for connectionId: UUID) {
-        for item in ConnectionSecretItem.allCases {
-            sharedRowSecrets[Self.secretKey(item, for: connectionId)] = secrets[item]
-        }
-    }
-
-    func removeSharedRowSecrets() {
-        sharedRowSecrets.removeAll()
+            .value(label: "\(context.label) (connId=\(context.connectionId.uuidString))", logger: Self.logger)
     }
 
     // MARK: - Plugin Secure Field Migration

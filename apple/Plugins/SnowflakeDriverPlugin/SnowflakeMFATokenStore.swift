@@ -4,7 +4,7 @@ import TableProSnowflakeCore
 
 enum SnowflakeMFATokenStore {
     private static let cache = SnowflakeTokenCache(
-        storage: SnowflakeKeychainTokenStorage(service: "com.TablePro.SnowflakeDriverPlugin.mfaToken")
+        storage: SnowflakeKeychainTokenStorage(service: "com.zw.lightDB.SnowflakeDriverPlugin.mfaToken")
     )
     private static let rejectedPasscodes = OSAllocatedUnfairLock(initialState: [String: Date]())
 

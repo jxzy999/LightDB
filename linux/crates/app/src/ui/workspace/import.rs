@@ -150,7 +150,7 @@ impl WorkspaceModel {
         let history = Some(self.history.clone());
         let connection = self.context.active.metadata();
         let tasks = self.context.tasks.clone();
-        let ask = (session.safe_mode() == SafeModeLevel::Alert)
+        let ask = (session.safe_mode() == SafeModeLevel::ConfirmWrites)
             .then(|| self.ask_before_import(&session.metadata().name, &import.table));
         let work = run_import(ImportRun {
             session,
@@ -321,8 +321,7 @@ async fn run_import(run: ImportRun) -> Result<usize, ImportEnd> {
             // An import changes the database, so it belongs in the same
             // history as a statement run from the editor.
             let touched = report.total_rows().and_then(|rows| i64::try_from(rows).ok());
-            let database = session.database().map(str::to_owned);
-            RanStatements::starting(history, connection, database, Some(dialect), sql)
+            RanStatements::starting(history, connection, Some(dialect), sql)
                 .finished(touched, tablepro_storage::query_history::Outcome::Success)
                 .await;
             Ok(rows)

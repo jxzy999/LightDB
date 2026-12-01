@@ -39,21 +39,16 @@ public partial class App : Application
         var workbench = new Workbench(core, folder);
         _workbench = workbench;
         _presence = AppPresence.Hold(folder);
-        // Before the account opens, so its server follows the organization from its first call.
-        workbench.StartPolicy(DispatcherQueue.GetForCurrentThread());
         workbench.StartAccount(
-            AccountSetup.Configuration(folder) with { Policy = workbench.Policy },
+            AccountSetup.Configuration(folder),
             new SystemBrowser(DispatcherQueue.GetForCurrentThread()),
             AccountSetup.Portal());
-        // Before any window lists a project: the switchers and scoped lists follow the events this read raises.
-        _ = workbench.ReadScopeAsync();
         _window = new MainWindow(workbench);
         _window.SessionSaved += (_, _) => ReleaseFolder();
         _window.Closed += (_, _) => ReleaseFolder();
         _window.ActivateRestored();
         _window.StartUpdates();
         _window.StartLicenseAsk();
-        _window.StartApprovalNotices();
         workbench.StartMcp(new McpBridge(DispatcherQueue.GetForCurrentThread(), () => _closed ? null : _window));
         // Off the first grid's path: the fallback fonts for non-Latin cells load in the background.
         DataGridView.WarmUpFonts();

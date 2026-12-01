@@ -44,7 +44,7 @@ actor CopilotBinaryManager {
     ) {
         let appSupport = AppStorageEnvironment.shared.applicationSupportRoot
         self.baseDirectory = baseDirectory
-            ?? appSupport.appendingPathComponent("TablePro/copilot-language-server", isDirectory: true)
+            ?? appSupport.appendingPathComponent("LightDB/copilot-language-server", isDirectory: true)
         self.pinnedDigests = pinnedDigests
         self.fetch = fetch
     }

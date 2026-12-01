@@ -6,7 +6,7 @@
 import Foundation
 import TableProPluginKit
 
-nonisolated extension SQLitePluginDriver {
+extension SQLitePluginDriver {
     var providesBulkTriggerFetch: Bool { true }
 
     func fetchAllTriggers(schema: String?) async throws -> [PluginTriggerInfo] {

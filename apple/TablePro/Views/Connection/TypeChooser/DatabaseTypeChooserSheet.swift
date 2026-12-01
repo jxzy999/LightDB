@@ -6,12 +6,6 @@
 import SwiftUI
 
 struct DatabaseTypeChooserSheet: View {
-    enum Purpose {
-        case newConnection
-        case changeType
-    }
-
-    let purpose: Purpose
     let initialType: DatabaseType?
     let onSelected: (DatabaseType) -> Void
     let onImportFromURL: (() -> Void)?
@@ -21,44 +15,15 @@ struct DatabaseTypeChooserSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     init(
-        purpose: Purpose = .newConnection,
         initialType: DatabaseType? = nil,
         onSelected: @escaping (DatabaseType) -> Void,
         onImportFromURL: (() -> Void)? = nil,
         onCancel: @escaping () -> Void = {}
     ) {
-        self.purpose = purpose
         self.initialType = initialType
         self.onSelected = onSelected
         self.onImportFromURL = onImportFromURL
         self.onCancel = onCancel
-    }
-
-    private var title: String {
-        switch purpose {
-        case .newConnection: return String(localized: "Choose a Database")
-        case .changeType: return String(localized: "Change Database Type")
-        }
-    }
-
-    private var subtitle: String {
-        switch purpose {
-        case .newConnection: return String(localized: "Pick the type of database you want to connect to.")
-        case .changeType: return String(localized: "Settings the new type can't use are listed before anything changes.")
-        }
-    }
-
-    private var commitTitle: String {
-        switch purpose {
-        case .newConnection: return String(localized: "Continue")
-        case .changeType: return String(localized: "Change")
-        }
-    }
-
-    // Changing to the type the connection already has would change nothing.
-    private var canCommit: Bool {
-        guard let highlighted = model.highlightedType else { return false }
-        return purpose == .newConnection || highlighted != initialType
     }
 
     var body: some View {
@@ -69,8 +34,7 @@ struct DatabaseTypeChooserSheet: View {
             Divider()
             footer
         }
-        // Pinned width, flexible height: the HIG allows a resizable sheet when people may want a longer list.
-        .frame(minWidth: 560, maxWidth: 560, minHeight: 440, idealHeight: 520, maxHeight: 860)
+        .frame(width: 560, height: 460)
         .onAppear {
             model.preselect(initialType)
         }
@@ -79,23 +43,25 @@ struct DatabaseTypeChooserSheet: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
+                Text(String(localized: "Choose a Database"))
                     .font(.headline)
-                Text(verbatim: subtitle)
+                Text(String(localized: "Pick the type of database you want to connect to."))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
 
             Spacer()
 
-            // The field editor eats arrows before onMoveCommand sees them, so the delegate hands them over.
-            // onSubmit stays unwired: Return already reaches the commit button's .defaultAction.
+            /// Arrow keys are handed over by the search field's own `NSSearchFieldDelegate`, which
+            /// is the only route: a focused field editor consumes them as `doCommandBySelector:`
+            /// before `onMoveCommand` or `onKeyPress` can see them, and `searchFocused` is
+            /// macOS 15. `onSubmit` stays unwired, or Return would commit through both the field
+            /// editor and Continue's `.defaultAction`.
             NativeSearchField(
                 text: $model.searchText,
                 placeholder: String(localized: "Search"),
                 onMoveUp: { model.moveHighlight(by: -1) },
                 onMoveDown: { model.moveHighlight(by: 1) },
-                focusOnAppear: true,
                 accessibilityIdentifier: "database-type-chooser-search"
             )
             .frame(width: 180)
@@ -110,16 +76,9 @@ struct DatabaseTypeChooserSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollViewReader { proxy in
-                // The category is an untagged row rather than a section header: a header pins to the top as a
-                // translucent bar, and the rows scrolling under it smeared through.
                 List(selection: $model.highlightedType) {
                     ForEach(model.groupedTypes, id: \.category) { section in
                         Section {
-                            Text(verbatim: section.category.displayName)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .accessibilityAddTraits(.isHeader)
-                                .listRowSeparator(.hidden)
                             ForEach(section.types, id: \.self) { type in
                                 DatabaseTypeChooserRow(
                                     type: type,
@@ -130,6 +89,8 @@ struct DatabaseTypeChooserSheet: View {
                                 .id(type)
                                 .listRowSeparator(.hidden)
                             }
+                        } header: {
+                            Text(section.category.displayName)
                         }
                     }
                 }
@@ -137,7 +98,7 @@ struct DatabaseTypeChooserSheet: View {
                 .contextMenu(forSelectionType: DatabaseType.self) { _ in
                     EmptyView()
                 } primaryAction: { selection in
-                    if let type = selection.first, purpose == .newConnection || type != initialType { commit(type) }
+                    if let type = selection.first { commit(type) }
                 }
                 .onAppear {
                     if let initialType {
@@ -172,14 +133,14 @@ struct DatabaseTypeChooserSheet: View {
             }
             .keyboardShortcut(.cancelAction)
 
-            Button(commitTitle) {
-                if canCommit, let type = model.highlightedType {
+            Button(String(localized: "Continue")) {
+                if let type = model.highlightedType {
                     commit(type)
                 }
             }
             .keyboardShortcut(.defaultAction)
             .buttonStyle(.borderedProminent)
-            .disabled(!canCommit)
+            .disabled(model.highlightedType == nil)
         }
         .padding(20)
     }
@@ -197,7 +158,12 @@ internal struct DatabaseTypeChooserRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ConnectionTile(type: type, identityColor: nil, size: 28)
+            /// Hidden here because `Image(decorative:)` cannot cover the SF Symbol `iconImage` may return.
+            type.iconImage
+                .renderingMode(.template)
+                .selectionAwareTint(type.themeColor)
+                .frame(width: 26, height: 26)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(type.rawValue)
@@ -215,7 +181,6 @@ internal struct DatabaseTypeChooserRow: View {
             if isCurrent {
                 Image(systemName: "checkmark")
                     .selectionAwareTint(Color.accentColor)
-                    .accessibilityLabel(Text("Current type"))
             }
 
             if shouldShowNotInstalledBadge {
@@ -224,7 +189,6 @@ internal struct DatabaseTypeChooserRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var shouldShowNotInstalledBadge: Bool {

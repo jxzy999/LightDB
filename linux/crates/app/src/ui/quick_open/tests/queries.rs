@@ -29,12 +29,12 @@ pub(super) fn history(tasks: &Tasks) -> (tempfile::TempDir, HistoryService, Quer
     (root, history, store)
 }
 
-fn save(tasks: &Tasks, history: &HistoryService, connection: Uuid, name: &str, sql: &str) -> Uuid {
-    let saved = history.saved().unwrap().saved_queries();
+fn save(tasks: &Tasks, history: &QueryHistory, connection: Uuid, name: &str, sql: &str) -> i64 {
+    let saved = history.saved_queries();
     let query = NewSavedQuery {
         name: name.into(),
         query: sql.into(),
-        connection_id: Some(connection),
+        connection_id: connection,
         connection_name: "Test".into(),
     };
     finish_on_main(WAIT, tasks.spawn_task(async move { saved.save(query).await }))
@@ -44,12 +44,7 @@ fn save(tasks: &Tasks, history: &HistoryService, connection: Uuid, name: &str, s
         .id
 }
 
-// The catalog's outcome arrives on its own watch, in any order with the history's replies.
 fn ready(dialog: &QuickOpen) {
-    wait_until(WAIT, || !dialog.loading() && dialog.current()).unwrap();
-}
-
-fn queries_ready(dialog: &QuickOpen) {
     wait_until(WAIT, || {
         !dialog.imp().requests.borrow().is_pending(Request::Queries)
             && !dialog.imp().requests.borrow().is_pending(Request::Past)
@@ -62,16 +57,16 @@ fn queries_ready(dialog: &QuickOpen) {
 fn saved_queries_work_when_the_catalog_fails_and_only_for_their_connection() {
     adw::init().unwrap();
     let runtime = test_runtime();
-    let (_root, history, _store) = history(&runtime.tasks());
+    let (_root, history, store) = history(&runtime.tasks());
     let connection = Uuid::new_v4();
     save(
         &runtime.tasks(),
-        &history,
+        &store,
         connection,
         "My orders",
         "SELECT 1;\nSELECT 2;",
     );
-    save(&runtime.tasks(), &history, Uuid::new_v4(), "Other orders", "SELECT 3");
+    save(&runtime.tasks(), &store, Uuid::new_v4(), "Other orders", "SELECT 3");
     let mut script = ConnectionScript::default();
     script.list_objects.always(FakeReply::err(DriverError::Cancelled));
     let fake = FakeSession::start(script, [], runtime.tasks());
@@ -90,51 +85,21 @@ fn saved_queries_work_when_the_catalog_fails_and_only_for_their_connection() {
 }
 
 #[gtk4::test]
-fn a_late_catalog_failure_keeps_the_saved_queries_usable() {
-    adw::init().unwrap();
-    let runtime = test_runtime();
-    let (_root, history, _store) = history(&runtime.tasks());
-    let connection = Uuid::new_v4();
-    save(&runtime.tasks(), &history, connection, "Orders", "SELECT 1");
-    let release = tokio_util::sync::CancellationToken::new();
-    let mut script = ConnectionScript::default();
-    script.list_objects.always(FakeReply::UntilReleased {
-        release: release.clone(),
-        outcome: Err(DriverError::Cancelled),
-    });
-    let fake = FakeSession::start(script, [], runtime.tasks());
-    let chosen = Rc::new(RefCell::new(Vec::new()));
-    let sink = chosen.clone();
-    let dialog = QuickOpen::new(fake.session, runtime.tasks(), move |pick| sink.borrow_mut().push(pick));
-    dialog.include_queries(history, connection);
-    queries_ready(&dialog);
-    let widgets = dialog.imp().widgets.get().unwrap();
-    assert!(!widgets.banner.is_revealed());
-    release.cancel();
-    ready(&dialog);
-    assert!(widgets.banner.is_revealed());
-    assert_eq!(dialog.selected().unwrap().name(), "Orders");
-    dialog.activate(false);
-    wait_until(WAIT, || !chosen.borrow().is_empty()).unwrap();
-    assert_eq!(chosen.borrow()[0], Pick::Query("SELECT 1".into()));
-}
-
-#[gtk4::test]
 fn choosing_a_saved_query_reads_its_current_sql() {
     adw::init().unwrap();
     let runtime = test_runtime();
-    let (_root, history, _store) = history(&runtime.tasks());
+    let (_root, history, store) = history(&runtime.tasks());
     let connection = Uuid::new_v4();
-    save(&runtime.tasks(), &history, connection, "Orders", "SELECT 1");
+    save(&runtime.tasks(), &store, connection, "Orders", "SELECT 1");
     let mut script = ConnectionScript::default();
     script.list_objects.always(FakeReply::ok(vec![]));
     let fake = FakeSession::start(script, [], runtime.tasks());
     let chosen = Rc::new(RefCell::new(Vec::new()));
     let sink = chosen.clone();
     let dialog = QuickOpen::new(fake.session, runtime.tasks(), move |pick| sink.borrow_mut().push(pick));
-    dialog.include_queries(history.clone(), connection);
+    dialog.include_queries(history, connection);
     ready(&dialog);
-    save(&runtime.tasks(), &history, connection, "Orders", "SELECT 42");
+    save(&runtime.tasks(), &store, connection, "Orders", "SELECT 42");
     dialog.activate(false);
     wait_until(WAIT, || !chosen.borrow().is_empty()).unwrap();
     assert_eq!(chosen.borrow()[0], Pick::Query("SELECT 42".into()));
@@ -144,9 +109,9 @@ fn choosing_a_saved_query_reads_its_current_sql() {
 fn closing_during_query_lookup_discards_the_reply() {
     adw::init().unwrap();
     let runtime = test_runtime();
-    let (_root, history, _store) = history(&runtime.tasks());
+    let (_root, history, store) = history(&runtime.tasks());
     let connection = Uuid::new_v4();
-    save(&runtime.tasks(), &history, connection, "Orders", "SELECT 42");
+    save(&runtime.tasks(), &store, connection, "Orders", "SELECT 42");
     let mut script = ConnectionScript::default();
     script.list_objects.always(FakeReply::ok(vec![]));
     let fake = FakeSession::start(script, [], runtime.tasks());
@@ -208,9 +173,9 @@ fn a_successful_catalog_refresh_keeps_a_saved_query_error_visible() {
 fn saved_queries_arrive_before_the_catalog_and_survive_its_commit() {
     adw::init().unwrap();
     let runtime = test_runtime();
-    let (_root, history, _store) = history(&runtime.tasks());
+    let (_root, history, store) = history(&runtime.tasks());
     let connection = Uuid::new_v4();
-    save(&runtime.tasks(), &history, connection, "Saved orders", "SELECT 1");
+    save(&runtime.tasks(), &store, connection, "Saved orders", "SELECT 1");
     let release = tokio_util::sync::CancellationToken::new();
     let mut script = ConnectionScript::default();
     script.list_objects.always(FakeReply::UntilReleased {
@@ -220,7 +185,7 @@ fn saved_queries_arrive_before_the_catalog_and_survive_its_commit() {
     let fake = FakeSession::start(script, [], runtime.tasks());
     let dialog = QuickOpen::new(fake.session, runtime.tasks(), |_| {});
     dialog.include_queries(history, connection);
-    queries_ready(&dialog);
+    ready(&dialog);
     assert_eq!(dialog.selected().unwrap().name(), "Saved orders");
     assert!(dialog.imp().generation.get().is_none());
     release.cancel();
@@ -234,18 +199,18 @@ fn saved_queries_arrive_before_the_catalog_and_survive_its_commit() {
 fn a_deleted_saved_query_reports_an_error_without_opening_sql() {
     adw::init().unwrap();
     let runtime = test_runtime();
-    let (_root, history, _store) = history(&runtime.tasks());
+    let (_root, history, store) = history(&runtime.tasks());
     let connection = Uuid::new_v4();
-    let id = save(&runtime.tasks(), &history, connection, "Orders", "SELECT 1");
+    let id = save(&runtime.tasks(), &store, connection, "Orders", "SELECT 1");
     let mut script = ConnectionScript::default();
     script.list_objects.always(FakeReply::ok(vec![]));
     let fake = FakeSession::start(script, [], runtime.tasks());
     let chosen = Rc::new(RefCell::new(Vec::new()));
     let sink = chosen.clone();
     let dialog = QuickOpen::new(fake.session, runtime.tasks(), move |pick| sink.borrow_mut().push(pick));
-    dialog.include_queries(history.clone(), connection);
+    dialog.include_queries(history, connection);
     ready(&dialog);
-    let saved = history.saved().unwrap().saved_queries();
+    let saved = store.saved_queries();
     finish_on_main(WAIT, runtime.tasks().spawn_task(async move { saved.delete(id).await }))
         .unwrap()
         .unwrap()
@@ -276,7 +241,7 @@ fn an_empty_query_source_does_not_report_no_matches_while_the_catalog_loads() {
     let fake = FakeSession::start(script, [], runtime.tasks());
     let dialog = QuickOpen::new(fake.session, runtime.tasks(), |_| {});
     dialog.include_queries(history, Uuid::new_v4());
-    queries_ready(&dialog);
+    ready(&dialog);
     let widgets = dialog.imp().widgets.get().unwrap();
     assert_eq!(widgets.status.title(), "Loading Results");
     release.cancel();

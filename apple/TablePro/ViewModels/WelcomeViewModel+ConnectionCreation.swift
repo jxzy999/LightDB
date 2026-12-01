@@ -4,8 +4,6 @@
 //
 
 import Foundation
-import TableProConnectionLibrary
-import TableProImport
 
 extension WelcomeViewModel {
     func handle(_ request: WelcomeRequest) {
@@ -13,9 +11,8 @@ extension WelcomeViewModel {
         case .chooseDatabaseType(let payload):
             databaseTypeChooser = payload
         case .exportConnections:
-            let listed = scopedLibrary.connections
-            guard !listed.isEmpty else { return }
-            exportConnections(listed)
+            guard !connections.isEmpty else { return }
+            exportConnections(connections)
         case .importConnections:
             importConnectionsFromFile()
         case .importFromApp:
@@ -26,14 +23,8 @@ extension WelcomeViewModel {
             urlImportPresented = true
         case .openProjectFolder:
             openProjectFolder()
-        case .importHandoff(let handoff):
-            handOff(handoff)
-        case .newProject:
-            activeSheet = .newProject
-        case .manageProjects:
-            activeSheet = .manageProjects
-        case .resolveTeamLibraryConflicts:
-            presentTeamLibraryConflicts()
+        case .showWelcomeSheet:
+            showWelcomeSheet()
         }
     }
 

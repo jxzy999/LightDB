@@ -16,8 +16,7 @@ final package class Atomic<T> {
         self.wrappedValue = wrappedValue
     }
 
-    @discardableResult
-    func mutate<R>(_ handler: (inout T) -> R) -> R {
+    func mutate(_ handler: (inout T) -> Void) {
         lock.withLock {
             handler(&wrappedValue)
         }

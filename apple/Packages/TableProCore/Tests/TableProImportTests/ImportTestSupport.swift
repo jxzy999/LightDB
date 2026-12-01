@@ -64,8 +64,7 @@ enum ImportFixtures {
         credentialProfiles: [BundleCredentialProfile] = [],
         credentials: [BundleRef: ExportableCredentials] = [:],
         queryFolders: [BundleQueryFolder] = [],
-        savedQueries: [BundleSavedQuery] = [],
-        projects: [BundleProject] = []
+        savedQueries: [BundleSavedQuery] = []
     ) throws -> ConnectionBundle {
         try ConnectionBundle(
             appVersion: "Tests",
@@ -75,8 +74,7 @@ enum ImportFixtures {
             credentialProfiles: credentialProfiles,
             credentials: credentials,
             queryFolders: queryFolders,
-            savedQueries: savedQueries,
-            projects: projects
+            savedQueries: savedQueries
         )
     }
 

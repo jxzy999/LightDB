@@ -53,6 +53,9 @@ public sealed record AppSettings
     // As macOS offers them, in seconds: 5, 10, 20 or 30 seconds, or 1, 2, 5 or 10 minutes.
     public static IReadOnlyList<int> NotifyAfterChoices { get; } = [5, 10, 20, 30, 60, 120, 300, 600];
 
+    // The Linux app's default, so a key is all a new user needs.
+    public const string DefaultAnthropicModel = "claude-opus-5-5";
+
     public const string DefaultCompatibleAddress = "http://localhost:11434/v1";
 
     // The MCP server's, as the other apps listen on: McpServer.DefaultPort.
@@ -63,8 +66,7 @@ public sealed record AppSettings
 
     public AppTheme Theme { get; set; } = AppTheme.System;
 
-    // Settings > Notifications' Show notifications: a query that ran at least NotifyAfterSeconds and finished where the
-    // user is not looking, and another device asking for the account's keys while the app is away, post one.
+    // A query that ran at least NotifyAfterSeconds and finished where the user is not looking posts a notification.
     public bool NotifyLongWork { get; set; } = true;
 
     public int NotifyAfterSeconds { get; set; } = DefaultNotifyAfterSeconds;
@@ -84,16 +86,6 @@ public sealed record AppSettings
 
     // Vim's modes and keys in the SQL editor, off as on macOS.
     public bool VimMode { get; set; }
-
-    // A preset id from the core's keymaps.json; null keeps TablePro's own keys.
-    public string? ShortcutPreset { get; set; }
-
-    // Per-command key customs laid over the preset: action -> chord text like "ctrl+alt+r", "" for a removed binding
-    // (windows/docs/decisions/0028). Normalized drops unknown or unbindable entries.
-    public ShortcutOverrideMap ShortcutOverrides { get; set; } = new();
-
-    // Kept on this device only, so another device with an empty library still shows the guide (core 0057).
-    public bool SetupGuideSeen { get; set; }
 
     // A color scheme's id; null keeps the editor's default colors.
     public string? EditorLightScheme { get; set; }
@@ -134,8 +126,7 @@ public sealed record AppSettings
     // Who answers the AI assistant; null while it is off, which is how it starts, so nothing is sent anywhere.
     public AiProvider? AiProvider { get; set; }
 
-    // Empty until first use, when WithDefaultModel takes the model catalog's default.
-    public string AnthropicModel { get; set; } = string.Empty;
+    public string AnthropicModel { get; set; } = DefaultAnthropicModel;
 
     public string OpenAIModel { get; set; } = string.Empty;
 
@@ -149,9 +140,6 @@ public sealed record AppSettings
 
     public int McpServerPort { get; set; } = DefaultMcpServerPort;
 
-    // The project the Connections page shows, on this PC only; null, and an id no project holds, show all connections.
-    public Guid? ActiveProjectId { get; set; }
-
     // The channel Settings chose; null follows the App Installer file the app was installed from.
     public UpdateChannel? UpdateChannel { get; set; }
 
@@ -163,19 +151,10 @@ public sealed record AppSettings
 
     public DateOnly? LastUsageDay { get; set; }
 
-    // The day the license ask last showed, null until it does; the previous release reads only this one.
+    // The day the license ask last showed, and how it was answered, null until it is.
     public DateOnly? LicenseAskDay { get; set; }
 
-    // Every day it showed within the core's yearly cap, oldest first, and the usage days counted at the last.
-    public LicenseAskDayList LicenseAskDays { get; set; } = new();
-
-    public int UsageDaysAtLastAsk { get; set; }
-
-    // Queries that finished without an error, which the first ask waits for.
-    public int CompletedQueries { get; set; }
-
-    // Off until the person uploads this PC's data to TablePro Sync.
-    public SyncSettings Sync { get; set; } = new();
+    public LicenseAskAnswer? LicenseAskAnswer { get; set; }
 
     // What the chosen provider's requests take, or null while the assistant is off.
     [JsonIgnore]
@@ -200,19 +179,6 @@ public sealed record AppSettings
         _ => this with { CompatibleModel = model },
     };
 
-    // The chosen provider's empty model takes the catalog's default, so a later catalog never moves a user off the
-    // model they started on; a model already saved stays.
-    public AppSettings WithDefaultModel(Func<AiProvider, string?> catalogDefault)
-    {
-        ArgumentNullException.ThrowIfNull(catalogDefault);
-        if (AiProvider is not { } provider || !string.IsNullOrWhiteSpace(ModelOf(provider)))
-        {
-            return this;
-        }
-
-        return catalogDefault(provider) is { Length: > 0 } model ? WithModel(provider, model) : this;
-    }
-
     public AppSettings Normalized() => this with
     {
         Theme = Enum.IsDefined(Theme) ? Theme : AppTheme.System,
@@ -220,8 +186,6 @@ public sealed record AppSettings
         EditorFontFamily = string.IsNullOrWhiteSpace(EditorFontFamily) ? null : EditorFontFamily.Trim(),
         EditorLightScheme = string.IsNullOrWhiteSpace(EditorLightScheme) ? null : EditorLightScheme.Trim(),
         EditorDarkScheme = string.IsNullOrWhiteSpace(EditorDarkScheme) ? null : EditorDarkScheme.Trim(),
-        ShortcutPreset = string.IsNullOrWhiteSpace(ShortcutPreset) ? null : ShortcutPreset.Trim(),
-        ShortcutOverrides = Keymap.NormalizeOverrides(ShortcutOverrides ?? new ShortcutOverrideMap()),
         GridFontFamily = string.IsNullOrWhiteSpace(GridFontFamily) ? null : GridFontFamily.Trim(),
         GridFontSize = double.IsFinite(GridFontSize) ? Math.Clamp(GridFontSize, 8, 36) : DefaultGridFontSize,
         NullDisplay = string.IsNullOrEmpty(NullDisplay)
@@ -246,10 +210,7 @@ public sealed record AppSettings
         UpdateChannel = UpdateChannel is { } channel && Enum.IsDefined(channel) ? channel : null,
         LastLaunchedVersion = ReleaseVersions.TryParse(LastLaunchedVersion, out var launched) ? launched.ToString() : null,
         UsageDays = Math.Max(0, UsageDays),
-        LicenseAskDays = LicenseAskDays ?? new LicenseAskDayList(),
-        UsageDaysAtLastAsk = Math.Max(0, UsageDaysAtLastAsk),
-        CompletedQueries = Math.Max(0, CompletedQueries),
-        Sync = (Sync ?? new SyncSettings()).Normalized(),
+        LicenseAskAnswer = LicenseAskAnswer is { } answer && Enum.IsDefined(answer) ? answer : null,
     };
 }
 
@@ -279,8 +240,6 @@ public sealed class SettingsStore(string path)
 [JsonSerializable(typeof(SessionState))]
 [JsonSerializable(typeof(TableFilterFile))]
 [JsonSerializable(typeof(ColumnLayoutFile))]
-[JsonSerializable(typeof(LocalUseApprovalFile))]
-[JsonSerializable(typeof(SettingsKept))]
 internal sealed partial class ModelJson : JsonSerializerContext;
 
 internal static class JsonFile

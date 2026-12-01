@@ -8,7 +8,7 @@
 
 import Foundation
 
-nonisolated enum DuckDBPositionParser {
+enum DuckDBPositionParser {
     struct Position: Equatable {
         let catalog: String?
         let schema: String?
@@ -39,6 +39,6 @@ nonisolated enum DuckDBPositionParser {
     }
 }
 
-nonisolated private extension String {
+private extension String {
     var nilIfEmptyPosition: String? { isEmpty ? nil : self }
 }

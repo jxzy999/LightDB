@@ -18,11 +18,9 @@ extension DatabaseManager {
     // `ownsAttempt` is asked with nothing suspending before the tunnel is created: tunnels are keyed by
     // connection, and creating one closes whatever a newer attempt opened under the same id.
     // `pinnedSSHRoute` is the route an open session dialed: a linked profile moved since then is refused, not followed.
-    // `approvedSSHChain` is what `LocalCredentialConsent.check` approved for a shared row, the only chain it dials.
     internal func buildEffectiveConnection(
         for original: DatabaseConnection,
         sshPasswordOverride: String? = nil,
-        approvedSSHChain: ResolvedSSHChain? = nil,
         pinnedSSHRoute: ConnectionDestination.Tunnel? = nil,
         deadline: ConnectionDeadline,
         ownsAttempt: () -> Bool = { true }
@@ -63,14 +61,12 @@ extension DatabaseManager {
             return try await buildRemoteFileEffectiveConnection(
                 for: connection,
                 sshPasswordOverride: sshPasswordOverride,
-                approvedSSHChain: approvedSSHChain,
                 deadline: deadline
             )
         case .remoteDatabaseSession:
             return try await buildRemoteSQLiteEffectiveConnection(
                 for: connection,
                 sshPasswordOverride: sshPasswordOverride,
-                approvedSSHChain: approvedSSHChain,
                 deadline: deadline
             )
         case .ssh, .none:
@@ -81,33 +77,44 @@ extension DatabaseManager {
         // The stored flag alone is not enough: a driver that dials no forwarded port goes around the tunnel.
         guard enabledKinds.first == .ssh, sshConfig.enabled else { return connection }
 
-        if case .disabled = connection.sshTunnelMode { return connection }
-        return try await openSSHTunnel(
-            for: connection,
-            sshPasswordOverride: sshPasswordOverride,
-            approvedSSHChain: approvedSSHChain,
-            deadline: deadline,
-            ownsAttempt: ownsAttempt
-        )
-    }
+        let storedSshPassword: String?
+        let keyPassphrase: String?
+        let totpSecret: String?
 
-    private func openSSHTunnel(
-        for connection: DatabaseConnection,
-        sshPasswordOverride: String?,
-        approvedSSHChain: ResolvedSSHChain?,
-        deadline: ConnectionDeadline,
-        ownsAttempt: () -> Bool
-    ) async throws -> DatabaseConnection {
-        let credentials = await sshCredentials(for: connection, passwordOverride: sshPasswordOverride)
-        let chain = try await sshChain(for: connection, approved: approvedSSHChain)
+        switch connection.sshTunnelMode {
+        case .disabled:
+            return connection
+        case .profile(let profileId, _):
+            storedSshPassword = SSHProfileStorage.shared.loadSSHPassword(for: profileId)
+            keyPassphrase = SSHProfileStorage.shared.loadKeyPassphrase(for: profileId)
+            totpSecret = SSHProfileStorage.shared.loadTOTPSecret(for: profileId)
+        case .inline:
+            storedSshPassword = connectionStorage.loadSSHPassword(for: connection.id)
+            keyPassphrase = connectionStorage.loadKeyPassphrase(for: connection.id)
+            totpSecret = connectionStorage.loadTOTPSecret(for: connection.id)
+        }
+
+        let sshPassword = sshPasswordOverride ?? storedSshPassword
         let destination = connection.sshForwardDestination
 
         guard ownsAttempt() else { throw CancellationError() }
         let tunnelPort = try await SSHTunnelManager.shared.createTunnel(
             connectionId: connection.id,
-            chain: chain,
-            credentials: credentials,
+            sshHost: sshConfig.host,
+            sshPort: sshConfig.port,
+            sshUsername: sshConfig.username,
+            authMethod: sshConfig.authMethod,
+            privateKeyPath: sshConfig.privateKeyPath,
+            keyPassphrase: keyPassphrase,
+            sshPassword: sshPassword,
+            agentSocketPath: sshConfig.agentSocketPath,
             destination: destination,
+            jumpHosts: sshConfig.jumpHosts,
+            totpMode: sshConfig.totpMode,
+            totpSecret: totpSecret,
+            totpAlgorithm: sshConfig.totpAlgorithm,
+            totpDigits: sshConfig.totpDigits,
+            totpPeriod: sshConfig.totpPeriod,
             deadline: deadline
         )
         if let dialed = await SSHTunnelManager.shared.dialedRoute(connectionId: connection.id) {
@@ -121,21 +128,6 @@ extension DatabaseManager {
             localPort: tunnelPort,
             forwardsToUnixSocket: destination.isUnixSocket
         )
-    }
-
-    // A shared row dials the chain its approval read, and only while its SSH profile still gives the configuration that
-    // chain came from. Called after the SSH secrets are read, which suspends: a profile edited meanwhile may have handed
-    // over its new secrets, and they must never reach the server nobody approved. Any other row reads `~/.ssh/config`.
-    internal func sshChain(
-        for connection: DatabaseConnection,
-        approved: ResolvedSSHChain?
-    ) async throws -> ResolvedSSHChain {
-        guard connection.isSharedRow else { return await ResolvedSSHChain.current(connection.resolvedSSHConfig) }
-        let current = SSHProfileStorage.shared.refreshingLinkedProfile(connection).resolvedSSHConfig
-        guard let approved, approved.config == connection.resolvedSSHConfig, approved.config == current else {
-            throw LocalCredentialConsentError.needsPerson
-        }
-        return approved
     }
 
     internal func routedThroughLinkedProfile(

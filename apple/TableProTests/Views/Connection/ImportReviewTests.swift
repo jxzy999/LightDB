@@ -287,9 +287,7 @@ private final class RecordingLibraryStore: ImportLibraryStore {
         Set(written.map(\.planned.id))
     }
 
-    func writeCredentials(_ credentials: ExportableCredentials, connectionId: UUID) -> CredentialWriteResult {
-        .allKept
-    }
+    func writeCredentials(_ credentials: ExportableCredentials, connectionId: UUID) {}
 }
 
 private actor RecordingSavedQueryStore: SavedQueryImportStore {

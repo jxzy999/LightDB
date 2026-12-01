@@ -11,8 +11,7 @@ import TableProPluginKit
 struct QueryResult {
     let columns: [String]
     let columnTypes: [ColumnType]
-    // Mutable so a fold can cut the trailing columns off each row in place.
-    var rows: [[PluginCellValue]]
+    let rows: [[PluginCellValue]]
     let rowsAffected: Int
     let executionTime: TimeInterval
     let error: DatabaseError?

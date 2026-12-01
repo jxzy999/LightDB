@@ -7,9 +7,9 @@ public enum CLIServerClientError: Error, Sendable, Equatable {
 }
 
 public enum CLIRevocation: Sendable, Equatable {
-    // Also an answer for a token TablePro no longer knows (RFC 7009, section 2.2).
+    // Also an answer for a token LightDB no longer knows (RFC 7009, section 2.2).
     case revoked
-    // HTTP 503 (RFC 7009, section 2.2.1): the token still works at TablePro.
+    // HTTP 503 (RFC 7009, section 2.2.1): the token still works at LightDB.
     case unavailable
     case refused(String)
 }
@@ -91,7 +91,7 @@ public struct CLIServerClient: Sendable {
             }
             throw CLIFailure.fromRpcError(code: failure.error.code, message: failure.error.message)
         case .request, .notification:
-            throw CLIFailure(.failure, "TablePro answered with something that is not a response.")
+            throw CLIFailure(.failure, "LightDB answered with something that is not a response.")
         }
     }
 
@@ -104,7 +104,7 @@ public struct CLIServerClient: Sendable {
             return structured
         }
         guard let text, let decoded = try? JSONDecoder().decode(JsonValue.self, from: Data(text.utf8)) else {
-            throw CLIFailure(.failure, "TablePro returned a result this command cannot read.")
+            throw CLIFailure(.failure, "LightDB returned a result this command cannot read.")
         }
         return decoded
     }
@@ -119,7 +119,7 @@ public struct CLIServerClient: Sendable {
                     return message
                 }
             }
-            throw CLIFailure(.failure, "TablePro closed the stream before it answered.")
+            throw CLIFailure(.failure, "LightDB closed the stream before it answered.")
         }
         if let message = try? JsonRpcCodec.decode(data) {
             return message
@@ -127,7 +127,7 @@ public struct CLIServerClient: Sendable {
         if response.status == 401 {
             throw CLIServerClientError.tokenRejected("HTTP 401")
         }
-        throw CLIFailure(.failure, "TablePro's MCP server answered HTTP \(response.status).")
+        throw CLIFailure(.failure, "LightDB's MCP server answered HTTP \(response.status).")
     }
 
     private static func answers(_ message: JsonRpcMessage, requestId: JsonRpcId) -> Bool {
@@ -153,7 +153,7 @@ public struct CLIServerClient: Sendable {
         let body = try? JSONDecoder().decode(JsonValue.self, from: data)
         guard response.status == 200, let token = body?["token"]?.stringValue, !token.isEmpty else {
             let detail = body?["error"]?.stringValue ?? "HTTP \(response.status)"
-            throw CLIFailure(.refused, "TablePro did not hand over a token: \(detail).")
+            throw CLIFailure(.refused, "LightDB did not hand over a token: \(detail).")
         }
         return token
     }
@@ -183,9 +183,9 @@ public struct CLIServerClient: Sendable {
         } catch MCPSocketHttpError.peerChanged {
             throw CLIFailure.peerChanged
         } catch MCPSocketHttpError.timedOut {
-            throw CLIFailure(.timedOut, "TablePro did not answer in time.")
+            throw CLIFailure(.timedOut, "LightDB did not answer in time.")
         } catch {
-            throw CLIFailure(.failure, "TablePro's MCP server is not reachable: \(error.localizedDescription)")
+            throw CLIFailure(.failure, "LightDB's MCP server is not reachable: \(error.localizedDescription)")
         }
     }
 }

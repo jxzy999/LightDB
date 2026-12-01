@@ -1,5 +1,4 @@
 mod account_page;
-mod account_server;
 pub(crate) mod account_view;
 mod ai_page;
 mod data_browser_group;
@@ -55,7 +54,6 @@ impl PreferencesDialog {
         ai: AiService,
         account: AccountHandle,
         telemetry: crate::services::telemetry::Telemetry,
-        policy: tokio::sync::watch::Receiver<tablepro_account::ManagedPolicy>,
     ) -> Self {
         let dialog: Self = glib::Object::new();
         let imp = dialog.imp();
@@ -65,12 +63,18 @@ impl PreferencesDialog {
             storage,
             history,
             tasks,
-            revealer,
+            revealer.clone(),
             telemetry.has_project_key(),
-            policy,
         );
         imp.grid_page.bind(settings);
-        imp.editor_page.bind(settings);
+        imp.editor_page.bind(
+            settings,
+            editor_page::SnippetsFolder {
+                folder: storage.paths().snippets_dir(),
+                tasks: tasks.clone(),
+                opener: revealer,
+            },
+        );
         imp.mcp_page.bind(settings, mcp);
         imp.ai_page.bind(ai);
         imp.account_page.bind(account, tasks.clone(), telemetry.clone());
@@ -82,6 +86,12 @@ impl PreferencesDialog {
         });
         let shown_in = dialog.downgrade();
         imp.general_page.history_group().connect_toast(move |_, toast| {
+            if let Some(dialog) = shown_in.upgrade() {
+                dialog.add_toast(toast.clone());
+            }
+        });
+        let shown_in = dialog.downgrade();
+        imp.editor_page.connect_toast(move |_, toast| {
             if let Some(dialog) = shown_in.upgrade() {
                 dialog.add_toast(toast.clone());
             }
@@ -151,7 +161,6 @@ mod tests {
             AiService::new(settings.get().clone(), tasks.clone(), None),
             crate::services::account_service::AccountService::signed_out().handle(),
             crate::services::telemetry::Telemetry::default(),
-            tokio::sync::watch::channel(tablepro_account::ManagedPolicy::default()).1,
         )
     }
 
@@ -352,15 +361,13 @@ mod tests {
 
     fn record_one(runtime: &crate::runtime::AppRuntime, history: &tablepro_storage::QueryHistory) {
         let entry = tablepro_storage::query_history::NewEntry {
-            record_id: uuid::Uuid::new_v4(),
             query: "SELECT 1".to_owned(),
             driver_id: "postgres".to_owned(),
             connection_id: uuid::Uuid::new_v4(),
             connection_name: "local".to_owned(),
             executed_at: std::time::SystemTime::now(),
-            duration_us: Some(1),
+            duration_ms: Some(1),
             rows_affected: Some(0),
-            details: Default::default(),
             outcome: tablepro_storage::query_history::Outcome::Success,
         };
         block_on(runtime, history.record(entry)).expect("record");

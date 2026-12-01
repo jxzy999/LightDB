@@ -39,7 +39,6 @@ enum ERDiagramNodeRenderer {
         rect: CGRect,
         isSelected: Bool,
         clusterColor: NSColor?,
-        relationshipRows: [CatalogName: ERRelationshipEmphasis] = [:],
         palette: ERDiagramPalette,
         on canvas: some ERDiagramCanvas
     ) {
@@ -96,37 +95,28 @@ enum ERDiagramNodeRenderer {
         canvas.stroke(divider, color: palette.rule, lineWidth: 0.5, rounded: false)
 
         canvas.clip(to: body) {
-            drawColumns(
-                node: node, rect: rect, relationshipRows: relationshipRows, scale: scale, palette: palette, on: canvas
-            )
+            drawColumns(node: node, rect: rect, dividerY: dividerY, scale: scale, palette: palette, on: canvas)
         }
     }
 
     private static func drawColumns(
         node: ERTableNode,
         rect: CGRect,
-        relationshipRows: [CatalogName: ERRelationshipEmphasis],
+        dividerY: CGFloat,
         scale: CGFloat,
         palette: ERDiagramPalette,
         on canvas: some ERDiagramCanvas
     ) {
+        let rowHeight = ERDiagramLayout.columnRowHeight
         let nameFont = columnNameFont(scale: scale)
         let typeFont = columnTypeFont(scale: scale)
 
         for (index, column) in node.displayColumns.enumerated() {
-            let row = ERDiagramLayout.rowRect(at: index, in: rect)
-            let rowY = row.midY
+            let rowY = dividerY + CGFloat(index) * rowHeight + rowHeight / 2
 
             if let fill = stagedFill(column.stagedEdit, palette: palette) {
+                let row = CGRect(x: rect.minX, y: dividerY + CGFloat(index) * rowHeight, width: rect.width, height: rowHeight)
                 canvas.fill(CGPath(rect: row, transform: nil), color: fill)
-            }
-            switch relationshipRows[CatalogName(column.name)] {
-            case .selected:
-                canvas.fill(CGPath(rect: row, transform: nil), color: palette.selectedRelationshipRow)
-            case .hovered:
-                canvas.fill(CGPath(rect: row, transform: nil), color: palette.hoveredRelationshipRow)
-            case nil:
-                break
             }
 
             if column.isPrimaryKey {
@@ -208,11 +198,6 @@ enum ERDiagramNodeRenderer {
             typeFloor: typeFloor
         )
     }
-}
-
-enum ERRelationshipEmphasis: Equatable {
-    case hovered
-    case selected
 }
 
 // Neither width exceeds its text's own width, and the two plus the gap never exceed the room.

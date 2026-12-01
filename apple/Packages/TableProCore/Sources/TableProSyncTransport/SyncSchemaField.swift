@@ -43,18 +43,16 @@ public struct SyncRecordFields<Field: SyncSchemaField> {
 
     public let record: CKRecord
     private let absentValues: AbsentValueWrite
-    private let schema: SyncWritableSchema
 
-    public init(_ record: CKRecord, absentValues: AbsentValueWrite = .leave, schema: SyncWritableSchema = .production) {
+    public init(_ record: CKRecord, absentValues: AbsentValueWrite = .leave) {
         self.record = record
         self.absentValues = absentValues
-        self.schema = schema
     }
 
     public subscript(field: Field) -> Any? {
         get { record[field.key] }
         nonmutating set {
-            guard schema.writes(field) else { return }
+            guard field.isWritable else { return }
             let replacement = newValue as? any CKRecordValueProtocol
             guard !CKRecord.isEqualRecordValue(record[field.key], replacement)
                 || (replacement == nil && absentValues == .clear) else { return }
@@ -66,10 +64,9 @@ public struct SyncRecordFields<Field: SyncSchemaField> {
 public extension CKRecord {
     func fields<Field: SyncSchemaField>(
         _ type: Field.Type,
-        absentValues: SyncRecordFields<Field>.AbsentValueWrite = .leave,
-        schema: SyncWritableSchema = .production
+        absentValues: SyncRecordFields<Field>.AbsentValueWrite = .leave
     ) -> SyncRecordFields<Field> {
-        SyncRecordFields(self, absentValues: absentValues, schema: schema)
+        SyncRecordFields(self, absentValues: absentValues)
     }
 
     static func isEqualRecordValue(_ lhs: Any?, _ rhs: Any?) -> Bool {

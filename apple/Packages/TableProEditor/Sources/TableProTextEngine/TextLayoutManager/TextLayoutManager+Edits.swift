@@ -38,7 +38,7 @@ extension TextLayoutManager: NSTextStorageDelegate {
         guard processesEdits else { return }
         guard editedMask.contains(.editedCharacters) else {
             if editedMask.contains(.editedAttributes) && delta == 0 {
-                restyleLayout(for: editedRange)
+                invalidateLayoutForRange(editedRange)
             }
             return
         }

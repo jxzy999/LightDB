@@ -41,7 +41,7 @@ struct SQLTableEditAdoptionTests {
 
         func dropContainer(connectionId: UUID, database: String, schema: String?) {}
 
-        func purgeConnections(_ connectionIds: Set<UUID>) {}
+        func purgeConnections(_ connectionIds: Set<UUID>, leavesTombstones: Bool) {}
     }
 
     @MainActor
@@ -96,7 +96,7 @@ struct SQLTableEditAdoptionTests {
         let syncDefaults = try EphemeralDefaults()
         let favorites = FavoriteTablesStorage(
             userDefaults: defaults.defaults,
-            syncJournal: SyncHostJournal()
+            syncTracker: SyncChangeTracker(metadataStorage: SyncMetadataStorage(userDefaults: syncDefaults.defaults))
         )
         let store = RecordingStore()
         let adoption = CatalogEditAdoption(settingsStores: [store], favoriteTables: favorites)

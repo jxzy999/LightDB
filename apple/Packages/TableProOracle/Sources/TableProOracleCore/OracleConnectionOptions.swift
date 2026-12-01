@@ -1,6 +1,6 @@
 import Foundation
 
-public struct OracleConnectionOptions: Sendable {
+public struct OracleConnectionOptions: Sendable, Equatable {
     public enum IdentifierMode: String, Sendable, Equatable, Codable, CaseIterable {
         case service
         case sid
@@ -55,7 +55,6 @@ public struct OracleConnectionOptions: Sendable {
     public var tls: OracleTLSDescription
     public var networkEncryption: NetworkEncryption
     public var loginTimeoutSeconds: Double
-    public var listenerRedirects: OracleListenerRedirects
 
     public init(
         host: String,
@@ -69,8 +68,7 @@ public struct OracleConnectionOptions: Sendable {
         role: Role = .normal,
         tls: OracleTLSDescription = OracleTLSDescription(),
         networkEncryption: NetworkEncryption = .accepted,
-        loginTimeoutSeconds: Double = OracleConnectionOptions.defaultLoginTimeoutSeconds,
-        listenerRedirects: OracleListenerRedirects = .dialTarget
+        loginTimeoutSeconds: Double = OracleConnectionOptions.defaultLoginTimeoutSeconds
     ) {
         self.host = host
         self.port = port
@@ -84,7 +82,6 @@ public struct OracleConnectionOptions: Sendable {
         self.tls = tls
         self.networkEncryption = networkEncryption
         self.loginTimeoutSeconds = loginTimeoutSeconds
-        self.listenerRedirects = listenerRedirects
     }
 
     public var identifier: String {

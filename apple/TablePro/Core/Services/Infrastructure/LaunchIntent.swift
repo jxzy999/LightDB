@@ -1,3 +1,8 @@
+//
+//  LaunchIntent.swift
+//  TablePro
+//
+
 import Foundation
 import TableProImport
 
@@ -18,11 +23,11 @@ internal enum LaunchIntent: @unchecked Sendable {
     case openDatabaseFile(URL, DatabaseType)
     case openDataFile(URL)
     case openConnectionShare(URL)
-    case openSharedLink(token: String)
+    case openSharedFile(URL)
     case pairIntegration(PairingRequest)
     case startMCPServer
-    // nil opens the last-used pane.
-    case openSettings(SettingsLocation?)
+    /// nil opens the last-used pane.
+    case openSettings(SettingsPane?)
     case openDatabaseURL(URL)
     case installPlugin(URL)
     case reopenClosedTab(RecentlyClosedTabEntry)
@@ -42,7 +47,7 @@ internal enum LaunchIntent: @unchecked Sendable {
              .openSQLFile,
              .importConnection,
              .openConnectionShare,
-             .openSharedLink,
+             .openSharedFile,
              .pairIntegration,
              .startMCPServer,
              .openSettings,

@@ -192,12 +192,11 @@ final class LibSSH2SFTPSession: @unchecked Sendable {
     // MARK: - Lifecycle
 
     static func open(
-        chain resolvedChain: ResolvedSSHChain,
+        config: SSHConfiguration,
         credentials: SSHTunnelCredentials,
         label: String,
         deadline: ConnectionDeadline = ConnectionDeadline(configuredSeconds: nil)
     ) async throws -> LibSSH2SFTPSession {
-        let config = resolvedChain.config
         let endpoint = ConnectionTimeoutEndpoint.remoteFile("\(config.host):\(config.port ?? 22)")
         let attempt = SSHConnectionAttempt(deadline: deadline, endpoint: endpoint)
         let watchdog = attempt.startWatchdog()
@@ -208,7 +207,7 @@ final class LibSSH2SFTPSession: @unchecked Sendable {
 
         return try await withTaskCancellationHandler {
             let chain = try await LibSSH2TunnelFactory.buildAuthenticatedChain(
-                chain: resolvedChain,
+                config: config,
                 credentials: credentials,
                 queueLabel: "com.TablePro.sftp.hop.\(label)",
                 deadline: deadline,
@@ -216,13 +215,10 @@ final class LibSSH2SFTPSession: @unchecked Sendable {
             )
 
             let queue = DispatchQueue(label: "com.TablePro.sftp.\(label)", qos: .utility)
-            // The subsystem start waits on the server, so it runs off the cooperative pool like the sign-in.
-            let sftp: OpaquePointer? = try await attempt.runBlocking {
-                queue.sync {
-                    libssh2_session_set_blocking(chain.session, 1)
-                    libssh2_session_set_timeout(chain.session, max(1, deadline.remainingMilliseconds))
-                    return libssh2_sftp_init(chain.session)
-                }
+            let sftp: OpaquePointer? = queue.sync {
+                libssh2_session_set_blocking(chain.session, 1)
+                libssh2_session_set_timeout(chain.session, max(1, deadline.remainingMilliseconds))
+                return libssh2_sftp_init(chain.session)
             }
 
             do {

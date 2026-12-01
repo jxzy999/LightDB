@@ -15,27 +15,29 @@ struct GroupStorageImportPathTests {
     private let unique = UUID().uuidString
     private let pool = EphemeralDefaultsPool()
     private let defaults: UserDefaults
+    private let metadata: SyncMetadataStorage
     private let events: AppEvents
     private let storage: GroupStorage
-    private let tracker = SyncJournalRecorder()
 
     init() throws {
         defaults = try pool.make().defaults
+        metadata = SyncMetadataStorage(userDefaults: try pool.make().defaults)
         let appEvents = AppEvents()
         events = appEvents
+        let tracker = SyncChangeTracker(metadataStorage: metadata)
         let keychain = InMemoryKeychain()
         let connections = ConnectionStorage(
             fileURL: FileManager.default.temporaryDirectory
                 .appendingPathComponent("tablepro-tests")
-                .appendingPathComponent("group-import-\(unique)", isDirectory: true)
-                .appendingPathComponent("connections.json"),
+                .appendingPathComponent("group-import-\(unique).json"),
             userDefaults: defaults,
-            syncJournal: tracker.journal,
+            syncTracker: tracker,
             keychain: keychain,
             integrity: ConnectionStoreIntegrity(keySource: StoredIntegrityKeySource(store: keychain))
         )
         storage = GroupStorage(
-            syncJournal: tracker.journal,
+            userDefaults: defaults,
+            syncTracker: tracker,
             connectionStorage: connections,
             appEvents: appEvents
         )
@@ -121,13 +123,13 @@ struct GroupStorageImportPathTests {
 
         #expect(announcements == 1)
         #expect(storage.loadGroups().count == 3)
-        #expect(tracker.dirtyIds(for: .group) == Set(storage.loadGroups().map { $0.id.uuidString }))
+        #expect(metadata.dirtyIds(for: .group) == Set(storage.loadGroups().map { $0.id.uuidString }))
     }
 
     @Test("Paths that already exist write nothing")
     func existingPathsWriteNothing() throws {
         let first = try storage.ensureGroupPaths([[group("A"), group("B")]])
-        tracker.clearDirty(type: .group)
+        metadata.clearDirty(type: .group)
         var announcements = 0
         let subscription = events.connectionUpdated.sink { _ in announcements += 1 }
         defer { subscription.cancel() }
@@ -136,7 +138,7 @@ struct GroupStorageImportPathTests {
 
         #expect(again == first)
         #expect(announcements == 0)
-        #expect(tracker.dirtyIds(for: .group).isEmpty)
+        #expect(metadata.dirtyIds(for: .group).isEmpty)
     }
 
     @Test("An empty path has no group")

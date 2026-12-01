@@ -8,27 +8,6 @@ import Foundation
 import TableProConnectionLibrary
 import TableProImport
 
-// A row the list shows but never saves: a linked folder's file or a team's copy.
-internal enum WelcomeSharedConnection {
-    case linked(LinkedConnection)
-    case team(DatabaseConnection)
-
-    var name: String {
-        switch self {
-        case .linked(let linked): linked.connection.name
-        case .team(let connection): connection.name
-        }
-    }
-
-    @MainActor
-    func databaseConnection() -> DatabaseConnection {
-        switch self {
-        case .linked(let linked): linked.databaseConnection()
-        case .team(let connection): connection.sharedCopy(from: .teamLibrary)
-        }
-    }
-}
-
 internal struct WelcomeResolvedRows: Equatable {
     internal var savedConnectionIds: [UUID] = []
     internal var sharedConnectionIds: [UUID] = []
@@ -47,12 +26,14 @@ internal enum WelcomeDeleteIntent: Equatable {
 internal struct WelcomeOrganizationState: Equatable {
     internal struct ConnectionPlacement: Equatable {
         internal let groupId: UUID?
-        internal let projectId: UUID?
         internal let sortOrder: Int
         internal let isFavorite: Bool
     }
 
-    internal typealias GroupPlacement = ConnectionGroupPlacement
+    internal struct GroupPlacement: Equatable {
+        internal let parentId: UUID?
+        internal let sortOrder: Int
+    }
 
     internal var connections: [UUID: ConnectionPlacement]
     internal var groups: [UUID: GroupPlacement]
@@ -99,8 +80,8 @@ extension WelcomeViewModel {
         }
         let shared = sharedConnectionsById
         for id in resolved.sharedConnectionIds {
-            guard let connection = shared[id] else { continue }
-            connectToSharedConnection(connection)
+            guard let linked = shared[id] else { continue }
+            connectToLinkedConnection(linked)
         }
     }
 
@@ -181,7 +162,7 @@ extension WelcomeViewModel {
         case .group(let id):
             return groupsById[id]?.name
         case .connection(let id, _):
-            return connectionsById[id]?.name ?? sharedConnectionsById[id]?.name
+            return connectionsById[id]?.name ?? sharedConnectionsById[id]?.connection.name
         case .section:
             return nil
         }
@@ -228,20 +209,20 @@ extension WelcomeViewModel {
         let targets = ids.filter { connectionsById[$0] != nil }
         guard !targets.isEmpty else { return }
         let displayed = LibraryOutlineBuilder.favoriteIds(outlineRequest(query: LibraryQuery()))
-        guard storage.mutateConnections(ids: Set(targets), byUser: false, { $0.isFavorite = isFavorite }) else {
+        guard storage.mutateConnections(ids: Set(targets), { $0.isFavorite = isFavorite }) else {
             reportLibraryWriteFailure()
             return
         }
         let order = isFavorite
             ? LibraryOrdering.favoritesOrder(displayed, inserting: targets, before: sortMode == .manual ? before : nil)
             : LibraryOrdering.favoritesOrder(displayed, removing: Set(targets))
-        saveFavoritesOrder(order, replacing: displayed)
+        listPreferences.setFavoritesOrder(order)
     }
 
     func reorderFavorites(_ ids: [UUID], before: UUID?, undoManager: UndoManager?) {
         performUndoable(String(localized: "Reorder Favorites"), undoManager: undoManager) {
             let displayed = LibraryOutlineBuilder.favoriteIds(outlineRequest(query: LibraryQuery()))
-            saveFavoritesOrder(LibraryOrdering.favoritesOrder(displayed, inserting: ids, before: before), replacing: displayed)
+            listPreferences.setFavoritesOrder(LibraryOrdering.favoritesOrder(displayed, inserting: ids, before: before))
         }
     }
 
@@ -261,7 +242,7 @@ extension WelcomeViewModel {
                 ids,
                 toGroup: groupId,
                 before: before,
-                groups: groupStorage.loadGroups()
+                validGroupIds: Set(groups.map(\.id))
             ) else {
                 reportLibraryWriteFailure()
                 return
@@ -305,7 +286,6 @@ extension WelcomeViewModel {
     func requestExcludeFromSync(_ ids: [UUID]) {
         let targets = ids.compactMap { connectionsById[$0] }.filter(\.participatesInSync)
         guard !targets.isEmpty else { return }
-        excludeFromSyncProvider = services.appSettings.sync.provider
         connectionsToExcludeFromSync = targets
         showExcludeFromSyncConfirmation = true
     }
@@ -359,7 +339,6 @@ extension WelcomeViewModel {
                 storedConnections.map {
                     ($0.id, WelcomeOrganizationState.ConnectionPlacement(
                         groupId: $0.groupId,
-                        projectId: $0.projectId,
                         sortOrder: $0.sortOrder,
                         isFavorite: $0.isFavorite
                     ))
@@ -368,11 +347,7 @@ extension WelcomeViewModel {
             ),
             groups: Dictionary(
                 storedGroups.map {
-                    ($0.id, WelcomeOrganizationState.GroupPlacement(
-                        parentId: $0.parentId,
-                        projectId: $0.projectId,
-                        sortOrder: $0.sortOrder
-                    ))
+                    ($0.id, WelcomeOrganizationState.GroupPlacement(parentId: $0.parentId, sortOrder: $0.sortOrder))
                 },
                 uniquingKeysWith: { first, _ in first }
             ),
@@ -380,50 +355,47 @@ extension WelcomeViewModel {
         )
     }
 
-    // False when the library could not take the state back, which is reported and leaves the groups as they were.
-    @discardableResult
-    func restoreOrganizationState(_ target: WelcomeOrganizationState) -> Bool {
+    func restoreOrganizationState(_ target: WelcomeOrganizationState) {
         let current = captureOrganizationState()
-        let changedGroups = target.groups.filter { id, placement in
-            guard let now = current.groups[id] else { return false }
-            return now != placement
-        }
-        // Groups first: a refused group restore then leaves the connections where they are too.
-        do {
-            try groupStorage.restorePlacements(changedGroups)
-        } catch {
-            libraryErrorMessage = error.localizedDescription
-            loadConnections()
-            return false
-        }
-
         let changedConnections = target.connections.filter { id, placement in
             guard let now = current.connections[id] else { return false }
             return now != placement
         }
-        guard storage.mutateConnections(ids: Set(changedConnections.keys), { connection in
+        if !storage.mutateConnections(ids: Set(changedConnections.keys), { connection in
             guard let placement = changedConnections[connection.id] else { return }
             connection.groupId = placement.groupId
-            connection.projectId = placement.projectId
             connection.sortOrder = placement.sortOrder
             connection.isFavorite = placement.isFavorite
-        }) else {
-            try? groupStorage.restorePlacements(current.groups.filter { changedGroups[$0.key] != nil })
+        }) {
             reportLibraryWriteFailure()
-            loadConnections()
-            return false
+        }
+
+        var pendingGroups = target.groups.filter { id, placement in
+            guard let now = current.groups[id] else { return false }
+            return now != placement
+        }
+        for _ in 0..<max(1, pendingGroups.count) where !pendingGroups.isEmpty {
+            for (id, placement) in pendingGroups {
+                do {
+                    try groupStorage.mutateGroup(id: id) { group in
+                        group.parentId = placement.parentId
+                        group.sortOrder = placement.sortOrder
+                    }
+                    pendingGroups.removeValue(forKey: id)
+                } catch {
+                    continue
+                }
+            }
         }
 
         listPreferences.setFavoritesOrder(target.favoritesOrder)
         loadConnections()
-        return true
     }
 
     private func registerRestore(to target: WelcomeOrganizationState, actionName: String, undoManager: UndoManager) {
         undoManager.registerUndo(withTarget: self) { viewModel in
             let current = viewModel.captureOrganizationState()
-            // A restore that was refused changed nothing, so there is nothing to redo.
-            guard viewModel.restoreOrganizationState(target) else { return }
+            viewModel.restoreOrganizationState(target)
             viewModel.registerRestore(to: current, actionName: actionName, undoManager: undoManager)
         }
         undoManager.setActionName(actionName)
@@ -446,19 +418,13 @@ extension WelcomeViewModel {
             rows: rows,
             resolved: resolved,
             connections: connectionsById,
-            groups: scopedGroups,
-            linkedFolderConnectionIds: Set(presentableLinkedConnections.map(\.id)),
+            groups: groups,
+            linkedFolderConnectionIds: Set(linkedConnections.map(\.id)),
             disconnectableConnectionIds: disconnectable,
             reconnectableConnectionIds: reconnectable,
-            syncProvider: services.appSettings.sync.provider,
-            isCompareSyncEnabled: AppModuleSettings.shared.isEnabled(.compareSync),
-            canPublishToTeamCatalog: services.featureAccess.isAvailable(.teamCatalog),
-            teamLibraryTeams: services.featureAccess.isAvailable(.teamLibrary) ? TeamLibrary.shared.writableTeams : [],
-            hasTeamLibraryConflicts: !TeamLibrary.shared.conflicts.conflicts.isEmpty,
-            projects: projects,
-            editableTeamConnectionIds: services.featureAccess.isAvailable(.teamLibrary)
-                ? Set(TeamLibrary.shared.content.connections.filter(\.canWrite).map(\.connection.id))
-                : []
+            isSyncEnabled: services.appSettings.sync.enabled,
+            teamLibraryTeams: TeamLibrarySync.shared.writableTeams,
+            hasTeamLibraryConflicts: !TeamLibrarySync.shared.conflicts.isEmpty
         )
     }
 
@@ -480,14 +446,12 @@ extension WelcomeViewModel {
             }
         case .edit(let id):
             WindowOpener.shared.openConnectionForm(editing: id)
-        case .editTeamConnection(let id):
-            editTeamConnection(rowID: id)
         case .rename(let row):
             outlineController?.beginRename(row)
         case .duplicate(let id):
             duplicateConnection(id)
         case .compareAndSync(let id):
-            CompareSyncLauncher.open(prefillSource: id)
+            WindowOpener.shared.openCompareSync(prefillSource: id)
         case .setFavorite(let ids, let isFavorite):
             setFavorite(ids, isFavorite, undoManager: undoManager)
         case .copyConnectionString(let id):
@@ -548,13 +512,6 @@ extension WelcomeViewModel {
             importConnectionsFromAWS()
         case .openProjectFolder:
             openProjectFolder()
-        case .moveToProject(let connectionIds, let groupIds, let projectId):
-            moveToProject(
-                connectionIds: connectionIds,
-                groupIds: groupIds,
-                projectId: projectId,
-                undoManager: undoManager
-            )
         }
     }
 }

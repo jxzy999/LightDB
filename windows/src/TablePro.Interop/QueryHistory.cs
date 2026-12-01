@@ -2,15 +2,13 @@ using Native = TablePro.Interop.Native;
 
 namespace TablePro.Interop;
 
-// The store keeps ExecutedAt to the whole second. Database is the one the run went to, null for a file or a login that
-// named none; it syncs with the run, so another device shows where it ran.
+// The store keeps ExecutedAt to the whole second.
 public sealed record HistoryRun(
     string Sql,
     DateTimeOffset ExecutedAt,
     TimeSpan? Duration,
     long? RowsAffected,
-    HistoryOutcome Outcome,
-    string? Database);
+    HistoryOutcome Outcome);
 
 public abstract record HistoryOutcome
 {
@@ -31,7 +29,7 @@ public abstract record HistoryOutcome
     }
 }
 
-// ConnectionId and Database are null for a run stored without one.
+// ConnectionId is null for a run stored without one.
 public sealed record HistoryEntry(
     long Id,
     string Sql,
@@ -42,8 +40,7 @@ public sealed record HistoryEntry(
     TimeSpan? Duration,
     long? RowsAffected,
     HistoryOutcome Outcome,
-    bool Pinned,
-    string? Database);
+    bool Pinned);
 
 public enum HistoryExportFormat
 {
@@ -89,12 +86,10 @@ public sealed class QueryHistory : IDisposable
         return await CoreCall.RunAsync(() => _store.Record(session.Handle, native)).ConfigureAwait(false);
     }
 
-    // Every word of text appears in the run, in any case. Pinned runs come first, then the newest. projectId keeps
-    // the runs of the connections that project holds now; null, and an id no project holds, keep every run.
+    // Every word of text appears in the run, in any case. Pinned runs come first, then the newest.
     public async Task<HistoryPage> SearchAsync(
         string text,
         Guid? connectionId,
-        Guid? projectId,
         HistoryCursor? after,
         int limit,
         CancellationToken cancellationToken = default)
@@ -103,15 +98,8 @@ public sealed class QueryHistory : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         cancellationToken.ThrowIfCancellationRequested();
         // A search only reads, so one the caller stopped waiting for is left to finish.
-        var filter = new Native.HistoryFilterArg(
-            text,
-            connectionId is { } connection ? [connection.ToString()] : null,
-            projectId?.ToString(),
-            null,
-            Native.HistoryStatusTag.Any,
-            null,
-            null);
-        var page = await CoreCall.RunAsync(() => _store.Search(filter, after?.Position, checked((uint)limit)))
+        var page = await CoreCall.RunAsync(
+                () => _store.Search(text, connectionId?.ToString(), after?.Position, checked((uint)limit)))
             .WaitAsync(cancellationToken)
             .ConfigureAwait(false);
         return new HistoryPage(
@@ -125,15 +113,6 @@ public sealed class QueryHistory : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         long[] native = [.. ids];
         return CoreCall.RunAsync(() => _store.Delete(native));
-    }
-
-    // Every run of one connection, pinned ones too, for a connection deleted with its history. Returns how many went.
-    public async Task<long> DeleteForConnectionAsync(Guid connectionId, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var removed = await CoreCall.RunAsync(() => _store.DeleteForConnection(connectionId.ToString()))
-            .ConfigureAwait(false);
-        return Mapping.Count(removed);
     }
 
     // Drops unpinned runs older than retentionDays (0 keeps every age), then the oldest past maxEntries (0 keeps the
@@ -167,15 +146,19 @@ public sealed class QueryHistory : IDisposable
         return CoreCall.RunAsync(() => _store.Export(native, tag, path));
     }
 
+    // The same database, so every store from one QueryHistory sees the others' writes.
+    public SavedQueries OpenSavedQueries() => new(CoreCall.Run(() => _store.SavedQueries()));
+
+    public Favourites OpenFavourites() => new(CoreCall.Run(() => _store.Favourites()));
+
     public void Dispose() => _store.Dispose();
 
     private static Native.HistoryRun Run(HistoryRun run) => new(
         run.Sql,
         run.ExecutedAt.ToUnixTimeMilliseconds(),
-        run.Duration is { } duration ? checked((long)duration.TotalMicroseconds) : null,
+        run.Duration is { } duration ? checked((long)duration.TotalMilliseconds) : null,
         run.RowsAffected,
-        Outcome(run.Outcome),
-        new Native.HistoryRunDetails(run.Database, null, Native.HistorySourceTag.Editor, null, null, null, null));
+        Outcome(run.Outcome));
 
     private static HistoryEntry Entry(Native.HistoryEntryInfo entry) => new(
         entry.Id,
@@ -184,11 +167,10 @@ public sealed class QueryHistory : IDisposable
         entry.ConnectionName,
         entry.DriverId,
         DateTimeOffset.FromUnixTimeMilliseconds(entry.ExecutedAtMs),
-        entry.DurationUs is { } duration ? TimeSpan.FromMicroseconds(duration) : null,
+        entry.DurationMs is { } duration ? TimeSpan.FromMilliseconds(duration) : null,
         entry.RowsAffected,
         Outcome(entry.Outcome),
-        entry.Pinned,
-        entry.Details.Database);
+        entry.Pinned);
 
     private static Native.HistoryOutcomeTag Outcome(HistoryOutcome outcome) => outcome switch
     {

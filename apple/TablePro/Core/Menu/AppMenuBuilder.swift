@@ -11,9 +11,9 @@ enum AppMenuBuilder {
         let services = NSMenuItem(title: String(localized: "Services"), action: nil, keyEquivalent: "")
         services.submenu = servicesMenu
 
-        return MenuItemFactory.menu("TablePro", items: [
+        return MenuItemFactory.menu("LightDB", items: [
             MenuItemFactory.item(
-                String(localized: "About TablePro"),
+                String(localized: "About LightDB"),
                 action: #selector(AppDelegate.showAboutPanel(_:))
             ),
             MenuItemFactory.item(
@@ -36,7 +36,7 @@ enum AppMenuBuilder {
             services,
             MenuItemFactory.separator,
             MenuItemFactory.item(
-                String(localized: "Hide TablePro"),
+                String(localized: "Hide LightDB"),
                 action: #selector(NSApplication.hide(_:)),
                 keyEquivalent: "h",
                 modifiers: .command
@@ -53,7 +53,7 @@ enum AppMenuBuilder {
             ),
             MenuItemFactory.separator,
             MenuItemFactory.item(
-                String(localized: "Quit TablePro"),
+                String(localized: "Quit LightDB"),
                 action: #selector(NSApplication.terminate(_:)),
                 keyEquivalent: "q",
                 modifiers: .command

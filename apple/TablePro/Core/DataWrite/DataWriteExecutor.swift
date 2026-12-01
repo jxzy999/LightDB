@@ -143,7 +143,7 @@ enum DataWriteExecutor {
         func drainEpilogue() async {
             for statement in plan.epilogue {
                 do {
-                    _ = try await driver.execute(query: statement, context: .hostCleanup)
+                    _ = try await driver.execute(query: statement)
                     sideStatements.append(statement)
                 } catch {
                     logger.warning(

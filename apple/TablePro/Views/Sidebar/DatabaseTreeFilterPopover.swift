@@ -1,3 +1,8 @@
+//
+//  DatabaseTreeFilterPopover.swift
+//  TablePro
+//
+
 import SwiftUI
 import TableProUtilities
 
@@ -13,7 +18,7 @@ struct DatabaseTreeFilterPopover: View {
 
     @ObservedObject private var treeService = DatabaseTreeMetadataService.shared
     @ObservedObject private var schemaService = SchemaService.shared
-    @ObservedObject private var sidebarDisplay = SidebarDisplayPreferences.shared
+    @ObservedObject private var settingsManager = AppSettingsManager.shared
     @State private var selection: Set<String>
     @State private var searchText: String = ""
 
@@ -32,7 +37,7 @@ struct DatabaseTreeFilterPopover: View {
     }
 
     private var showsSystemContainers: Bool {
-        sidebarDisplay.options.showSystemContainers
+        settingsManager.general.showSystemContainers
     }
 
     private var databases: [DatabaseMetadata] {

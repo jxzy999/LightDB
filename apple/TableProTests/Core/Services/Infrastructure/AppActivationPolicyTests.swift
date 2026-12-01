@@ -1,4 +1,11 @@
-// The MCP bridge's launch opens no window, so it must not take a Dock icon or an app-switcher entry.
+//
+//  AppActivationPolicyTests.swift
+//  TableProTests
+//
+//  The MCP bridge launches TablePro to answer a client, and that launch opens no window. The app
+//  used to take a Dock icon and an app-switcher entry for it anyway, which is a process claiming to
+//  be something the person never started.
+//
 
 import Foundation
 @testable import TablePro
@@ -25,9 +32,9 @@ struct AppActivationPolicyTests {
         #expect(LaunchIntent.openQuery(connectionId: UUID(), sql: "SELECT 1").impliesUserInterface)
         #expect(LaunchIntent.openSQLFile(URL(fileURLWithPath: "/tmp/q.sql")).impliesUserInterface)
         #expect(LaunchIntent.openDataFile(URL(fileURLWithPath: "/tmp/rows.csv")).impliesUserInterface)
-        #expect(LaunchIntent.openConnectionShare(URL(string: "tablepro://share")!).impliesUserInterface)
+        #expect(LaunchIntent.openConnectionShare(URL(fileURLWithPath: "/tmp/connection.tablepro")).impliesUserInterface)
         #expect(LaunchIntent.installPlugin(URL(string: "tablepro://plugin")!).impliesUserInterface)
-        #expect(LaunchIntent.openSettings(.root(.mcp)).impliesUserInterface)
+        #expect(LaunchIntent.openSettings(.mcp).impliesUserInterface)
         #expect(LaunchIntent.openSettings(nil).impliesUserInterface)
         #expect(
             LaunchIntent.openTable(
@@ -84,7 +91,7 @@ struct AppActivationPolicyTests {
     func settingsLinkLaunchIsUser() {
         #expect(
             AppActivationPolicyDecision.origin(
-                adopting: [.openSettings(.root(.mcp))], current: .machine, isLaunching: true
+                adopting: [.openSettings(.mcp)], current: .machine, isLaunching: true
             ) == .user
         )
     }

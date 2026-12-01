@@ -25,8 +25,6 @@ private final class FakeNotificationPresenter: UserNotificationPresenting {
     func post(_ request: UNNotificationRequest) async throws { posted.append(request) }
 
     func removeDelivered(identifiers: [String]) { removedIdentifiers.append(contentsOf: identifiers) }
-
-    func deliveredIdentifiers() async -> [String] { [] }
 }
 
 /// The real notification centre has no authorization on CI and drops everything silently, so a
@@ -76,17 +74,6 @@ struct OperationCompletionReporterTests {
         #expect(content.title == "Sales")
         #expect(content.subtitle == "production")
         #expect(content.body == "3 rows in 1m 00s")
-    }
-
-    @Test("The notification carries the default sound, so the system Play sound switch decides")
-    func notificationCarriesDefaultSound() async throws {
-        let presenter = FakeNotificationPresenter()
-        let reporter = makeReporter(presenter: presenter)
-
-        await reporter.report(completion())?.value
-
-        let content = try #require(presenter.posted.first?.content)
-        #expect(content.sound == .default)
     }
 
     @Test("Work the user cancelled posts nothing")

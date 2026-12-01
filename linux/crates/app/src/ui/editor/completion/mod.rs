@@ -1,5 +1,5 @@
 //! Completion in the SQL editor: the session's schema catalog, the
-//! keywords, the snippets and the saved queries that have a keyword.
+//! keywords and the snippets.
 
 mod catalog_read;
 mod completion_scope;
@@ -7,7 +7,6 @@ mod fuzzy;
 mod proposal_kind;
 mod proposal_list;
 mod proposal_list_imp;
-mod saved_query_insertion;
 mod sql_completion_provider;
 mod sql_completion_provider_imp;
 mod sql_proposal;

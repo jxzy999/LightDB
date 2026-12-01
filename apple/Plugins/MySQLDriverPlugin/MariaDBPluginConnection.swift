@@ -87,21 +87,6 @@ struct MariaDBPluginQueryResult {
 
 // MARK: - Connection Class
 
-// Set on the connection's queue as the user's statement goes out. One that failed before that, held back by a Stop,
-// stopped during the `SQL_SELECT_LIMIT` round trip or behind a refused read-only begin, sent nothing.
-final class MySQLStatementProgress: @unchecked Sendable {
-    private let lock = NSLock()
-    private var sent = false
-
-    var wasSent: Bool {
-        lock.withLock { sent }
-    }
-
-    func noteSent() {
-        lock.withLock { sent = true }
-    }
-}
-
 final class MariaDBPluginConnection: @unchecked Sendable {
     // Under stateLock, which disconnect() clears it under. Only `queue` may call into the handle: the close is queued there.
     private var _mysql: UnsafeMutablePointer<MYSQL>?
@@ -148,7 +133,6 @@ final class MariaDBPluginConnection: @unchecked Sendable {
 
     private let stateLock = NSLock()
     private let cancellationGate = PluginQueryCancellationGate()
-    private let statementTickets: PluginStatementTickets
     private var _isConnected: Bool = false
     private var _isShuttingDown: Bool = false
     private var _cachedServerVersion: String?
@@ -213,8 +197,6 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     /// next statement to collect. Written from the cancel queue and the statement queue, so it lives
     /// under the same lock the flavor does.
     private var _killLatch = MySQLKillLatch()
-    private var _runsHostCleanup = false
-    private let pendingKills = DispatchGroup()
 
     private func recordKillDelivered(generation: Int) {
         stateLock.withLock { _killLatch.recordDelivered(generation: generation) }
@@ -380,8 +362,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         connectionEncoding: MySQLConnectionEncoding = .utf8,
         connectTimeoutMilliseconds: Int = MySQLConnectTimeout.defaultMilliseconds,
         refreshPassword: (@Sendable () async throws -> String)? = nil,
-        kerberos: MariaDBKerberosSignIn? = nil,
-        statementTickets: PluginStatementTickets = PluginStatementTickets()
+        kerberos: MariaDBKerberosSignIn? = nil
     ) {
         self.transport = transport
         self.user = user
@@ -396,7 +377,6 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         self.connectTimeoutMilliseconds = MySQLConnectTimeout(milliseconds: connectTimeoutMilliseconds).milliseconds
         self.refreshPassword = refreshPassword
         self.kerberos = kerberos
-        self.statementTickets = statementTickets
         self.socketTimeoutSeconds = mysqlSocketTimeoutSeconds(forQueryTimeout: queryTimeoutSeconds)
     }
 
@@ -698,27 +678,13 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     ///
     /// A kill that ends the session goes out only when the caller says nothing in it would be lost;
     /// otherwise only the gate is set, and the server runs the statement to its end.
-    // `beforeEndingSession` runs only when the kill about to go out ends the session. The kill counts as pending from
-    // the moment the generation is cancelled, so the host's cleanup waits for it to be out first.
-    func cancelCurrentQuery(mayEndSession: Bool, beforeEndingSession: () -> Void = {}) {
-        let cancelled: Int? = stateLock.withLock {
-            guard !_runsHostCleanup, let generation = cancellationGate.cancel() else { return nil }
-            pendingKills.enter()
-            return generation
-        }
-        guard let generation = cancelled else { return }
+    func cancelCurrentQuery(mayEndSession: Bool) {
+        guard let generation = cancellationGate.cancel() else { return }
 
         let target = killTarget
-        guard mayEndSession || !target.endsSession,
-              let threadId = connectedThreadId,
-              let statement = target.statement(threadId: threadId)
-        else {
-            pendingKills.leave()
-            return
-        }
-        if target.endsSession { beforeEndingSession() }
+        guard mayEndSession || !target.endsSession else { return }
+        guard let threadId = connectedThreadId, let statement = target.statement(threadId: threadId) else { return }
         cancelQueue.async { [self] in
-            defer { pendingKills.leave() }
             let delivered = deliverKill(statement)
             if delivered, target.endsSession {
                 recordSessionEndedByKill(approved: true)
@@ -1053,22 +1019,12 @@ final class MariaDBPluginConnection: @unchecked Sendable {
 
     // MARK: - Query Execution
 
-    func executeQuery(
-        _ query: String,
-        rowCap: Int? = nil,
-        byteLimit: Int? = nil,
-        ticket: PluginStatementTickets.Ticket? = nil,
-        progress: MySQLStatementProgress? = nil,
-        isHostCleanup: Bool = false
-    ) async throws -> MariaDBPluginQueryResult {
+    func executeQuery(_ query: String, rowCap: Int? = nil, byteLimit: Int? = nil) async throws -> MariaDBPluginQueryResult {
         let queryToRun = String(query)
 
         return try await pluginDispatchAsync(on: queue) { [self] in
             guard !isShuttingDown else { throw MariaDBPluginError.notConnected }
-            return try executeQuerySync(
-                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
-                isHostCleanup: isHostCleanup
-            )
+            return try executeQuerySync(queryToRun, rowCap: rowCap, byteLimit: byteLimit)
         }
     }
 
@@ -1109,38 +1065,28 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     func executeParameterizedQuery(
         _ query: String,
         parameters: [PluginCellValue],
-        kinds: [PluginColumnKind?]? = nil,
         rowCap: Int? = nil,
-        byteLimit: Int? = nil,
-        ticket: PluginStatementTickets.Ticket? = nil,
-        progress: MySQLStatementProgress? = nil
+        byteLimit: Int? = nil
     ) async throws -> MariaDBPluginQueryResult {
         let queryToRun = String(query)
         let params = parameters
 
         return try await pluginDispatchAsync(on: queue) { [self] in
             guard !isShuttingDown else { throw MariaDBPluginError.notConnected }
-            return try executeParameterizedQuerySync(
-                queryToRun, parameters: params, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket,
-                progress: progress
-            )
+            return try executeParameterizedQuerySync(queryToRun, parameters: params, rowCap: rowCap, byteLimit: byteLimit)
         }
     }
 
     func executeReadOnly(
         _ query: String,
         parameters: [PluginCellValue]?,
-        kinds: [PluginColumnKind?]? = nil,
         rowCap: Int?,
         byteLimit: Int?,
-        scope: MySQLReadOnlyTransaction.Scope,
-        ticket: PluginStatementTickets.Ticket? = nil,
-        progress: MySQLStatementProgress? = nil
+        scope: MySQLReadOnlyTransaction.Scope
     ) async throws -> MariaDBPluginQueryResult {
         let queryToRun = String(query)
         let params = parameters
 
-        // Only the statement carries the ticket: the begin is harmless after a Stop, and the rollback has to run.
         return try await pluginDispatchAsync(on: queue) { [self] in
             guard !isShuttingDown else { throw MariaDBPluginError.notConnected }
             return try MySQLReadOnlyTransaction.run(
@@ -1150,13 +1096,10 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                 send: { _ = try executeQuerySync($0) },
                 statement: {
                     guard let params else {
-                        return try executeQuerySync(
-                            queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress
-                        )
+                        return try executeQuerySync(queryToRun, rowCap: rowCap, byteLimit: byteLimit)
                     }
                     return try executeParameterizedQuerySync(
-                        queryToRun, parameters: params, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket,
-                        progress: progress
+                        queryToRun, parameters: params, rowCap: rowCap, byteLimit: byteLimit
                     )
                 }
             )
@@ -1166,44 +1109,13 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     private func executeQuerySync(
         _ query: String,
         rowCap: Int? = nil,
-        byteLimit: Int? = nil,
-        ticket: PluginStatementTickets.Ticket? = nil,
-        progress: MySQLStatementProgress? = nil,
-        isHostCleanup: Bool = false
+        byteLimit: Int? = nil
     ) throws -> MariaDBPluginQueryResult {
-        let run = { (mysql: UnsafeMutablePointer<MYSQL>, generation: Int) in
-            try self.runTextStatement(
-                query, rowCap: rowCap, byteLimit: byteLimit, on: mysql, generation: generation, progress: progress
-            )
-        }
-        // A kill a Stop sent for the statement before goes out first, so the latch check in `runStatement` sees it.
-        if isHostCleanup { pendingKills.wait() }
-        return try runStatement(query) {
-            guard isHostCleanup else { return try self.runCancellableStatement(admitting: ticket, run) }
-            return try self.runHostCleanup(run)
-        }
-    }
-
-    // The host's cleanup: the COMMIT or ROLLBACK that ends the transaction a Stop left open, and what it marks
-    // `isHostCleanup`. A Stop meant for the statement before can reach the driver only now, and cancelling the
-    // `SQL_SELECT_LIMIT` reset ahead of it skipped the statement, so no Stop reaches this one: its generation opens with
-    // the flag under `stateLock`, where a Stop reads it.
-    private func runHostCleanup<T>(_ body: (UnsafeMutablePointer<MYSQL>, Int) throws -> T) throws -> T {
-        guard !isShuttingDown, let mysql = self.mysql else {
-            throw MariaDBPluginError.notConnected
-        }
-        defer { recordTransactionState(on: mysql) }
-        let generation = stateLock.withLock {
-            _runsHostCleanup = true
-            return cancellationGate.beginQuery()
-        }
-        defer {
-            stateLock.withLock {
-                cancellationGate.endQuery(generation)
-                _runsHostCleanup = false
+        try runStatement(query) {
+            try self.runCancellableStatement { mysql, generation in
+                try self.runTextStatement(query, rowCap: rowCap, byteLimit: byteLimit, on: mysql, generation: generation)
             }
         }
-        return try body(mysql, generation)
     }
 
     /// One statement on the primary handle, under its own cancellation generation.
@@ -1212,7 +1124,6 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     /// `1053`, `2013` or not at all (measured on 4.1.22). Once Stop has cancelled it, any failure is
     /// the stop, and as a cancellation it is never replayed on a new session.
     private func runCancellableStatement<T>(
-        admitting ticket: PluginStatementTickets.Ticket? = nil,
         _ body: (UnsafeMutablePointer<MYSQL>, Int) throws -> T
     ) throws -> T {
         guard !isShuttingDown, let mysql = self.mysql else {
@@ -1220,7 +1131,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         }
         defer { recordTransactionState(on: mysql) }
 
-        let generation = try statementTickets.admit(ticket) { cancellationGate.beginQuery() }
+        let generation = cancellationGate.beginQuery()
         defer { cancellationGate.endQuery(generation) }
 
         do {
@@ -1242,8 +1153,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         rowCap: Int?,
         byteLimit: Int?,
         on mysql: UnsafeMutablePointer<MYSQL>,
-        generation: Int,
-        progress: MySQLStatementProgress? = nil
+        generation: Int
     ) throws -> MariaDBPluginQueryResult {
         /// Started before the `SQL_SELECT_LIMIT` reconciliation rather than after it. That
         /// reconciliation is a round trip of its own, and leaving it outside this clock charges it
@@ -1257,7 +1167,6 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                 && MySQLServerVersion.readsInOneFlight(banner: serverVersion(), flavor: flavor)
         )
         if cancellationGate.isCancelled(generation) { throw CancellationError() }
-        progress?.noteSent()
 
         // The read waits behind the cap, and a kill landing between the two is dropped, so a Stop keeps killing until
         // the read is done.
@@ -1435,7 +1344,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         let spelling = MySQLLiteralSpelling(noBackslashEscapes: noBackslashEscapes)
         let statements = ownStatements.map(spelling.respelled)
         for statement in statements.dropFirst() {
-            databaseProof.observe(statement, flavor: flavor)
+            databaseProof.observe(statement)
         }
 
         beginFlight(generation)
@@ -1531,7 +1440,6 @@ final class MariaDBPluginConnection: @unchecked Sendable {
 
     private func bindParameters(
         _ parameters: [PluginCellValue],
-        kinds: [PluginColumnKind?]?,
         toStatement stmt: UnsafeMutablePointer<MYSQL_STMT>
     ) throws -> ParameterBindings {
         let paramCount = parameters.count
@@ -1539,19 +1447,6 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         var buffers: [UnsafeMutableRawPointer?] = []
 
         for (index, param) in parameters.enumerated() {
-            let kind = kinds.flatMap { $0.indices.contains(index) ? $0[index] : nil }
-            if case .text(let text) = param, let integer = MySQLIntegerParameter(text: text, kind: kind) {
-                let buffer = UnsafeMutableRawPointer.allocate(byteCount: 8, alignment: 8)
-                buffer.storeBytes(of: integer.bits, as: UInt64.self)
-                binds[index].buffer_type = MYSQL_TYPE_LONGLONG
-                binds[index].buffer = buffer
-                binds[index].buffer_length = 8
-                binds[index].is_unsigned = integer.isUnsigned ? 1 : 0
-                binds[index].is_null = UnsafeMutablePointer<my_bool>.allocate(capacity: 1)
-                binds[index].is_null?.pointee = 0
-                buffers.append(buffer)
-                continue
-            }
             switch param {
             case .null:
                 binds[index].buffer_type = MYSQL_TYPE_NULL
@@ -1731,23 +1626,19 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     private func executeParameterizedQuerySync(
         _ query: String,
         parameters: [PluginCellValue],
-        kinds: [PluginColumnKind?]? = nil,
         rowCap: Int? = nil,
-        byteLimit: Int? = nil,
-        ticket: PluginStatementTickets.Ticket? = nil,
-        progress: MySQLStatementProgress? = nil
+        byteLimit: Int? = nil
     ) throws -> MariaDBPluginQueryResult {
         guard flavor.preparesOnServer else {
             let inlined = flavor.isDatabend
                 ? try DatabendLiteral.inline(query, parameters: parameters, serverVersion: serverVersion())
                 : try StarRocksLiteral.inline(query, parameters: parameters)
-            return try executeQuerySync(inlined, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress)
+            return try executeQuerySync(inlined, rowCap: rowCap, byteLimit: byteLimit)
         }
         return try runStatement(query) {
-            try self.runCancellableStatement(admitting: ticket) { mysql, generation in
+            try self.runCancellableStatement { mysql, generation in
                 try self.runPreparedStatement(
-                    query, parameters: parameters, kinds: kinds, rowCap: rowCap, byteLimit: byteLimit,
-                    on: mysql, generation: generation, progress: progress
+                    query, parameters: parameters, rowCap: rowCap, byteLimit: byteLimit, on: mysql, generation: generation
                 )
             }
         }
@@ -1756,12 +1647,10 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     private func runPreparedStatement(
         _ query: String,
         parameters: [PluginCellValue],
-        kinds: [PluginColumnKind?]?,
         rowCap: Int?,
         byteLimit: Int?,
         on mysql: UnsafeMutablePointer<MYSQL>,
-        generation: Int,
-        progress: MySQLStatementProgress?
+        generation: Int
     ) throws -> MariaDBPluginQueryResult {
         /// Ahead of both the reconciliation and the prepare, for the reason the text path gives.
         let sentAt = Date()
@@ -1794,15 +1683,13 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         }
 
         if paramCount > 0 {
-            let bindings = try bindParameters(parameters, kinds: kinds, toStatement: stmt)
+            let bindings = try bindParameters(parameters, toStatement: stmt)
             defer { bindings.cleanup() }
 
-            progress?.noteSent()
             if mysql_stmt_execute(stmt) != 0 {
                 throw noting(getStmtError(stmt), generation: generation)
             }
         } else {
-            progress?.noteSent()
             if mysql_stmt_execute(stmt) != 0 {
                 throw noting(getStmtError(stmt), generation: generation)
             }
@@ -1953,7 +1840,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             estimatedRowCount: nil
         )), to: continuation, stops: stops)
 
-        var batch = PluginRowBatcher()
+        let batchSize = 5_000
+        var batch: [PluginRow] = []
+        batch.reserveCapacity(batchSize)
         while let rowPtr = mysql_fetch_row(resultPtr) {
             if abort.isAborted || cancellationGate.isCancelled(generation) {
                 /// Same shape as the capped buffered read: stop the server first, then
@@ -1965,14 +1854,14 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                 throw CancellationError()
             }
 
+            batch.append(textProtocolRow(rowPtr, lengths: mysql_fetch_lengths(resultPtr), columns: columns))
             // A reader that left or a Stop is handled at the top of the loop.
-            if batch.append(textProtocolRow(rowPtr, lengths: mysql_fetch_lengths(resultPtr), columns: columns)),
-               PluginRowStream.deliverBlocking(.rows(batch.rows), to: continuation, stops: stops) {
-                batch.removeAll()
+            if batch.count >= batchSize,
+               PluginRowStream.deliverBlocking(.rows(batch), to: continuation, stops: stops) {
+                batch.removeAll(keepingCapacity: true)
             }
         }
-        let delivered = batch.isEmpty
-            || PluginRowStream.deliverBlocking(.rows(batch.rows), to: continuation, stops: stops)
+        let delivered = batch.isEmpty || PluginRowStream.deliverBlocking(.rows(batch), to: continuation, stops: stops)
 
         if mysql_errno(mysql) != 0 {
             let error = noting(getError(), generation: generation)
@@ -2096,29 +1985,4 @@ extension MariaDBPluginError: PluginDriverError {
     var pluginErrorMessage: String { message }
     var pluginErrorCode: Int? { Int(code) }
     var pluginSqlState: String? { sqlState }
-}
-
-// A value the host typed as an integer goes as one. Sent as a string, MySQL 5.7 compares it with an integer column inside
-// a row value as a double, where 9007199254740993 and 9007199254740992 are equal.
-nonisolated internal struct MySQLIntegerParameter: Equatable {
-    let bits: UInt64
-    let isUnsigned: Bool
-
-    init(bits: UInt64, isUnsigned: Bool) {
-        self.bits = bits
-        self.isUnsigned = isUnsigned
-    }
-
-    init?(text: String, kind: PluginColumnKind?) {
-        guard kind == .integer else { return nil }
-        if let signed = Int64(text) {
-            self.bits = UInt64(bitPattern: signed)
-            self.isUnsigned = false
-        } else if let unsigned = UInt64(text) {
-            self.bits = unsigned
-            self.isUnsigned = true
-        } else {
-            return nil
-        }
-    }
 }

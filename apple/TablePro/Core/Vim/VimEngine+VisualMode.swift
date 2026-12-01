@@ -151,7 +151,7 @@ extension VimEngine {
             recordVisualSelection(linewise: isLinewise, in: buffer)
             if sel.length > 0 {
                 writeToActiveRegister(text: buffer.string(in: sel), linewise: isLinewise, asDelete: true)
-                replace(sel, with: "", in: buffer)
+                buffer.replaceCharacters(in: sel, with: "")
             }
             setMode(.normal)
             return true
@@ -175,10 +175,10 @@ extension VimEngine {
                         && sel.location + sel.length - 1 < buffer.length
                         && buffer.character(at: sel.location + sel.length - 1) == 0x0A
                         ? NSRange(location: sel.location, length: sel.length - 1) : sel
-                    replace(trimmed, with: "", in: buffer)
+                    buffer.replaceCharacters(in: trimmed, with: "")
                     buffer.setSelectedRange(NSRange(location: sel.location, length: 0))
                 } else {
-                    replace(sel, with: "", in: buffer)
+                    buffer.replaceCharacters(in: sel, with: "")
                 }
             }
             setMode(.insert)
@@ -261,7 +261,7 @@ extension VimEngine {
         case .toggleCase: transformed = toggleCaseTransform(original)
         default: return
         }
-        replace(sel, with: transformed, in: buffer)
+        buffer.replaceCharacters(in: sel, with: transformed)
         buffer.setSelectedRange(NSRange(location: sel.location, length: 0))
         setMode(.normal)
     }
@@ -280,7 +280,7 @@ extension VimEngine {
             }
             offset = characterEnd(at: offset, in: buffer)
         }
-        replace(sel, with: replacement, in: buffer)
+        buffer.replaceCharacters(in: sel, with: replacement)
         buffer.setSelectedRange(NSRange(location: sel.location, length: 0))
         setMode(.normal)
     }
@@ -291,7 +291,7 @@ extension VimEngine {
         let text = activePasteRegister().text
         guard sel.length > 0 else { setMode(.normal); return }
         let replaced = buffer.string(in: sel)
-        replace(sel, with: text, in: buffer)
+        buffer.replaceCharacters(in: sel, with: text)
         if !keepingRegister {
             writeToActiveRegister(text: replaced, linewise: linewise, asDelete: true)
         }

@@ -32,7 +32,11 @@ struct GoogleRefreshTokenStoreTests {
         #expect(store.refreshToken(for: clientId) == "second-token")
         store.removeRefreshToken(for: clientId)
         #expect(store.refreshToken(for: clientId) == nil)
+        #if os(macOS)
+        #expect(GoogleKeychainRefreshTokenStore.service == "com.zw.lightDB.GoogleOAuth")
+        #else
         #expect(GoogleKeychainRefreshTokenStore.service == "com.TablePro.GoogleOAuth")
+        #endif
     }
 
     @Test("Removing a token that was never saved is harmless")

@@ -335,12 +335,10 @@ extension TextView: NSTextInputClient {
         return resolved
     }
 
-    /// Returns the receiver's text storage itself, as `NSTextView` does.
-    ///
-    /// A substring of the whole document copies every character and attribute run, about 41 ms and 5.7 MB at 1.9M
-    /// characters, for a caller that reads only the part it needs.
+    /// Returns an attributed string representing the receiver's text storage.
+    /// - Returns: The attributed string of the receiver’s text storage.
     @objc public func attributedString() -> NSAttributedString {
-        textStorage
+        textStorage.attributedSubstring(from: documentRange)
     }
 
     // MARK: - Positions

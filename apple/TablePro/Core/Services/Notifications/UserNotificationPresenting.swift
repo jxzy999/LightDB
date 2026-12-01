@@ -17,7 +17,6 @@ internal protocol UserNotificationPresenting: AnyObject {
     func setCategories(_ categories: Set<UNNotificationCategory>)
     func post(_ request: UNNotificationRequest) async throws
     func removeDelivered(identifiers: [String])
-    func deliveredIdentifiers() async -> [String]
 }
 
 @MainActor
@@ -51,9 +50,5 @@ internal final class SystemNotificationPresenter: UserNotificationPresenting {
 
     internal func removeDelivered(identifiers: [String]) {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
-    }
-
-    internal func deliveredIdentifiers() async -> [String] {
-        await UNUserNotificationCenter.current().deliveredNotifications().map(\.request.identifier)
     }
 }

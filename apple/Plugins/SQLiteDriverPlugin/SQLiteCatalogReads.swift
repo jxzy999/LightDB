@@ -20,9 +20,9 @@ nonisolated enum SQLiteCatalogReads {
         // table_info omits generated columns, which every write path reading this list has to see.
         let query = "SELECT * FROM pragma_table_xinfo('\(safeTable)'\(SQLiteMasterQueries.pragmaSchemaArgument(schema)))"
         let result = try await run(query)
-        let createStatement = try await createTableStatement(table: table, schema: schema, run: run) ?? ""
-        let generationExpressions = SQLiteCheckConstraintParser.generationExpressions(inCreateStatement: createStatement)
-        let valueLists = SQLiteCheckConstraintParser.valueLists(inCreateStatement: createStatement)
+        let generationExpressions = SQLiteCheckConstraintParser.generationExpressions(
+            inCreateStatement: try await createTableStatement(table: table, schema: schema, run: run) ?? ""
+        )
 
         return result.rows.compactMap { row in
             guard row.count >= 7,
@@ -49,19 +49,10 @@ nonisolated enum SQLiteCatalogReads {
                 isPrimaryKey: isPrimaryKey,
                 defaultValue: defaultValue,
                 isGenerated: generationKind != nil,
-                allowedValues: valueLists[SQLiteCheckConstraintParser.foldedName(name)],
                 generationExpression: generationKind == nil ? nil : generationExpressions[name],
                 generationKind: generationKind
             )
         }
-    }
-
-    // SQLite lets a key's collation differ from the column's, which the page sorts by: with `id TEXT COLLATE NOCASE` and
-    // `PRIMARY KEY (id COLLATE BINARY)`, 'a' and 'A' are two keys and one place in the order. Any COLLATE in the table,
-    // or no definition to read, keeps the page on its offset.
-    static func primaryKeyNamesOneRow(table: String, schema: String?, run: Run) async throws -> Bool {
-        guard let statement = try await createTableStatement(table: table, schema: schema, run: run) else { return false }
-        return statement.range(of: "COLLATE", options: .caseInsensitive) == nil
     }
 
     static func createTableStatement(table: String, schema: String?, run: Run) async throws -> String? {
@@ -98,7 +89,6 @@ nonisolated enum SQLiteCatalogReads {
 
         var allColumns: [String: [PluginColumnInfo]] = [:]
         var expressionsByTable: [String: [String: String]] = [:]
-        var valueListsByTable: [String: [String: [String]]] = [:]
 
         for row in result.rows {
             guard row.count >= 9,
@@ -124,12 +114,6 @@ nonisolated enum SQLiteCatalogReads {
                     inCreateStatement: row[8].asText ?? ""
                 )
             }
-            if valueListsByTable[tableName] == nil {
-                let statement = row[8].asText ?? ""
-                valueListsByTable[tableName] = statement.range(of: "CHECK", options: .caseInsensitive) == nil
-                    ? [:]
-                    : SQLiteCheckConstraintParser.valueLists(inCreateStatement: statement)
-            }
 
             let column = PluginColumnInfo(
                 name: columnName,
@@ -138,7 +122,6 @@ nonisolated enum SQLiteCatalogReads {
                 isPrimaryKey: isPrimaryKey,
                 defaultValue: defaultValue,
                 isGenerated: generationKind != nil,
-                allowedValues: valueListsByTable[tableName]?[SQLiteCheckConstraintParser.foldedName(columnName)],
                 generationExpression: generationKind == nil ? nil : expressionsByTable[tableName]?[columnName],
                 generationKind: generationKind
             )

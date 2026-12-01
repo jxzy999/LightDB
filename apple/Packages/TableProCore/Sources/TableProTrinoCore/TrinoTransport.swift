@@ -1,6 +1,5 @@
 import Foundation
 import Security
-import TableProHTTP
 import TableProTLSClientIdentity
 
 public struct TrinoHeaderFields: Sendable, Equatable {
@@ -170,7 +169,7 @@ public final class URLSessionTrinoTransport: NSObject, TrinoTransport, @unchecke
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: urlRequest, delegate: delegate, startGate: delegate.startGate)
+            (data, response) = try await session.data(for: urlRequest, delegate: delegate)
         } catch let error as URLError {
             throw Self.failure(
                 for: error,
@@ -272,7 +271,6 @@ extension TrinoTLSOptions {
 }
 
 private final class TrinoTaskDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    let startGate = RequestStartGate()
     private weak var transport: URLSessionTrinoTransport?
     private let challenges: TrinoTLSChallengeHandler
     private let lock = NSLock()
@@ -299,7 +297,6 @@ private final class TrinoTaskDelegate: NSObject, URLSessionTaskDelegate, @unchec
     }
 
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        startGate.adopt(task)
         guard let transport else { return }
         lock.withLock { self.task = task }
         transport.register(task)

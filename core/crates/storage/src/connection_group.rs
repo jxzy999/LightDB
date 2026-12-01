@@ -1,27 +1,22 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::lenient::Identified;
-
-use crate::{ConnectionColor, ConnectionGroupName, LibraryIcon};
+use crate::{ConnectionColor, ConnectionGroupName, GroupIcon};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "StoredGroup")]
+#[serde(try_from = "StoredGroup")]
 pub struct ConnectionGroup {
     pub id: Uuid,
     pub name: ConnectionGroupName,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<Uuid>,
-    // Among the siblings; a move numbers them from 0 again.
+    /// Every write numbers each parent's groups from 0 again.
     #[serde(default)]
     pub order: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<ConnectionColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<LibraryIcon>,
-    /// Only a top-level group's counts; its subtree and their connections follow it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<Uuid>,
+    pub icon: Option<GroupIcon>,
 }
 
 #[derive(Deserialize)]
@@ -35,22 +30,21 @@ struct StoredGroup {
     #[serde(default)]
     color: Option<ConnectionColor>,
     #[serde(default)]
-    icon: Option<LibraryIcon>,
-    #[serde(default)]
-    project_id: Option<Uuid>,
+    icon: Option<GroupIcon>,
 }
 
-impl From<StoredGroup> for ConnectionGroup {
-    fn from(stored: StoredGroup) -> Self {
-        Self {
+impl TryFrom<StoredGroup> for ConnectionGroup {
+    type Error = crate::GroupNameError;
+
+    fn try_from(stored: StoredGroup) -> Result<Self, Self::Error> {
+        Ok(Self {
             id: stored.id,
-            name: ConnectionGroupName::from_stored(&stored.name),
+            name: ConnectionGroupName::from_stored(&stored.name).ok_or(crate::GroupNameError::Empty)?,
             parent_id: stored.parent_id,
             order: stored.order,
             color: stored.color,
             icon: stored.icon,
-            project_id: stored.project_id,
-        }
+        })
     }
 }
 
@@ -66,14 +60,7 @@ impl ConnectionGroup {
             order: 0,
             color: None,
             icon: None,
-            project_id: None,
         }
-    }
-}
-
-impl Identified for ConnectionGroup {
-    fn id(&self) -> Uuid {
-        self.id
     }
 }
 
@@ -99,12 +86,11 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_name_is_kept_as_written_blank_included() {
+    fn a_stored_name_is_cleaned_and_a_blank_one_refused() {
         let stored = |name: &str| format!(r#"{{"id":"{}","name":"{name}"}}"#, Uuid::new_v4());
-        let kept: ConnectionGroup = serde_json::from_str(&stored(r" Work\tHome ")).expect("a name");
-        let blank: ConnectionGroup = serde_json::from_str(&stored(" ")).expect("a blank name");
+        let cleaned: ConnectionGroup = serde_json::from_str(&stored(r" Work\tHome ")).expect("a cleaned name");
 
-        assert_eq!(kept.name.as_str(), " Work\tHome ");
-        assert_eq!(blank.name.as_str(), " ");
+        assert_eq!(cleaned.name.as_str(), "Work Home");
+        assert!(serde_json::from_str::<ConnectionGroup>(&stored(" ")).is_err());
     }
 }

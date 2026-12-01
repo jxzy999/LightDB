@@ -11,20 +11,14 @@ final class RecordingNotificationPresenter: UserNotificationPresenting {
     private(set) var permissionRequests = 0
     private(set) var posted: [UNNotificationRequest] = []
     private(set) var removedIdentifiers: [String] = []
-    // What an earlier run left in Notification Center.
-    var delivered: [String] = []
 
     func authorizationStatus() async -> UNAuthorizationStatus {
         statusReads += 1
         return status
     }
 
-    // Runs while macOS's permission prompt is up.
-    var onPermissionRequest: (@MainActor () -> Void)?
-
     func requestAuthorization(options: UNAuthorizationOptions) async -> Bool {
         permissionRequests += 1
-        onPermissionRequest?()
         status = .authorized
         return true
     }
@@ -34,8 +28,6 @@ final class RecordingNotificationPresenter: UserNotificationPresenting {
     func post(_ request: UNNotificationRequest) async throws { posted.append(request) }
 
     func removeDelivered(identifiers: [String]) { removedIdentifiers.append(contentsOf: identifiers) }
-
-    func deliveredIdentifiers() async -> [String] { delivered }
 }
 
 @MainActor
@@ -91,15 +83,6 @@ struct PluginNotificationServiceTests {
         await install(trigger: .update, failing: PluginError.checksumMismatch)
         #expect(presenter.posted.count == 1)
         withExtendedLifetime(service) {}
-    }
-
-    @Test("A plugin notification carries the default sound, so the system Play sound switch decides")
-    func notificationCarriesDefaultSound() async throws {
-        let service = makeService()
-        await service.notifyRejected([rejected("com.example.rejected")])
-
-        let request = try #require(presenter.posted.first)
-        #expect(request.content.sound == .default)
     }
 
     @Test("A manual retry and a later successful install clear the delivered failure")

@@ -1,3 +1,8 @@
+//
+//  AIProviderStatusLabel.swift
+//  TablePro
+//
+
 import SwiftUI
 
 internal struct AIProviderStatusLabel: View {
@@ -7,21 +12,19 @@ internal struct AIProviderStatusLabel: View {
     var body: some View {
         switch status {
         case .checking, .signingIn:
-            Label {
-                Text(verbatim: status.title)
-                    .foregroundStyle(.secondary)
-            } icon: {
+            HStack(spacing: 6) {
                 ProgressView()
-                    .controlSize(.mini)
-                    .accessibilityHidden(true)
+                    .controlSize(.small)
+                Text(status.title)
+                    .foregroundStyle(.secondary)
             }
         default:
             if let severity = status.severity {
                 NoticeLabel(status.title, severity: severity)
-            } else if showsReadySymbol, status.isReady {
+            } else if showsReadySymbol {
                 NoticeLabel(status.title, severity: .success)
             } else {
-                Text(verbatim: status.title)
+                Text(status.title)
                     .foregroundStyle(.secondary)
             }
         }

@@ -9,14 +9,13 @@ import TableProPluginKit
 import Testing
 
 struct MySQLConnectionEncodingParityTests {
-    // MySQL's own entry is PluginMetadataCuratedParityTests'; a variant keeps its curated fields after the plugin loads.
-    @Test("MariaDB curates the encoding field the MySQL plugin declares")
+    @Test("MySQL and MariaDB curate the same encoding field the plugin declares")
     func curatedFieldsMatchThePlugin() throws {
         let declared = try BundledPlugin.driver("MySQLDriver").additionalConnectionFields
         let pluginField = try #require(declared.first { $0.id == "mysqlConnectionEncoding" })
         let expected = try Self.encoded(pluginField)
         let curated = PluginMetadataRegistry.curatedDefaults()
-        for typeId in ["MariaDB"] {
+        for typeId in ["MySQL", "MariaDB"] {
             let snapshot = try #require(curated.first { $0.typeId == typeId }?.snapshot)
             let field = try #require(
                 snapshot.connection.additionalConnectionFields.first { $0.id == pluginField.id },

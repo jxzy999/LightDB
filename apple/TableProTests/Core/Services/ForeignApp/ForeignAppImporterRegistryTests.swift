@@ -107,6 +107,13 @@ struct ForeignAppImporterRegistryTests {
         #expect(NavicatImporter().readsPasswordsFromKeychain == false)
     }
 
+    @Test("Keychain confirmation applies only to keychain-based importers when importing passwords")
+    func testRequiresKeychainConfirmation() {
+        #expect(ImportFromAppSheet.requiresKeychainConfirmation(includePasswords: true, importer: TablePlusImporter()))
+        #expect(!ImportFromAppSheet.requiresKeychainConfirmation(includePasswords: true, importer: DBeaverImporter()))
+        #expect(!ImportFromAppSheet.requiresKeychainConfirmation(includePasswords: false, importer: TablePlusImporter()))
+    }
+
     @Test("Every importer but Navicat reads saved queries, each with its caption")
     func testSavedQuerySupport() {
         for importer in ForeignAppImporterRegistry.all {
@@ -126,12 +133,12 @@ struct ForeignAppImporterRegistryTests {
         let empty = try ForeignFixture.makeTempDirectory("ForeignAppImporterRegistryTests")
         let importers = Self.importers(rootedAt: empty)
 
-        let inventories = try await withThrowingTaskGroup(of: ForeignAppInventory.self) { group in
+        let inventories = await withTaskGroup(of: ForeignAppInventory.self) { group in
             for importer in importers {
-                group.addTask { try importer.inventory() }
+                group.addTask { importer.inventory() }
             }
             var collected: [ForeignAppInventory] = []
-            for try await inventory in group {
+            for await inventory in group {
                 collected.append(inventory)
             }
             return collected

@@ -17,9 +17,7 @@ use super::sql_completion_provider::{
 use super::sql_proposal::SqlProposal;
 use crate::services::active_session::ActiveSession;
 use crate::services::snippet_library::{SnippetLibrary, SnippetOrigin};
-use crate::test_support::{
-    FakeSession, KeywordQueries, MemorySettings, descendants, finish_on_main, test_runtime, wait_until,
-};
+use crate::test_support::{FakeSession, MemorySettings, descendants, finish_on_main, test_runtime, wait_until};
 use crate::ui::editor::{SqlEditor, SqlEditorInit};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -686,12 +684,12 @@ fn comes_back(view: &sourceview5::View) -> bool {
     wait_until(WAIT, shown).is_ok()
 }
 
-/// A provider on a session to the engine `driver`, speaking `dialect`, with
-/// the snippets of `library`.
+/// A provider on a session to the engine `driver`, speaking `dialect`,
+/// with its snippets from `folder`.
 fn on_engine(
     driver: &str,
     dialect: std::sync::Arc<dyn tablepro_core::dialect::SqlDialect>,
-    library: Rc<SnippetLibrary>,
+    folder: &std::path::Path,
 ) -> Harness {
     let runtime = test_runtime();
     let mut request = tablepro_session::fakes::FakeConnector::request().expect("a request");
@@ -705,18 +703,9 @@ fn on_engine(
     let active = ActiveSession::new();
     active.replace(fake.session.clone());
     Harness {
-        provider: SqlCompletionProvider::new(active, runtime.tasks(), library),
+        provider: SqlCompletionProvider::new(active, runtime.tasks(), SnippetLibrary::new(folder.to_owned())),
         session: Some(fake),
         _runtime: runtime,
-    }
-}
-
-impl Harness {
-    fn connection(&self) -> uuid::Uuid {
-        self.session
-            .as_ref()
-            .map(|fake| fake.session.metadata().id)
-            .expect("a session")
     }
 }
 
@@ -760,42 +749,36 @@ fn snippets_are_offered_only_where_a_statement_can_go() {
 }
 
 #[gtk4::test]
-fn a_saved_query_keyword_is_offered_on_its_connection_and_a_global_one_everywhere() {
-    let queries = KeywordQueries::new();
+fn a_folder_snippet_is_offered_on_its_engines_connections_only() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    crate::test_support::write_text_file(
+        &folder.path().join("postgres.snippets"),
+        "<snippets>\n  <snippet _name=\"Vacuum\" trigger=\"vac\">\n    <text languages=\"postgres\">VACUUM ${1:table_name};$0</text>\n  </snippet>\n</snippets>\n",
+    );
     let dialect = || -> std::sync::Arc<dyn tablepro_core::dialect::SqlDialect> {
         std::sync::Arc::new(tablepro_test_support::FakeDialect)
     };
-    let postgres = on_engine("postgres", dialect(), queries.library.clone());
-    let mysql = on_engine("mysql", dialect(), queries.library.clone());
-    queries.save("Vacuum", "VACUUM ${1:table_name};", Some(postgres.connection()), "vac");
-    queries.save("Count", "SELECT COUNT(*) FROM ${1:t}", None, "cnt");
-    wait_until(WAIT, || snippets(&proposals(&postgres, "vac|")) == ["vac"]).expect("the keyword offered");
+    let postgres = on_engine("postgres", dialect(), folder.path());
+    let mysql = on_engine("mysql", dialect(), folder.path());
 
+    assert_eq!(snippets(&proposals(&postgres, "vac|")), ["vac"]);
     assert_eq!(snippets(&proposals(&mysql, "vac|")), Vec::<&str>::new());
-    assert_eq!(snippets(&proposals(&mysql, "cnt|")), ["cnt"]);
-    let vac = proposals(&postgres, "vac|");
-    let vac = find(&vac, "vac");
-    assert!(
-        matches!(vac.kind(), ProposalKind::Snippet(snippet) if matches!(snippet.origin, SnippetOrigin::SavedQuery(_)))
-    );
-    assert_eq!(column_text(vac, CompletionColumn::After).as_deref(), Some("Vacuum"));
-    assert_eq!(
-        column_text(vac, CompletionColumn::Comment).as_deref(),
-        Some("VACUUM ${1:table_name};")
-    );
 }
 
 #[gtk4::test]
-fn a_redis_connection_is_offered_the_global_keywords_and_nothing_of_sql() {
-    let queries = KeywordQueries::new();
-    queries.save("Scan", "SCAN ${1:0} MATCH ${2:pattern}", None, "scan");
+fn a_redis_connection_is_offered_its_own_snippets_and_nothing_of_sql() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    crate::test_support::write_text_file(
+        &folder.path().join("redis.snippets"),
+        "<snippets>\n  <snippet trigger=\"scan\">\n    <text languages=\"redis\">SCAN ${1:0} MATCH ${2:pattern}$0</text>\n  </snippet>\n  <snippet trigger=\"cnt\">\n    <text languages=\"sql\">SELECT COUNT(*) FROM ${1:table_name};$0</text>\n  </snippet>\n</snippets>\n",
+    );
     let redis = on_engine(
         "redis",
         std::sync::Arc::new(tablepro_driver_redis::RedisDialect),
-        queries.library.clone(),
+        folder.path(),
     );
-    wait_until(WAIT, || labels(&proposals(&redis, "sc|")) == ["scan"]).expect("the keyword offered");
 
+    assert_eq!(labels(&proposals(&redis, "sc|")), ["scan"]);
     assert_eq!(labels(&proposals(&redis, "GET key\nsc|")), ["scan"]);
     for word in ["cnt|", "ins|", "sel|"] {
         assert_eq!(labels(&proposals(&redis, word)), Vec::<&str>::new(), "{word}");
@@ -804,9 +787,10 @@ fn a_redis_connection_is_offered_the_global_keywords_and_nothing_of_sql() {
 }
 
 #[gtk4::test]
-fn a_keyword_saved_while_the_editor_is_open_is_offered() {
-    let queries = KeywordQueries::new();
-    let screen = OnScreen::with_snippets(ConnectionScript::default(), Vec::new(), "c", queries.library.clone());
+fn a_snippet_file_added_while_the_editor_is_open_is_offered() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let library = SnippetLibrary::new(folder.path().to_owned());
+    let screen = OnScreen::with_snippets(ConnectionScript::default(), Vec::new(), "c", library.clone());
     let view = screen.view();
     let buffer = view.buffer();
     buffer.place_cursor(&buffer.end_iter());
@@ -815,18 +799,20 @@ fn a_keyword_saved_while_the_editor_is_open_is_offered() {
     assert!(!shown(&view).iter().any(|text| text == "cnt"));
     view.completion().hide();
 
-    queries.save("Count", "SELECT COUNT(*) FROM ${1:table_name};", None, "cnt");
+    crate::test_support::write_text_file(
+        &folder.path().join("count.snippets"),
+        "<snippets>\n  <snippet trigger=\"cnt\">\n    <text languages=\"sql\">SELECT COUNT(*) FROM ${1:table_name};$0</text>\n  </snippet>\n</snippets>\n",
+    );
     wait_until(WAIT, || {
-        queries
-            .library
-            .offered(None, tablepro_core::sql_syntax::SqlGrammar::PostgreSql)
+        library
+            .offered(Some("fake"), tablepro_core::sql_syntax::SqlGrammar::PostgreSql)
             .iter()
             .any(|snippet| snippet.trigger == "cnt")
     })
-    .expect("the library to read the new keyword");
+    .expect("the library to read the new file");
     view.completion().show();
 
-    screen.wait_for("cnt").expect("the keyword in the list");
+    screen.wait_for("cnt").expect("the new file's snippet in the list");
 }
 
 /// These press real keys on the X display every test shares; nextest runs

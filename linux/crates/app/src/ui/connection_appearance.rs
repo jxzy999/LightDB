@@ -138,18 +138,13 @@ pub(crate) fn show_icon(image: &gtk::Image, icon: Option<ConnectionIcon>) {
 /// so it reads in both styles.
 pub(crate) fn tag_pill(tag: &ConnectionTag) -> gtk::Label {
     let pill = gtk::Label::builder()
-        .label(tag.name.shown())
+        .label(tag.name.as_str())
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .max_width_chars(16)
         .valign(gtk::Align::Center)
-        .tooltip_text(tag.name.shown())
+        .tooltip_text(tag.name.as_str())
         .build();
-    // A tag with no colour, which macOS can hold, takes the neutral one.
-    pill.set_css_classes(&[
-        "tp-tag-pill",
-        "caption",
-        color_class(tag.color.unwrap_or(ConnectionColor::Slate)),
-    ]);
+    pill.set_css_classes(&["tp-tag-pill", "caption", color_class(tag.color)]);
     pill
 }
 
@@ -172,7 +167,7 @@ pub(crate) fn tag_pills<'a>(tags: impl IntoIterator<Item = &'a ConnectionTag>) -
 
 /// "Tags: production, acme", or nothing for a connection with none.
 pub(crate) fn tags_description<'a>(tags: impl IntoIterator<Item = &'a ConnectionTag>) -> Option<String> {
-    let names: Vec<String> = tags.into_iter().map(|tag| tag.name.shown()).collect();
+    let names: Vec<&str> = tags.into_iter().map(|tag| tag.name.as_str()).collect();
     if names.is_empty() {
         return None;
     }

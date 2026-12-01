@@ -15,9 +15,8 @@ use russh::keys::ssh_key::private::Ed25519Keypair;
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_ffi::{
     ConnectionRecord, ConnectionSecrets, Core, CoreError, FileOpenRequest, HostConfig, HostPrompter, HostSecretError,
-    HostSecrets, ObjectScopeArg, ProfileKindTag, PromptAnswer, PromptPurposeTag, PromptRequest, RunOutcome,
-    RunSettings, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshSettings, TableName,
-    TlsModeTag, TlsSettings,
+    HostSecrets, ObjectScopeArg, PromptAnswer, PromptPurposeTag, PromptRequest, RunOutcome, RunSettings, SafeModeTag,
+    SecretItemTag, SecretKindTag, SshAuthTag, SshSettings, TableName, TlsModeTag, TlsSettings,
 };
 use tokio::net::TcpListener;
 
@@ -54,10 +53,6 @@ impl HostSecrets for MemorySecrets {
     fn delete_connection(&self, connection_id: String) -> Result<(), HostSecretError> {
         self.0.lock().unwrap().retain(|(id, _), _| *id != connection_id);
         Ok(())
-    }
-
-    fn delete_profile(&self, _: String, _: ProfileKindTag) -> Result<SecretDeletionTag, HostSecretError> {
-        Ok(SecretDeletionTag::Deleted)
     }
 
     fn load_item(&self, _: SecretItemTag) -> Result<Option<SecretString>, HostSecretError> {
@@ -145,10 +140,6 @@ impl HostSecrets for RefusingSecrets {
         self.memory.delete_connection(connection_id)
     }
 
-    fn delete_profile(&self, _: String, _: ProfileKindTag) -> Result<SecretDeletionTag, HostSecretError> {
-        Ok(SecretDeletionTag::Deleted)
-    }
-
     fn load_item(&self, item: SecretItemTag) -> Result<Option<SecretString>, HostSecretError> {
         self.memory.load_item(item)
     }
@@ -191,7 +182,7 @@ fn record(name: &str, driver_id: &str, database: &str) -> ConnectionRecord {
             server_name: None,
         },
         ssh: None,
-        safe_mode: SafeModeTag::Silent,
+        safe_mode: SafeModeTag::Off,
         query_timeout_secs: None,
         color: None,
         group_id: None,
@@ -199,10 +190,6 @@ fn record(name: &str, driver_id: &str, database: &str) -> ConnectionRecord {
         tags: Vec::new(),
         ai_policy: None,
         external_access: None,
-        project_id: None,
-        icon: None,
-        order: 0,
-        local_only: None,
     }
 }
 
@@ -240,9 +227,9 @@ async fn a_saved_connection_comes_back_in_its_group_and_among_the_favourites() {
     let core = core(dir.path(), MemorySecrets::default());
     let library = core.library().unwrap();
 
-    let group = library.create_group("Work".to_owned(), None, None).await.unwrap();
+    let group = library.create_group("Work".to_owned(), None).await.unwrap();
     let nested = library
-        .create_group("Staging".to_owned(), Some(group.id.clone()), None)
+        .create_group("Staging".to_owned(), Some(group.id.clone()))
         .await
         .unwrap();
     let mut shop = record("shop", "postgres", "shop");
@@ -265,7 +252,7 @@ async fn a_groups_colour_is_set_taken_off_and_an_unknown_one_refused() {
     let dir = tempfile::tempdir().unwrap();
     let core = core(dir.path(), MemorySecrets::default());
     let library = core.library().unwrap();
-    let group = library.create_group("Work".to_owned(), None, None).await.unwrap();
+    let group = library.create_group("Work".to_owned(), None).await.unwrap();
 
     library
         .set_group_color(group.id.clone(), Some("red".to_owned()))
@@ -282,149 +269,6 @@ async fn a_groups_colour_is_set_taken_off_and_an_unknown_one_refused() {
     assert_eq!(red.as_deref(), Some("red"));
     assert_eq!(refused.code(), "library.unknown_color");
     assert_eq!(none, None);
-}
-
-#[tokio::test]
-async fn local_only_is_kept_by_a_save_that_leaves_it_listed_and_set_from_the_list() {
-    let dir = tempfile::tempdir().unwrap();
-    let core = core(dir.path(), MemorySecrets::default());
-    let library = core.library().unwrap();
-
-    let added = library
-        .save(
-            ConnectionRecord {
-                local_only: Some(true),
-                ..record("one", "sqlite", "C:/data/one.db")
-            },
-            ConnectionSecrets::default(),
-        )
-        .await
-        .unwrap();
-    let renamed = library
-        .save(
-            ConnectionRecord {
-                name: "renamed".to_owned(),
-                local_only: None,
-                ..added.clone()
-            },
-            ConnectionSecrets::default(),
-        )
-        .await
-        .unwrap();
-    let plain = library
-        .save(record("two", "sqlite", "C:/data/two.db"), ConnectionSecrets::default())
-        .await
-        .unwrap();
-    let kept = library.snapshot().await.unwrap();
-    library
-        .set_local_only(vec![added.id.clone(), plain.id.clone()], false)
-        .await
-        .unwrap();
-    let listed = library.snapshot().await.unwrap();
-    let unknown = library
-        .set_local_only(vec![uuid::Uuid::new_v4().to_string()], true)
-        .await
-        .unwrap_err();
-
-    assert_eq!(kept.local_only, vec![added.id.clone()]);
-    assert_eq!(renamed.local_only, None);
-    assert!(listed.local_only.is_empty());
-    assert_eq!(unknown.code(), "storage.connection_not_found");
-}
-
-// Holds a store until released, then refuses it, as a keychain that times out does.
-#[derive(Clone)]
-struct HeldSecrets {
-    memory: MemorySecrets,
-    entered: Arc<tokio::sync::Notify>,
-    release: Arc<(Mutex<bool>, std::sync::Condvar)>,
-}
-
-impl HostSecrets for HeldSecrets {
-    fn load(&self, connection_id: String, kind: SecretKindTag) -> Result<Option<SecretString>, HostSecretError> {
-        self.memory.load(connection_id, kind)
-    }
-
-    fn store(&self, _: String, _: SecretKindTag, _: SecretString, _: String) -> Result<(), HostSecretError> {
-        self.entered.notify_one();
-        let (released, wake) = &*self.release;
-        let mut released = released.lock().unwrap();
-        while !*released {
-            released = wake.wait(released).unwrap();
-        }
-        Err(HostSecretError::Locked)
-    }
-
-    fn relabel(&self, connection_id: String, kind: SecretKindTag, label: String) -> Result<(), HostSecretError> {
-        self.memory.relabel(connection_id, kind, label)
-    }
-
-    fn delete(&self, connection_id: String, kind: SecretKindTag) -> Result<(), HostSecretError> {
-        self.memory.delete(connection_id, kind)
-    }
-
-    fn delete_connection(&self, connection_id: String) -> Result<(), HostSecretError> {
-        self.memory.delete_connection(connection_id)
-    }
-
-    fn delete_profile(&self, _: String, _: ProfileKindTag) -> Result<SecretDeletionTag, HostSecretError> {
-        Ok(SecretDeletionTag::Deleted)
-    }
-
-    fn load_item(&self, item: SecretItemTag) -> Result<Option<SecretString>, HostSecretError> {
-        self.memory.load_item(item)
-    }
-
-    fn store_item(&self, item: SecretItemTag, secret: SecretString) -> Result<(), HostSecretError> {
-        self.memory.store_item(item, secret)
-    }
-
-    fn delete_item(&self, item: SecretItemTag) -> Result<(), HostSecretError> {
-        self.memory.delete_item(item)
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn local_only_set_while_a_refused_save_puts_its_connection_back_stays() {
-    let dir = tempfile::tempdir().unwrap();
-    let secrets = HeldSecrets {
-        memory: MemorySecrets::default(),
-        entered: Arc::new(tokio::sync::Notify::new()),
-        release: Arc::new((Mutex::new(false), std::sync::Condvar::new())),
-    };
-    let core = core(dir.path(), secrets.clone());
-    let library = core.library().unwrap();
-    let saved = library
-        .save(record("shop", "mysql", "shop"), ConnectionSecrets::default())
-        .await
-        .unwrap();
-
-    let entered = secrets.entered.notified();
-    let edited = ConnectionRecord {
-        name: "shop (prod)".to_owned(),
-        ..saved.clone()
-    };
-    let excluding = async {
-        entered.await;
-        // Queued behind the save's hold before the store answers, so its put back runs first.
-        let excluded = library.set_local_only(vec![saved.id.clone()], true);
-        let release = async {
-            tokio::task::yield_now().await;
-            let (released, wake) = &*secrets.release;
-            *released.lock().unwrap() = true;
-            wake.notify_all();
-        };
-        let (excluded, ()) = tokio::join!(excluded, release);
-        excluded
-    };
-    let (refused, excluded) = tokio::join!(library.save(edited, with_password("hunter2")), excluding);
-    let refused = refused.unwrap_err();
-    excluded.unwrap();
-    let listed = library.snapshot().await.unwrap();
-
-    assert_eq!(refused.code(), "secret.locked");
-    assert_eq!(listed.connections[0].name, "shop");
-    assert_eq!(listed.local_only, vec![saved.id.clone()]);
 }
 
 #[test]
@@ -954,8 +798,6 @@ fn through_ssh(port: u16) -> ConnectionRecord {
         username: Some("tester".to_owned()),
         jump_hosts: Vec::new(),
         auth: SshAuthTag::Password,
-        enabled: None,
-        options: None,
     });
     shop
 }
@@ -1082,14 +924,14 @@ async fn a_tag_goes_on_several_connections_and_a_rename_reaches_all_of_them() {
         .await
         .unwrap();
     library
-        .update_tag(tag.id.clone(), "production".to_owned(), Some("orange".to_owned()))
+        .update_tag(tag.id.clone(), "production".to_owned(), "orange".to_owned())
         .await
         .unwrap();
     let snapshot = library.snapshot().await.unwrap();
 
     assert_eq!(snapshot.tags.len(), 1);
     assert_eq!(snapshot.tags[0].name, "production");
-    assert_eq!(snapshot.tags[0].color.as_deref(), Some("orange"));
+    assert_eq!(snapshot.tags[0].color, "orange");
     assert!(snapshot.connections.iter().all(|saved| saved.tags == [tag.id.clone()]));
 
     library
@@ -1197,7 +1039,7 @@ async fn a_drop_places_connections_before_another_and_reorders_favourites() {
     let dir = tempfile::tempdir().unwrap();
     let core = core(dir.path(), MemorySecrets::default());
     let library = core.library().unwrap();
-    let group = library.create_group("Work".to_owned(), None, None).await.unwrap();
+    let group = library.create_group("Work".to_owned(), None).await.unwrap();
     let mut ids = Vec::new();
     for name in ["a", "b", "c"] {
         let saved = library
@@ -1247,8 +1089,8 @@ async fn a_group_dropped_on_another_goes_inside_it_but_not_inside_itself() {
     let dir = tempfile::tempdir().unwrap();
     let core = core(dir.path(), MemorySecrets::default());
     let library = core.library().unwrap();
-    let work = library.create_group("Work".to_owned(), None, None).await.unwrap();
-    let staging = library.create_group("Staging".to_owned(), None, None).await.unwrap();
+    let work = library.create_group("Work".to_owned(), None).await.unwrap();
+    let staging = library.create_group("Staging".to_owned(), None).await.unwrap();
 
     library
         .move_groups(vec![staging.id.clone()], Some(work.id.clone()), None)

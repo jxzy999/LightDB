@@ -22,7 +22,7 @@ extension DataFileController {
     }
 
     var hasActiveQuery: Bool {
-        filterState.isFiltering || !trimmedSearchText.isEmpty || sortState.isSorting
+        !filterState.rerunFilters.filters.isEmpty || !trimmedSearchText.isEmpty || sortState.isSorting
     }
 
     var trimmedSearchText: String {
@@ -37,53 +37,34 @@ extension DataFileController {
         })
     }
 
-    func applyCheckedFilters() {
-        commitFilterState(filterState.applyingCheckedRows())
+    func applyAllFilters() {
+        commitFilters(.all)
     }
 
-    func applyFiltersInCurrentMode() {
-        commitFilterState(filterState.applyingCurrentMode())
+    func applySoloFilter(_ filter: TableFilter) {
+        commitFilters(.solo(filter.id))
     }
 
-    func applyFilterAlone(_ filterID: UUID) {
-        guard let next = filterState.applyingAlone(filterID) else { return }
-        commitFilterState(next)
-    }
-
-    func turnOffFilters() {
-        commitFilterState(filterState.turningOff())
-    }
-
-    func removeFilter(_ filterID: UUID) {
-        let next = filterState.removingFilter(filterID)
-        guard next.applied != filterState.applied else {
-            filterState = next
-            return
-        }
-        commitFilterState(next)
-    }
-
-    func removeAllFilters() {
-        commitFilterState(filterState.removingAllFilters())
-    }
-
-    // Once a running row names a column the file no longer has, the filter stops rather than run
-    // without it under a panel that says it applies.
+    /// The running filters stop counting as applied once one names a column the file no longer has,
+    /// after a header row is toggled for instance, rather than run without it under a panel that
+    /// still says it applies.
     private func dropFiltersTheFileCannotRun() {
-        guard let applied = filterState.applied,
-              !applied.filters.allSatisfy({ cellPredicate(for: $0) != nil }) else { return }
-        filterState.applied = nil
+        guard !filterState.rerunFilters.filters.allSatisfy({ cellPredicate(for: $0) != nil }) else { return }
+        filterState.commit = nil
+        filterState.adoptAppliedFiltersAsRunning()
         showMessage(String(localized: "This file cannot filter rows with these conditions."))
     }
 
-    // A row the file cannot evaluate, a raw condition or a column the file lacks, refuses the apply,
-    // or the grid would show every row under a panel that says it is filtered.
-    func commitFilterState(_ next: TabFilterState) {
-        guard (next.applied?.filters ?? []).allSatisfy({ cellPredicate(for: $0) != nil }) else {
+    /// A row the file cannot evaluate, a raw condition or a column the file lacks, refuses the apply.
+    /// Left out, the grid would show every row under a panel that says it is filtered.
+    private func commitFilters(_ commit: FilterCommit) {
+        let filters = TabFilterState.resolve(commit, in: filterState.filters)
+        guard filters.allSatisfy({ cellPredicate(for: $0) != nil }) else {
             showMessage(String(localized: "This file cannot filter rows with these conditions."))
             return
         }
-        filterState = next
+        filterState.commit = commit
+        filterState.adoptAppliedFiltersAsRunning()
         runQuery()
     }
 
@@ -165,10 +146,10 @@ extension DataFileController {
 
     func currentPredicate() -> TabularRowPredicate {
         var parts: [TabularRowPredicate] = []
-        let applied = filterState.applied
-        let filters = (applied?.filters ?? []).compactMap(cellPredicate(for:))
-        if let applied, !filters.isEmpty {
-            switch applied.logicMode {
+        let rerun = filterState.rerunFilters
+        let filters = rerun.filters.compactMap(cellPredicate(for:))
+        if !filters.isEmpty {
+            switch rerun.logicMode {
             case .and:
                 parts.append(.all(filters))
             case .or:

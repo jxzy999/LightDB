@@ -15,8 +15,7 @@ jobs:
   macos:
     name: macOS Tests
     runs-on: xcode-27
-    # A warm run takes about 105 minutes. A Cargo.lock change misses the Rust cache and adds about 20 minutes to rebuild the core.
-    timeout-minutes: 150
+    timeout-minutes: 120
     env:
       NSUnbufferedIO: "YES"
       COMPILE_PLUGINS: ${{ inputs.plugins }}
@@ -72,7 +71,7 @@ jobs:
       # registry-only drivers.
       - name: Set up Go for the SAP HANA helper
         if: ${{ !cancelled() && env.COMPILE_PLUGINS == 'true' }}
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: apple/Native/HanaBridge/go.mod
           cache: false
@@ -85,7 +84,6 @@ jobs:
           scripts/build-dameng.sh arm64
           scripts/build-hana.sh arm64
 
-      # Before the Unit plan, whose PluginMetadataCuratedParityTests loads the plugins built here.
       - name: Compile every plugin
         if: ${{ !cancelled() && steps.bridges.outcome == 'success' }}
         run: |

@@ -227,7 +227,7 @@ final class SchemaProviderRegistry: CatalogChangeTarget {
                     await provider.resetForDatabase(
                         scope.database,
                         tables: tables,
-                        facts: CatalogDriverFacts(driver),
+                        driver: driver,
                         connection: resolvedConnection
                     )
                     await provider.setNamespaces(schemas: schemas, databases: databases)

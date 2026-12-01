@@ -23,7 +23,8 @@ internal struct WelcomeGroupRowModel: Equatable {
     internal let connectionCount: Int
 }
 
-// Shared by tags and groups: a group draws the icon it was given, a tag always draws the tag.
+/// Shared by tags and groups, so each label carries its own symbol: a group draws the icon it was
+/// given, a tag always draws the tag.
 internal struct WelcomeTagLabel: Hashable {
     internal let name: String
     internal let color: ConnectionColor
@@ -37,7 +38,6 @@ internal struct WelcomeConnectionRowModel: Equatable {
     internal let type: DatabaseType
     internal let iconName: String?
     internal let identityColor: ConnectionColor?
-    internal let environment: ConnectionEnvironment
     internal let tags: [WelcomeTagLabel]
     internal let hiddenTagCount: Int
     internal let groupLabel: WelcomeTagLabel?
@@ -46,30 +46,6 @@ internal struct WelcomeConnectionRowModel: Equatable {
     internal let tooltip: String
     // Part of the model so a reload hands a reused row a changed value; status has no observable home.
     internal let status: ConnectionDisplayStatus
-
-    internal var hasSecondLine: Bool {
-        !detail.isEmpty || groupLabel != nil || !tags.isEmpty || hiddenTagCount > 0
-    }
-
-    // The tile is hidden from VoiceOver, so the label names the engine a custom icon may replace.
-    internal var accessibilityLabel: String {
-        [name, type.displayName, environment.accessibilityName]
-            .compactMap { $0 }
-            .joined(separator: ", ")
-    }
-
-    internal var accessibilityValue: String {
-        let presentation = ConnectionStatusPresentation(status)
-        var parts: [String] = []
-        if isDriverRejected { parts.append(String(localized: "Plugin not loaded")) }
-        if isLocalOnly { parts.append(String(localized: "Local only")) }
-        if presentation.symbol != nil { parts.append(presentation.accessibilityStatus) }
-        parts.append(detail)
-        if let groupLabel { parts.append(groupLabel.name) }
-        parts.append(contentsOf: tags.map(\.name))
-        if hiddenTagCount > 0 { parts.append(String(format: String(localized: "+%lld"), Int64(hiddenTagCount))) }
-        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
-    }
 }
 
 internal enum WelcomeSortOption: CaseIterable {
@@ -131,10 +107,9 @@ internal enum WelcomeRowPresentation {
 
     internal static let renameGlyphSide: CGFloat = 16
 
-    // Whichever service syncs, or none: Local only keeps the connection and its passwords here.
-    internal static var localOnlyNote: String { String(localized: "Local only, stays on this Mac") }
-
-    // An asset logo comes at its artboard size, which the width-only rename image view takes as its height.
+    /// An image rather than a symbol name, because most engine logos are assets. An asset comes at
+    /// its SVG artboard size (2500pt for one), and the rename field's image view is constrained in
+    /// width only, so it would take that as its height.
     internal static func renameGlyph(for connection: DatabaseConnection) -> NSImage? {
         guard let image = LibraryGlyph.connectionNSImage(
             type: connection.type,
@@ -164,11 +139,10 @@ internal enum WelcomeRowPresentation {
         return WelcomeConnectionRowModel(
             id: connection.id,
             name: connection.name,
-            detail: Self.detail(connection.connectionSubtitle, under: connection.name),
+            detail: connection.connectionSubtitle,
             type: connection.type,
             iconName: connection.iconName,
             identityColor: connection.identityColor,
-            environment: ConnectionEnvironment.stored(in: connection.additionalFields),
             tags: Array(labels.prefix(visibleTagLimit)),
             hiddenTagCount: max(0, labels.count - visibleTagLimit),
             groupLabel: section == .connections ? nil : group.map { groupLabel($0) },
@@ -176,44 +150,6 @@ internal enum WelcomeRowPresentation {
             isDriverRejected: isDriverRejected,
             tooltip: tooltip(for: connection, groupPath: groupPath, tags: tags),
             status: ConnectionStatusResolver.status(for: connection.id)
-        )
-    }
-
-    // A team's copy says in its tooltip who last changed it, as the core reports for the item.
-    internal static func teamConnection(
-        _ connection: DatabaseConnection,
-        section: LibrarySectionKind,
-        lastWriter: String?,
-        lastChangedAt: Date?
-    ) -> WelcomeConnectionRowModel {
-        let row = savedConnection(connection, section: section, tags: [], group: nil, groupPath: [], isDriverRejected: false)
-        guard let lastChange = lastChangeLine(by: lastWriter, at: lastChangedAt) else { return row }
-        return WelcomeConnectionRowModel(
-            id: row.id,
-            name: row.name,
-            detail: row.detail,
-            type: row.type,
-            iconName: row.iconName,
-            identityColor: row.identityColor,
-            environment: row.environment,
-            tags: row.tags,
-            hiddenTagCount: row.hiddenTagCount,
-            groupLabel: row.groupLabel,
-            isLocalOnly: row.isLocalOnly,
-            isDriverRejected: row.isDriverRejected,
-            tooltip: row.tooltip + "\n" + lastChange,
-            status: row.status
-        )
-    }
-
-    // Nil when the pull named no one to this account.
-    internal static func lastChangeLine(by writer: String?, at date: Date?) -> String? {
-        guard let writer else { return nil }
-        guard let date else { return String(format: String(localized: "Last changed by %@"), writer) }
-        return String(
-            format: String(localized: "Last changed by %1$@ on %2$@"),
-            writer,
-            date.formatted(date: .abbreviated, time: .shortened)
         )
     }
 
@@ -230,11 +166,10 @@ internal enum WelcomeRowPresentation {
         return WelcomeConnectionRowModel(
             id: linked.id,
             name: exportable.name,
-            detail: Self.detail(detail, under: exportable.name),
+            detail: detail,
             type: type,
             iconName: LibrarySymbolCatalog.normalizedName(exportable.iconName),
             identityColor: exportable.color.flatMap { ConnectionColor(rawValue: $0) }.flatMap { $0.isDefault ? nil : $0 },
-            environment: ConnectionEnvironment.stored(in: exportable.additionalFields),
             tags: [],
             hiddenTagCount: 0,
             groupLabel: nil,
@@ -243,12 +178,6 @@ internal enum WelcomeRowPresentation {
             tooltip: [exportable.name, type.displayName, account + detail].joined(separator: "\n"),
             status: ConnectionStatusResolver.status(for: linked.id)
         )
-    }
-
-    // A connection saved with no name is named after its address, which would then repeat under it.
-    internal static func detail(_ detail: String, under name: String) -> String {
-        let trimmed = detail.trimmingCharacters(in: .whitespaces)
-        return trimmed == name.trimmingCharacters(in: .whitespaces) ? "" : detail
     }
 
     internal static func endpoint(host: String, port: Int, defaultPort: Int, database: String) -> String {
@@ -274,7 +203,7 @@ internal enum WelcomeRowPresentation {
             lines.append(String(format: String(localized: "Tags: %@"), tags.map(\.name).joined(separator: ", ")))
         }
         if connection.localOnly && !connection.isSample {
-            lines.append(localOnlyNote)
+            lines.append(String(localized: "Not synced to iCloud"))
         }
         return lines.joined(separator: "\n")
     }

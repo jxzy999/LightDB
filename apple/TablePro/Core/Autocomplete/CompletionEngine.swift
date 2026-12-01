@@ -108,14 +108,12 @@ final class CompletionEngine {
         cursorPosition: Int,
         keywordCase: SQLKeywordCase = .default,
         identifierCase: SQLIdentifierCase = .default,
-        forcedTableReferences: [TableReference]? = nil,
-        suppressesEmptyPrefix: Bool = false
+        forcedTableReferences: [TableReference]? = nil
     ) async -> CompletionContext? {
         let session = await provider.completionSession(
             text: text,
             cursorPosition: cursorPosition,
-            forcedTableReferences: forcedTableReferences,
-            suppressesEmptyPrefix: suppressesEmptyPrefix
+            forcedTableReferences: forcedTableReferences
         )
         guard !session.items.isEmpty else { return nil }
 

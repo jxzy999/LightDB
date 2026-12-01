@@ -44,8 +44,6 @@ pub struct TableProApplication {
     pub(super) activity: Cell<Activity>,
     // Set at the primary instance's startup; the license ask counts its quiet period from it.
     pub(super) launched_at: Cell<Option<std::time::Instant>>,
-    // Which finished query the license ask is waiting on; a later one takes over its wait.
-    pub(super) ask_check: Cell<u64>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -104,10 +102,7 @@ impl ApplicationImpl for TableProApplication {
         sourceview5::init();
         let app = self.obj();
         install_app_actions(&app);
-        match self.services.get() {
-            Some(services) => super::keymap::follow(app.upcast_ref(), services.settings.gio()),
-            None => install_application_accelerators(&*app),
-        }
+        install_application_accelerators(&*app);
         app.follow_activity();
         if let Some(services) = self.services.get() {
             services.start();

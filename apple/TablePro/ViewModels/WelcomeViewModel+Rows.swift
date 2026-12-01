@@ -15,17 +15,8 @@ extension WelcomeViewModel {
             if section.acceptsSavedConnections, let connection = connectionsById[id] {
                 return .connection(savedRowModel(connection, section: section))
             }
-            switch sharedConnectionsById[id] {
-            case .linked(let linked):
-                return .connection(WelcomeRowPresentation.sharedConnection(linked, section: section))
-            case .team(let connection):
-                let team = TeamLibrary.shared.content.connection(rowID: connection.id)
-                return .connection(WelcomeRowPresentation.teamConnection(
-                    connection, section: section, lastWriter: team?.lastWriter, lastChangedAt: team?.lastChangedAt
-                ))
-            case nil:
-                return .empty
-            }
+            guard let shared = sharedConnectionsById[id] else { return .empty }
+            return .connection(WelcomeRowPresentation.sharedConnection(shared, section: section))
         }
     }
 

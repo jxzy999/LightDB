@@ -15,7 +15,7 @@ struct SidebarTreeView: View {
     // Also carries the all-schema listing the view model's scan reads, so a listing that lands redraws the verdicts.
     @ObservedObject var catalog: ConnectionSidebarCatalog
 
-    @ObservedObject private var sidebarDisplay = SidebarDisplayPreferences.shared
+    @ObservedObject private var settingsManager = AppSettingsManager.shared
 
     private var activeDatabase: String? {
         let name = coordinator?.browseDatabaseName ?? ""
@@ -35,7 +35,7 @@ struct SidebarTreeView: View {
             schemaService.schemas(for: connectionId),
             systemSchemas: systemSchemas,
             activeSchema: coordinator?.toolbarState.currentSchema,
-            showsSystem: sidebarDisplay.options.showSystemContainers,
+            showsSystem: settingsManager.general.showSystemContainers,
             selected: sidebarState.schemaFilter(for: activeDatabase),
             pinned: Set(pendingTruncates.union(pendingDeletes).compactMap(\.qualifyingSchema))
         )
@@ -45,14 +45,14 @@ struct SidebarTreeView: View {
         viewModel.filterQuery
     }
 
-    // The outline's own verdict, so the empty state and the rows never disagree.
-    private func visibleSchemas(of schemas: [String]) -> [String] {
+    /// The same verdict the outline applies, so the empty state and the rows can never disagree about
+    /// whether a schema survived the filter.
+    private var visibleSchemas: [String] {
         guard !searchText.isEmpty else { return schemas }
         // The listing of the database the schemas were read from, which during a switch is the one being left.
         let listingMatches = schemaService.loadedScope(for: connectionId).flatMap {
             viewModel.schemaListingMatches(database: $0.database, searchText: searchText)
         }
-        let database = activeDatabase
         return schemas.filter { schema in
             DatabaseTreeFilter.hierarchicalSchemaSearchVerdict(
                 schema: schema,
@@ -63,8 +63,7 @@ struct SidebarTreeView: View {
                     connectionId: connectionId,
                     schema: schema,
                     searchText: searchText,
-                    database: database,
-                    filter: { viewModel.containerBuckets(database: database ?? "", schema: schema, source: $0) }
+                    database: activeDatabase
                 ),
                 listingMatches: listingMatches,
                 listingCoversSchema: !systemSchemas.contains(schema)
@@ -73,11 +72,10 @@ struct SidebarTreeView: View {
     }
 
     var body: some View {
-        let schemas = self.schemas
         Group {
             if schemas.isEmpty {
                 emptySchemasState
-            } else if !searchText.isEmpty && visibleSchemas(of: schemas).isEmpty {
+            } else if !searchText.isEmpty && visibleSchemas.isEmpty {
                 noMatchState
             } else {
                 VStack(spacing: 0) {
@@ -94,6 +92,8 @@ struct SidebarTreeView: View {
         }
     }
 
+    /// Same outline the other two sidebar shapes use. See `SidebarView.tableList` for why a SwiftUI
+    /// `List` cannot serve here.
     private var treeList: some View {
         DatabaseTreeOutlineView(
             connectionId: connectionId,
@@ -109,10 +109,10 @@ struct SidebarTreeView: View {
             activeDatabase: activeDatabase,
             activeSchema: coordinator?.toolbarState.currentSchema,
             selectedTables: windowState.selectedTables,
-            showRecentTables: sidebarDisplay.options.showRecentTables,
-            showSystemContainers: sidebarDisplay.options.showSystemContainers,
-            showsPartitions: sidebarDisplay.options.showPartitions,
-            rowSizePreference: sidebarDisplay.options.rowSize
+            showRecentTables: settingsManager.general.showRecentTables,
+            showSystemContainers: settingsManager.general.showSystemContainers,
+            showsPartitions: settingsManager.general.showPartitions,
+            rowSizePreference: settingsManager.general.sidebarRowSize
         )
     }
 

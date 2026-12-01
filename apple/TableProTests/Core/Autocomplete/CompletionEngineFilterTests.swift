@@ -97,7 +97,7 @@ struct CompletionEngineFilterTests {
             "orders": [TestFixtures.makeColumnInfo(name: "total")]
         ]
 
-        let provider = SQLSchemaProvider.reading(from: driver)
+        let provider = SQLSchemaProvider()
         await provider.resetForDatabase("testdb", tables: driver.tablesToReturn, driver: driver)
         _ = await provider.getColumns(for: "users")
         _ = await provider.getColumns(for: "orders")

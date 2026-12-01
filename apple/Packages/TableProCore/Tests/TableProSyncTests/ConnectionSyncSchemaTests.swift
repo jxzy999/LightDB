@@ -67,14 +67,11 @@ struct ConnectionSyncSchemaTests {
         #expect(Set(record.allKeys()).isSubset(of: ConnectionSyncField.declaredKeys))
     }
 
-    // `projectId` waits for the Production deploy. Empty this set in the commit that verifies it.
-    private static let pendingProductionDeploy: Set<ConnectionSyncField> = [.projectId]
-
-    @Test("every declared field is deployed, or is explicitly awaiting deployment")
+    @Test("every declared field is deployed, so nothing is silently dropped")
     func everyDeclaredFieldIsWritable() {
-        let gated = Set(ConnectionSyncField.allCases.filter { !$0.isWritable })
+        let gated = ConnectionSyncField.allCases.filter { !$0.isWritable }
 
-        #expect(gated == Self.pendingProductionDeploy, "Gated Connection fields: \(gated.map(\.key).sorted())")
+        #expect(gated.isEmpty, "Gated Connection fields: \(gated.map(\.key).sorted())")
     }
 
     @Test("a colour is written to the field macOS also reads")

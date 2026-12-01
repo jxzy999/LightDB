@@ -37,11 +37,11 @@ extension PaginationCoordinator {
         if let denial = decision.denialError { throw denial }
 
         let isTableTab = tab.tabType == .table
-        let unloadedLayout = isTableTab ? parent.unloadedValueLayout(for: tab, sql: query) : nil
+        let lengthColumns = isTableTab ? parent.unloadedValueLengthColumns(for: tab, sql: query) : []
         let safeModeIsReadOnly = parent.runsAtReadOnly
         return try await parent.withExecutionDriver(scope: scope, isTableTab: isTableTab, lease: DriverLeaseOwner()) { driver in
             let values = parameters.map { $0.map { $0 as Any? } }
-            var result: QueryResult
+            let result: QueryResult
             if let context = driver.readOnlyRunContext(safeModeIsReadOnly: safeModeIsReadOnly) {
                 result = try await driver.executeUserQuery(
                     query: query, rowCap: rowCap, parameters: values, context: context
@@ -49,8 +49,7 @@ extension PaginationCoordinator {
             } else {
                 result = try await driver.executeUserQuery(query: query, rowCap: rowCap, parameters: values)
             }
-            result.foldUnloadedValues(unloadedLayout)
-            return result
+            return result.foldingUnloadedValues(lengthColumns: lengthColumns)
         }
     }
 }

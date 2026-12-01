@@ -4,7 +4,8 @@ import Security
 
 enum PluginCodeSignatureVerifier {
     private static let logger = Logger(subsystem: "com.TablePro", category: "PluginCodeSignature")
-    private static let fallbackSigningTeamId = "D7HJ5TFYCU"
+    private static let fallbackSigningTeamId = "2YWTP3P62D"
+    private static let upstreamSigningTeamId = "D7HJ5TFYCU"
 
     static let resolvedSigningTeamId: String = {
         guard let teamId = teamIdFromBundleSignature() else {
@@ -28,11 +29,13 @@ enum PluginCodeSignatureVerifier {
             return
         }
         #endif
-        try verify(bundle: bundle, signingTeam: resolvedSigningTeamId)
+        let kit = PluginManager.infoPlist(at: bundle.bundleURL)["TableProPluginKitVersion"] as? Int
+        let allowsUpstream = kit.map(PluginManager.compatibleKits.contains) ?? false
+        try verify(bundle: bundle, signingTeam: resolvedSigningTeamId, allowsUpstream: allowsUpstream)
     }
 
-    static func verify(bundle: Bundle, signingTeam: String) throws {
-        let requirement = try firstPartyRequirement(signingTeam: signingTeam)
+    static func verify(bundle: Bundle, signingTeam: String, allowsUpstream: Bool = false) throws {
+        let requirement = try firstPartyRequirement(signingTeam: signingTeam, allowsUpstream: allowsUpstream)
 
         var staticCode: SecStaticCode?
         let createStatus = SecStaticCodeCreateWithPath(
@@ -51,12 +54,14 @@ enum PluginCodeSignatureVerifier {
         }
     }
 
-    static func firstPartyRequirement(signingTeam team: String) throws -> SecRequirement {
+    static func firstPartyRequirement(signingTeam team: String, allowsUpstream: Bool = false) throws -> SecRequirement {
         // The team goes into the requirement text, where a quote could append an `or` clause.
         guard isTeamIdentifier(team) else {
-            throw PluginError.signatureInvalid(detail: "TablePro's signing Team ID is not valid")
+            throw PluginError.signatureInvalid(detail: "LightDB's signing Team ID is not valid")
         }
-        return try compiledRequirement("anchor apple generic and certificate leaf[subject.OU] = \"\(team)\"")
+        let fork = "certificate leaf[subject.OU] = \"\(team)\""
+        let upstream = "certificate leaf[subject.OU] = \"\(upstreamSigningTeamId)\""
+        return try compiledRequirement("anchor apple generic and (\(allowsUpstream ? fork + " or " + upstream : fork))")
     }
 
     static func compiledRequirement(_ text: String) throws -> SecRequirement {
@@ -65,7 +70,7 @@ enum PluginCodeSignatureVerifier {
         // A nil requirement makes SecStaticCodeCheckValidity accept any valid signature.
         guard status == errSecSuccess, let requirement else {
             throw PluginError.signatureInvalid(
-                detail: "TablePro's signing requirement could not be built (OSStatus \(status))"
+                detail: "LightDB's signing requirement could not be built (OSStatus \(status))"
             )
         }
         return requirement
@@ -103,7 +108,7 @@ enum PluginCodeSignatureVerifier {
     private static func describeOSStatus(_ status: OSStatus) -> String {
         switch status {
         case errSecCSUnsigned: "bundle is not signed"
-        case errSecCSReqFailed: "bundle is not signed by TablePro"
+        case errSecCSReqFailed: "bundle is not signed by a trusted plugin publisher"
         case errSecCSSignatureInvalid: "code signature is invalid"
         case errSecCSSignatureFailed, errSecCSInfoPlistFailed: "code signature has been modified or corrupted"
         case errSecCSBadResource: "a sealed resource is missing or has been modified"

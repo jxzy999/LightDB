@@ -8,10 +8,7 @@ struct IdentifiableURL: Identifiable {
 }
 
 struct MobileConnectionExportSheet: View {
-    // The active project's, read each time: a sync can move one out while the sheet is up.
-    private var connections: [DatabaseConnection] {
-        ConnectionListSelection.exportable(in: appState.scopedConnections)
-    }
+    let connections: [DatabaseConnection]
 
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss

@@ -40,6 +40,7 @@ enum CreateTableDraftBuilder {
         tableName: String,
         options: CreateTableOptions,
         columns: [EditableColumnDefinition],
+        primaryKeyOrder: [UUID]? = nil,
         indexes: [EditableIndexDefinition],
         foreignKeys: [EditableForeignKeyDefinition],
         checkConstraints: [EditableCheckConstraintDefinition] = [],
@@ -50,7 +51,7 @@ enum CreateTableDraftBuilder {
     ) -> CreateTablePlan {
         var issues: [SchemaDraftIssue] = []
 
-        let resolvedColumns = resolveColumns(columns, into: &issues)
+        let resolvedColumns = resolveColumns(columns, allowsImplicitKey: primaryKeyOrder == nil, into: &issues)
         let columnNames = Set(resolvedColumns.map(\.name))
         let resolvedIndexes = resolveIndexes(indexes, columnNames: columnNames, into: &issues)
         let resolvedForeignKeys = resolveForeignKeys(
@@ -75,7 +76,11 @@ enum CreateTableDraftBuilder {
             return CreateTablePlan(definition: nil, indexes: [], issues: issues)
         }
 
-        let primaryKeyColumns = resolvedColumns.filter(\.isPrimaryKey).map(\.name)
+        let keyMembers = resolvedColumns.filter(\.isPrimaryKey)
+        let order = primaryKeyOrder ?? []
+        let orderedIDs = Set(order)
+        let primaryKeyColumns = order.compactMap { id in keyMembers.first { $0.id == id }?.name }
+            + keyMembers.filter { !orderedIDs.contains($0.id) }.map(\.name)
         let characterSet = includesEngineOptions ? defaults.characterSetClause(for: options) : nil
         let definition = PluginCreateTableDefinition(
             tableName: trimmedName,
@@ -105,6 +110,7 @@ enum CreateTableDraftBuilder {
     // An auto-increment column with no primary key ticked is promoted here, once: SQLite reads `isPrimaryKey` alone.
     private static func resolveColumns(
         _ columns: [EditableColumnDefinition],
+        allowsImplicitKey: Bool,
         into issues: inout [SchemaDraftIssue]
     ) -> [EditableColumnDefinition] {
         var resolved: [EditableColumnDefinition] = []
@@ -144,8 +150,15 @@ enum CreateTableDraftBuilder {
         if resolved.contains(where: { $0.isPrimaryKey }) == false,
            resolved.contains(where: { $0.autoIncrement }) {
             for index in resolved.indices where resolved[index].autoIncrement {
-                resolved[index].isPrimaryKey = true
-                resolved[index].setNullable(false)
+                if allowsImplicitKey {
+                    resolved[index].isPrimaryKey = true
+                    resolved[index].setNullable(false)
+                } else {
+                    issues.append(SchemaDraftIssue(
+                        section: .columns, row: sourceRows[index],
+                        message: String(localized: "Turn off Auto Increment to create this table without a primary key.")
+                    ))
+                }
             }
         }
 

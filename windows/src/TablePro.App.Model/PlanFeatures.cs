@@ -7,7 +7,6 @@ public sealed record PlanFeature(string Code, bool OnWindows);
 public static class PlanFeatures
 {
     public const string ICloudSync = "icloud_sync";
-    public const string ServiceSync = "service_sync";
     public const string EncryptedExport = "encrypted_export";
     public const string EnvVarReferences = "env_var_references";
     public const string LinkedFolders = "linked_folders";
@@ -24,7 +23,6 @@ public static class PlanFeatures
     public static IReadOnlyList<PlanFeature> All { get; } =
     [
         new(ICloudSync, false),
-        new(ServiceSync, true),
         new(EncryptedExport, false),
         new(EnvVarReferences, false),
         new(LinkedFolders, false),
@@ -33,10 +31,17 @@ public static class PlanFeatures
         new(CompareSync, false),
         new(DataRewind, false),
         new(TeamCatalog, false),
-        new(TeamLibrary, true),
+        new(TeamLibrary, false),
         new(SharedLinks, true),
     ];
 
     // Settings lists only these, so the page never names a feature this app lacks.
     public static IReadOnlyList<PlanFeature> OnWindows { get; } = [.. All.Where(feature => feature.OnWindows)];
+
+    // As the macOS app names the pricing page's referrer for a gate, so the site counts both apps alike.
+    public static string GateReferrer(string code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        return "app-gate-" + code.Replace('_', '-');
+    }
 }

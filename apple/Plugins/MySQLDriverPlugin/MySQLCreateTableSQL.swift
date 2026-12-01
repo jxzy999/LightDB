@@ -91,6 +91,41 @@ nonisolated internal func mysqlIndexKeyClause(_ keys: [MySQLIndexKey], type: Str
     return clause
 }
 
+// A descending index carries the exact spelling produced by mysqlIndexKeyClause. Consume each known
+// quoted identifier and prefix, so commas, parentheses and the word DESC inside a name stay literal.
+nonisolated internal func mysqlReplacementPrimaryKeyClause(columns: [String], source: PluginPrimaryKeySource) -> String? {
+    let index = source.index
+    guard index.expressions?.isEmpty != false else { return nil }
+    let prefixes = index.columnPrefixes ?? [:]
+    var descending: Set<String> = []
+    if let spelling = index.ddlMethodAndKeys {
+        var rest = spelling[...]
+        guard rest.first == "(" else { return nil }
+        rest.removeFirst()
+        for (position, name) in index.columns.enumerated() {
+            let part = MySQLIndexKeyPart.column(name, prefixLength: prefixes[name]).sql
+            guard rest.hasPrefix(part) else { return nil }
+            rest.removeFirst(part.count)
+            if rest.hasPrefix(" DESC") {
+                descending.insert(name)
+                rest.removeFirst(5)
+            }
+            let separator = position + 1 == index.columns.count ? ")" : ", "
+            guard rest.hasPrefix(separator) else { return nil }
+            rest.removeFirst(separator.count)
+        }
+        guard rest.isEmpty || rest == " USING BTREE" || rest == " USING HASH" else { return nil }
+    }
+    let keys = columns.map { name in
+        let original = source.sourceNames[name]
+        return MySQLIndexKey(
+            part: .column(name, prefixLength: original.flatMap { prefixes[$0] }),
+            isDescending: original.map(descending.contains) ?? false
+        )
+    }
+    return mysqlIndexKeyClause(keys, type: index.indexType)
+}
+
 nonisolated internal func mysqlIndexKeys(of index: PluginIndexDefinition) -> [MySQLIndexKey] {
     let expressions = Set(index.expressions ?? [])
     return index.columns.map { column in

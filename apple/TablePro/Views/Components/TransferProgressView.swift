@@ -6,8 +6,6 @@
 import SwiftUI
 
 internal struct TransferProgressView: View {
-    internal static let sheetWidth: CGFloat = 420
-
     internal let progress: TransferProgress
 
     internal var body: some View {
@@ -85,36 +83,28 @@ internal struct TransferStopButton: View {
     }
 }
 
-// The root of a transfer sheet while its job runs. A job whose stop needs more than one question passes its own control.
-internal struct TransferProgressSheet<StopControl: View>: View {
-    internal let progress: TransferProgress
-    private let stopControl: StopControl
+internal struct TransferProgressSheet: View {
+    internal static let width: CGFloat = 420
 
-    internal init(progress: TransferProgress, @ViewBuilder stopControl: () -> StopControl) {
-        self.progress = progress
-        self.stopControl = stopControl()
-    }
+    internal let progress: TransferProgress
+    internal let onStop: () -> Void
 
     internal var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             TransferProgressView(progress: progress)
             HStack {
                 Spacer()
-                stopControl
+                TransferStopButton(
+                    policy: progress.stopPolicy,
+                    isStopping: progress.isStopping,
+                    onStop: onStop
+                )
             }
         }
         .controlSize(.regular)
         .padding(20)
-        .frame(width: TransferProgressView.sheetWidth)
+        .frame(width: Self.width)
         .interactiveDismissDisabled()
-    }
-}
-
-internal extension TransferProgressSheet where StopControl == TransferStopButton {
-    init(progress: TransferProgress, onStop: @escaping () -> Void) {
-        self.init(progress: progress) {
-            TransferStopButton(policy: progress.stopPolicy, isStopping: progress.isStopping, onStop: onStop)
-        }
     }
 }
 

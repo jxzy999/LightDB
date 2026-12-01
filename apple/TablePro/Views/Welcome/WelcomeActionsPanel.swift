@@ -1,14 +1,9 @@
 import SwiftUI
-import TableProFFI
 import TableProSyncTransport
 
 struct WelcomeActionsPanel: View {
-    @ObservedObject private var featureAccess = FeatureAccess.shared
     @ObservedObject private var updates = UpdateCenter.shared
-    @ObservedObject private var syncCoordinator = SyncProviderCoordinator.shared
-    @ObservedObject var approvals = SyncApprovalsModel.shared
-    @ObservedObject var conflicts = TeamLibrary.shared.conflicts
-    let onSignIn: () -> Void
+    @ObservedObject private var syncCoordinator = SyncCoordinator.shared
     let onNewConnection: () -> Void
     let onOpenFile: () -> Void
     let onImportFromURL: () -> Void
@@ -16,11 +11,9 @@ struct WelcomeActionsPanel: View {
     let onImportFromAWS: () -> Void
     let onImportConnectionsFile: () -> Void
     let onOpenProjectFolder: () -> Void
-    let onResolveConflicts: () -> Void
 
     // Captured once: the same appearance that reads the stored value overwrites it.
     @State private var showsWhatsNew: Bool?
-    @State private var reviewsApprovals = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,9 +28,6 @@ struct WelcomeActionsPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear(perform: recordAppVersion)
-        .sheet(isPresented: $reviewsApprovals) {
-            SyncApprovalReviewSheet(model: approvals)
-        }
     }
 
     private var identity: some View {
@@ -49,7 +39,7 @@ struct WelcomeActionsPanel: View {
                 .accessibilityHidden(true)
 
             VStack(spacing: 4) {
-                Text(verbatim: "TablePro")
+                Text(verbatim: "LightDB")
                     .font(.title2.weight(.semibold))
 
                 Text(String(format: String(localized: "Version %@"), Bundle.main.displayVersion))
@@ -77,16 +67,8 @@ struct WelcomeActionsPanel: View {
                 }
             }
 
-            VStack(spacing: 4) {
-                licenseLine
-                syncLine
-                approvalsLine
-                conflictsLine
-                if featureAccess.supportAudience == .prospect {
-                    SupportPromptLink(referrer: .welcome)
-                }
-            }
-            .font(.subheadline)
+            syncLine
+                .font(.subheadline)
         }
     }
 
@@ -119,31 +101,6 @@ struct WelcomeActionsPanel: View {
         showsWhatsNew = WhatsNewNotice(bundle: .main, defaults: AppStorageEnvironment.shared.defaults).recordLaunch()
     }
 
-    // Only a state that needs the person: a working plan says nothing, and neither does a free account.
-    @ViewBuilder
-    private var licenseLine: some View {
-        if let line = LicensePresentation.welcomeLine(state: featureAccess.state, now: Date()) {
-            Button(line.title) {
-                perform(line.action)
-            }
-            .buttonStyle(.link)
-            .help(line.message)
-            .accessibilityIdentifier("welcome-license-line")
-        }
-    }
-
-    // A state without an action, and a check whose outcome needs room, open Settings > Account.
-    private func perform(_ action: LicenseNoticeAction?) {
-        switch action {
-        case .signIn:
-            onSignIn()
-        case .some(let action):
-            action.perform(referrer: .welcome)
-        case nil:
-            WindowOpener.shared.openSettings(tab: .account)
-        }
-    }
-
     // Only a blocker that stops uploads until the person acts; the Sync pane explains it.
     @ViewBuilder
     private var syncLine: some View {
@@ -155,30 +112,6 @@ struct WelcomeActionsPanel: View {
             .buttonStyle(.link)
             .help(presentation.message ?? "")
             .accessibilityIdentifier("welcome-sync-line")
-        }
-    }
-
-    // Changes another device made wait for the person whatever the provider; the link opens them here, never on its own.
-    @ViewBuilder
-    private var approvalsLine: some View {
-        if approvals.waiting > 0 {
-            Button(SyncApprovalPresentation.waitingLine(approvals.waiting)) {
-                reviewsApprovals = true
-            }
-            .buttonStyle(.link)
-            .help(String(localized: "Your other devices changed connections or settings. Review them before they apply on this Mac."))
-            .accessibilityIdentifier("welcome-sync-approvals-line")
-        }
-    }
-
-    // A pass the person did not wait on can leave Team Library conflicts; the link opens them, never the pass.
-    @ViewBuilder
-    private var conflictsLine: some View {
-        if !conflicts.conflicts.isEmpty {
-            Button(TeamLibrarySyncDescription.waitingConflicts(conflicts.conflicts.count), action: onResolveConflicts)
-                .buttonStyle(.link)
-                .help(String(localized: "You and a teammate changed the same Team Library items. Choose which version the team library keeps."))
-                .accessibilityIdentifier("welcome-sync-conflicts-line")
         }
     }
 }

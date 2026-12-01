@@ -21,7 +21,7 @@ enum DBeaverScriptReader {
                 content: content,
                 keyword: nil,
                 folderPath: entry.folderPath,
-                sourceConnectionId: bindings[resourcePath].map { DBeaverImporter.sourceId($0, projectURL: projectURL) },
+                sourceConnectionId: bindings[resourcePath],
                 isAutoNamed: isAutoNamed(name)
             ))
         }

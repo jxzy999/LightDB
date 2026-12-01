@@ -215,9 +215,9 @@ extension MainSplitViewController: NSMenuItemValidation {
             return context.isConnected && (context.hasResultRows || context.hasTableHealthFindings)
         // A share reads the loaded rows and the editor text, so neither waits on the connection.
         case #selector(shareQueryResult(_:)):
-            return ShareAvailability.isAvailable && context.hasResultRows
+            return context.hasResultRows
         case #selector(shareQuery(_:)):
-            return ShareAvailability.isAvailable && context.isQueryTab && context.hasQueryText
+            return context.isQueryTab && context.hasQueryText
 
         case #selector(exportDataDictionary(_:)):
             return context.isConnected && context.canExportDataDictionary
@@ -957,18 +957,10 @@ extension MainSplitViewController: NSMenuItemValidation {
         guard !Self.manualCommitFootnotes.contains(where: { $0 == menuItem.identifier }) else { return }
         let state = transactionMenuState
         setState(state.isManualCommitOn ? .on : .off, on: menuItem)
-        Self.showManualCommitFootnote(
-            Self.shownManualCommitFootnote(state, isConnected: isConnected),
-            among: menuItem.menu?.items ?? []
-        )
-    }
-
-    // The menu builds its footnotes unwrapped, so the one about to show is laid out here, before AppKit sizes the menu.
-    static func showManualCommitFootnote(_ shown: NSUserInterfaceItemIdentifier?, among items: [NSMenuItem]) {
-        for footnote in items {
-            guard let identifier = footnote.identifier, manualCommitFootnotes.contains(identifier) else { continue }
+        let shown = Self.shownManualCommitFootnote(state, isConnected: isConnected)
+        for footnote in menuItem.menu?.items ?? [] {
+            guard let identifier = footnote.identifier, Self.manualCommitFootnotes.contains(identifier) else { continue }
             let hidden = identifier != shown
-            if !hidden { MenuFootnote.wrap(footnote) }
             if footnote.isHidden != hidden { footnote.isHidden = hidden }
         }
     }

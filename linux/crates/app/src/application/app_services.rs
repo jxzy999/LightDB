@@ -1,4 +1,4 @@
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{OnceCell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -6,28 +6,26 @@ use std::time::Duration;
 
 use gio::prelude::SettingsExt as _;
 use gtk4::glib::prelude::IsA;
-use tablepro_account::{AccountStatus, FeatureAccess, ManagedPolicy, RefreshTokenVaults};
+use tablepro_account::{AccountStatus, FeatureAccess, RefreshTokenVault};
 use tablepro_core::{ConnectEnvironment, DriverRegistry, LivenessPolicy};
-use tablepro_linux_platform::{AppSettings, PolicyLocation, SecretStore};
+use tablepro_linux_platform::{AppSettings, SecretStore};
 use tablepro_mcp::{McpHost, TokenVault, ToolContext};
 use tablepro_session::connect::StoreConnectionWrites;
 use tablepro_session::operation::{DeadlinePolicy, DefaultDeadlines};
 use tablepro_session::runtime::{ProcessHold, Tasks};
 use tablepro_session::{ConnectServices, Connector, DriverConnector, SessionRegistry};
 use tablepro_ssh::SshServices;
-use tablepro_storage::{QueryHistory, SavedQueryDatabase, StoragePaths};
+use tablepro_storage::{QueryHistory, StoragePaths};
 
 use crate::config;
 use crate::runtime::GioProcessHold;
-use crate::services::account_service::{AccountHandle, AccountService, DesktopBrowser, KeyringRefreshTokens};
-use crate::services::active_project::ActiveProject;
+use crate::services::account_service::{AccountHandle, AccountService, DesktopBrowser, KeyringRefreshToken};
 use crate::services::active_session::ActiveSession;
 use crate::services::ai_service::AiService;
 use crate::services::connection_deletion::ConnectionDeletion;
 use crate::services::history_preferences::HistoryPreferences;
 use crate::services::history_service::HistoryService;
 use crate::services::mcp_service::McpService;
-use crate::services::policy_service::PolicyService;
 use crate::services::saved_connection_editor::SavedConnectionEditor;
 use crate::services::saved_connection_list::SavedConnectionList;
 use crate::services::session_context::{CredentialSourceFactory, KeyringSources, SessionContext};
@@ -51,16 +49,13 @@ pub struct AppServices {
     pub tasks: Tasks,
     /// The saved connections every picker shows, following the store.
     pub saved_connections: Rc<SavedConnectionList>,
-    // The setting, where the MCP server's threads read it for each call.
-    pub active_project: ActiveProject,
-    pub(crate) project_menu: Rc<crate::ui::projects::ProjectMenu>,
     /// Edits, copies and regroups saved connections with their secrets.
     pub saved_connection_editor: SavedConnectionEditor,
     /// Shows a file selected in the file manager.
     pub(crate) file_revealer: Rc<dyn FileRevealer>,
     /// The AI provider the settings name, with its key in the keyring.
     pub(crate) ai: AiService,
-    /// The SQL editor's snippets: the built-ins and the saved queries that have a keyword.
+    /// The SQL editor's snippets, read from the snippets folder.
     pub snippets: Rc<SnippetLibrary>,
     /// Where each session's secrets come from.
     credentials: Rc<dyn CredentialSourceFactory>,
@@ -77,37 +72,17 @@ pub struct AppServices {
     mcp_tokens: Option<Arc<dyn TokenVault>>,
     mcp: OnceCell<McpService>,
     // None in a test, which then stays signed out.
-    account_tokens: Option<Arc<dyn RefreshTokenVaults>>,
-    // The organization's values; none in a test that brings no file.
-    policy: PolicyService,
+    account_tokens: Option<Arc<dyn RefreshTokenVault>>,
     account: RefCell<AccountService>,
-    paid: Rc<PaidHook>,
     telemetry: Telemetry,
     app_opened: RefCell<Option<AppOpenedChecks>>,
-    // A second picker window in one launch never opens the setup guide (core ADR 0057, G11).
-    first_picker_claimed: Cell<bool>,
-}
-
-// What the application does once the person has paid, which is to take the license ask down from every window.
-#[derive(Default)]
-struct PaidHook(RefCell<Option<Box<dyn Fn()>>>);
-
-impl PaidHook {
-    fn call(&self) {
-        if let Ok(hook) = self.0.try_borrow()
-            && let Some(hook) = hook.as_ref()
-        {
-            hook();
-        }
-    }
 }
 
 // The usage data follows the account, which a sign-out, a removed device or a refused sign-in leaves
 // with none. Signed in without an entitlement, only /v2/me names it, which the account page reads.
 // The value before the account restores is not one of these.
-// A sign-in or a refresh that brings a license while the ask shows takes it down, from the same listener.
-fn follow_account(handle: AccountHandle, telemetry: Telemetry, paid: Rc<PaidHook>) {
-    let mut status = handle.status.clone();
+fn follow_account(handle: AccountHandle, telemetry: Telemetry) {
+    let mut status = handle.status;
     glib::spawn_future_local(async move {
         while status.changed().await.is_ok() {
             let account_id = match &*status.borrow_and_update() {
@@ -116,9 +91,6 @@ fn follow_account(handle: AccountHandle, telemetry: Telemetry, paid: Rc<PaidHook
             };
             if let Some(account_id) = account_id {
                 telemetry.account_changed(account_id.as_deref());
-            }
-            if handle.has_paid() == Some(true) {
-                paid.call();
             }
         }
     });
@@ -151,22 +123,10 @@ impl AppServices {
         let open_sessions = OpenSessions::new(storage.workspaces().clone(), application_hold.clone());
         let drivers = Arc::new(drivers);
         let saved_connections = SavedConnectionList::follow(storage.connections(), drivers.clone());
-        let active_project = ActiveProject::default();
-        active_project.set(settings.active_project());
-        saved_connections.set_active_project(settings.active_project());
-        let (following, mirror) = (Rc::downgrade(&saved_connections), active_project.clone());
-        // Never disconnected: the settings and the list both live as long as the process.
-        settings.connect_active_project_changed(move |project| {
-            mirror.set(project);
-            if let Some(list) = following.upgrade() {
-                list.set_active_project(project);
-            }
-        });
-        let project_menu = crate::ui::projects::ProjectMenu::follow(saved_connections.clone());
         let saved_connection_editor =
             SavedConnectionEditor::new(storage.connections().clone(), storage.secrets().clone(), tasks.clone());
         let ai = AiService::new(settings.clone(), tasks.clone(), None);
-        let snippets = SnippetLibrary::new();
+        let snippets = SnippetLibrary::new(storage.paths().snippets_dir());
         Self {
             drivers,
             connector,
@@ -178,8 +138,6 @@ impl AppServices {
             storage: Rc::new(storage),
             tasks,
             saved_connections,
-            active_project,
-            project_menu,
             saved_connection_editor,
             file_revealer: Rc::new(FileLauncherRevealer),
             ai,
@@ -192,17 +150,10 @@ impl AppServices {
             mcp_tokens: None,
             mcp: OnceCell::new(),
             account_tokens: None,
-            policy: PolicyService::fixed(ManagedPolicy::default()),
             account: RefCell::new(AccountService::signed_out()),
-            paid: Rc::default(),
             telemetry: Telemetry::default(),
             app_opened: RefCell::default(),
-            first_picker_claimed: Cell::new(false),
         }
-    }
-
-    pub(crate) fn claim_first_picker_window(&self) -> bool {
-        !self.first_picker_claimed.replace(true)
     }
 
     /// A second launch builds this too before it hands its command line
@@ -214,8 +165,7 @@ impl AppServices {
         );
         let mcp_tokens: Arc<dyn TokenVault> = secrets.clone();
         let ai_keys: Arc<dyn tablepro_ai::ApiKeyVault> = secrets.clone();
-        let account_tokens: Arc<dyn RefreshTokenVaults> = Arc::new(KeyringRefreshTokens(secrets.clone()));
-        let policy = PolicyService::read(PolicyLocation::for_this_build());
+        let account_tokens: Arc<dyn RefreshTokenVault> = Arc::new(KeyringRefreshToken(secrets.clone()));
         let storage = AppStorage::new(paths, secrets, &tasks);
         let ssh = SshServices::system(storage.paths().runtime.clone(), Path::new(config::LIBEXECDIR));
         let liveness = LivenessPolicy::DESKTOP;
@@ -243,10 +193,7 @@ impl AppServices {
         services.mcp_tokens = Some(mcp_tokens);
         services.account_tokens = Some(account_tokens);
         services.telemetry = telemetry;
-        let models = tablepro_ai::ModelCatalog::new(services.storage.paths().cache.join("ai-models"));
-        models.allow_refresh(policy.current().allows_tablepro_requests());
-        services.policy = policy;
-        services.ai = AiService::with_catalog(services.settings.clone(), services.tasks.clone(), Some(ai_keys), models);
+        services.ai = AiService::new(services.settings.clone(), services.tasks.clone(), Some(ai_keys));
         services
     }
 
@@ -257,18 +204,16 @@ impl AppServices {
     /// sweep ends masters a crashed instance left behind, which would
     /// otherwise keep their tunnels open until the next reboot.
     pub(crate) fn start(&self) {
-        self.start_snippets(self.history());
+        drop(self.history());
         self.start_telemetry();
-        self.follow_policy();
         if let Some(tokens) = self.account_tokens.clone() {
             let account = AccountService::start(
                 &self.tasks,
                 &self.storage.paths().account_file(),
                 tokens,
                 Arc::new(DesktopBrowser),
-                self.policy.watch(),
             );
-            follow_account(account.handle(), self.telemetry.clone(), self.paid.clone());
+            follow_account(account.handle(), self.telemetry.clone());
             drop(self.account.replace(account));
         }
         let Some(ssh) = self.ssh.clone() else {
@@ -285,39 +230,6 @@ impl AppServices {
         }));
     }
 
-    // The keywords follow the saved queries' store once it opens, and the snippets folder moves into it once.
-    fn start_snippets(&self, history: HistoryService) {
-        let snippets = self.snippets.clone();
-        let settings = self.settings.clone();
-        let tasks = self.tasks.clone();
-        let folder = self.storage.paths().snippets_dir();
-        glib::spawn_future_local(async move {
-            let Some(saved) = history.ready_saved().await else {
-                return;
-            };
-            let store = saved.saved_queries();
-            snippets.follow(store.clone(), tasks.clone());
-            crate::services::snippet_move::move_once(&folder, store, &tasks, &settings).await;
-        });
-    }
-
-    // What the values withhold applies at once (core ADR 0055, When a value applies); the account follows them itself.
-    fn follow_policy(&self) {
-        let mut values = self.policy.watch();
-        let (ai, telemetry, settings) = (self.ai.clone(), self.telemetry.clone(), self.settings.clone());
-        glib::spawn_future_local(async move {
-            while values.changed().await.is_ok() {
-                let policy = values.borrow_and_update().clone();
-                ai.allow_catalog_refresh(policy.allows_tablepro_requests());
-                telemetry.set_sharing(settings.share_usage_data() && policy.usage_data_allowed());
-            }
-        });
-    }
-
-    pub(crate) fn policy(&self) -> &PolicyService {
-        &self.policy
-    }
-
     // The paid feature gate, by the server's feature code. No feature on Linux asks it yet.
     pub fn feature_access(&self, feature: &str) -> FeatureAccess {
         self.account.borrow().feature_access(feature)
@@ -325,16 +237,6 @@ impl AppServices {
 
     pub(crate) fn account(&self) -> AccountHandle {
         self.account.borrow().handle()
-    }
-
-    pub(crate) fn on_paid(&self, hook: impl Fn() + 'static) {
-        self.paid.0.replace(Some(Box::new(hook)));
-    }
-
-    // The account a test drives, followed as the started one is.
-    #[cfg(test)]
-    pub(crate) fn follow_test_account(&self, handle: AccountHandle) {
-        follow_account(handle, self.telemetry.clone(), self.paid.clone());
     }
 
     // Back from the portal or another device, where a license slot may have been freed.
@@ -363,12 +265,8 @@ impl AppServices {
             state_file: self.storage.paths().telemetry_file(),
             person: person_properties(),
         };
-        let allowed = self.policy.watch();
-        self.telemetry.begin(
-            settings,
-            self.settings.share_usage_data() && allowed.borrow().usage_data_allowed(),
-            &self.tasks,
-        );
+        self.telemetry
+            .begin(settings, self.settings.share_usage_data(), &self.tasks);
         if !self.telemetry.has_project_key() {
             return;
         }
@@ -381,7 +279,7 @@ impl AppServices {
         self.settings.gio().connect_changed(
             Some(tablepro_linux_platform::settings::keys::SHARE_USAGE_DATA),
             move |settings, key| {
-                let sharing = settings.boolean(key) && allowed.borrow().usage_data_allowed();
+                let sharing = settings.boolean(key);
                 telemetry.set_sharing(sharing);
                 if sharing {
                     check();
@@ -453,13 +351,9 @@ impl AppServices {
     }
 
     /// What deletes a saved connection and everything kept for it, with
-    /// the history and the saved queries' store, each `None` when it did
-    /// not open.
-    pub(crate) fn connection_deletion(
-        &self,
-        history: Option<QueryHistory>,
-        saved: Option<SavedQueryDatabase>,
-    ) -> ConnectionDeletion {
+    /// `history` as the history database, or `None` when it did not
+    /// open.
+    pub(crate) fn connection_deletion(&self, history: Option<QueryHistory>) -> ConnectionDeletion {
         ConnectionDeletion {
             secrets: self.storage.secrets().clone(),
             connections: Arc::new(StoreConnectionWrites::new(
@@ -471,7 +365,6 @@ impl AppServices {
             highlight_rules: self.storage.highlight_rules().clone(),
             workspaces: self.storage.workspaces().clone(),
             history,
-            saved,
             spawner: self.tasks.clone(),
         }
     }
@@ -621,8 +514,7 @@ mod tests {
 
     use chrono::{TimeDelta, Utc};
     use tablepro_account::{
-        Account, AccountError, AccountSettings, AppClient, CallbackPage, DeviceDescription, Endpoints, FixedServer,
-        InstallId, MachineId, ServerSettings, fakes,
+        Account, AccountError, AccountSettings, AppClient, CallbackPage, DeviceDescription, Endpoints, MachineId, fakes,
     };
     use tablepro_session::SessionKey;
     use tablepro_session::fakes::FakeConnector;
@@ -683,24 +575,19 @@ mod tests {
     fn account(stub: &CloudStub, machine: MachineId, dir: &Path) -> (Account, AccountHandle) {
         let settings = AccountSettings {
             client: AppClient::LINUX,
-            server: ServerSettings::Fixed(FixedServer {
-                endpoints: Endpoints::new(&stub.url, &format!("{}/v2", stub.url)).expect("the endpoints"),
-                keys: fakes::keys().expect("the test key"),
-                issuer: fakes::ISSUER.to_owned(),
-            }),
+            endpoints: Endpoints::new(&stub.url, &format!("{}/v2", stub.url)).expect("the endpoints"),
             device: DeviceDescription {
                 name: "Ada's laptop".to_owned(),
                 app_version: "0.1.0".to_owned(),
                 os_version: "Ubuntu 26.04".to_owned(),
             },
-            install_id: InstallId::derive(&machine, b"1000"),
             machine_id: machine,
+            keys: fakes::keys().expect("the test key"),
             account_file: dir.join("account.json"),
             callback_page: CallbackPage {
                 finished: String::new(),
                 unknown: String::new(),
             },
-            legacy_entitlement_file: None,
         };
         let (status, receiver) = watch::channel(AccountStatus::SignedOut);
         let account = Account::new(
@@ -713,7 +600,6 @@ mod tests {
         let handle = AccountHandle {
             status: receiver,
             start: watch::channel(AccountStart::Starting).1,
-            restored: watch::channel(false).1,
             portal: String::new(),
         };
         (account, handle)
@@ -763,7 +649,7 @@ mod tests {
         let ended = Arc::new(AtomicBool::new(false));
         let stub = cloud(&machine, ending, ended.clone());
         let (account, handle) = account(&stub, machine, dir.path());
-        follow_account(handle, telemetry.clone(), Rc::default());
+        follow_account(handle, telemetry.clone());
         wait_until(WAIT, || telemetry.is_sending()).expect("the usage data started");
         run(&runtime, {
             let account = account.clone();

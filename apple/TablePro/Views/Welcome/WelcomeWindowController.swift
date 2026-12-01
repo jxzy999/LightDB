@@ -4,7 +4,27 @@
 //
 
 import AppKit
+import SwiftUI
 import TableProConnectionLibrary
+
+@MainActor
+private final class WelcomeWindow: NSWindow {
+    override var toolbar: NSToolbar? {
+        didSet {
+            guard let toolbar else { return }
+            Self.fixAtIconOnly(toolbar)
+        }
+    }
+
+    private static func fixAtIconOnly(_ toolbar: NSToolbar) {
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.autosavesConfiguration = false
+        if #available(macOS 15.0, *) {
+            toolbar.allowsDisplayModeCustomization = false
+        }
+    }
+}
 
 @MainActor
 internal final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
@@ -17,7 +37,6 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
     private static var shared: WelcomeWindowController?
 
     private let viewModel: WelcomeViewModel
-    private let toolbarController: WelcomeToolbarController
 
     internal static func present() {
         let controller = shared ?? WelcomeWindowController(viewModel: WelcomeViewModel())
@@ -28,25 +47,16 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
         controller.window?.makeKeyAndOrderFront(nil)
         AppActivationPolicyController.shared.activate()
         controller.viewModel.focusList()
-        controller.decideSetupGuideAfterFirstFrame()
-    }
-
-    // The guide opens in front of Welcome once Welcome has drawn and taken any routed request.
-    private func decideSetupGuideAfterFirstFrame() {
-        guard SetupGuidePresenter.shared.state == .undecided, let window else { return }
-        window.afterNextFrame { [weak self] in
-            SetupGuidePresenter.shared.welcomeDidAppear(hasRoutedWork: self?.viewModel.hasRoutedPresentation ?? false)
-        }
     }
 
     internal static func makeWelcomeWindow() -> NSWindow {
-        let window = NSWindow(
+        let window = WelcomeWindow(
             contentRect: NSRect(origin: .zero, size: Self.contentSize),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        window.title = String(localized: "Welcome to TablePro")
+        window.title = String(localized: "Welcome to LightDB")
         window.identifier = NSUserInterfaceItemIdentifier(WindowIdentifier.welcome)
         window.keepsKeyViewLoopCurrent()
         window.titleVisibility = .hidden
@@ -54,15 +64,14 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
         window.isRestorable = false
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert([.fullScreenNone, .fullScreenDisallowsTiling])
+        window.toolbar = NSToolbar(identifier: "com.TablePro.welcome.toolbar")
+        window.toolbarStyle = .unified
         return window
     }
 
     private init(viewModel: WelcomeViewModel) {
         self.viewModel = viewModel
         let window = Self.makeWelcomeWindow()
-        let toolbarController = WelcomeToolbarController(viewModel: viewModel)
-        toolbarController.install(in: window)
-        self.toolbarController = toolbarController
         window.contentViewController = WelcomeSplitViewController(viewModel: viewModel)
         window.contentMinSize = Self.contentSize
         window.contentMaxSize = Self.contentSize
@@ -95,7 +104,8 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
 
     @objc
     internal func performFind(_ sender: Any?) {
-        toolbarController.beginSearch()
+        let searchItem = window?.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first
+        searchItem?.beginSearchInteraction()
     }
 
     @objc

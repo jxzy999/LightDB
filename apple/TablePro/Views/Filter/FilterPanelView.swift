@@ -6,14 +6,11 @@ struct FilterPanelView: View {
     let configuration: FilterPanelConfiguration
     let actions: any FilterPanelActions
 
-    @ObservedObject private var filterSettings = FilterSettingsStorage.shared
-    @State private var columnMenuCache = FilterColumnMenuCache()
     @State private var showSQLSheet = false
+    @State private var showSettingsPopover = false
     @State private var generatedSQL = ""
     @State private var showSavePresetAlert = false
     @State private var newPresetName = ""
-    @State private var showRemoveAllConfirmation = false
-    @State private var presetError: String?
     @State private var focusedFilterId: UUID?
 
     private let maxFilterListHeight: CGFloat = 200
@@ -50,25 +47,6 @@ struct FilterPanelView: View {
                 SQLPreviewSheet(sql: generatedSQL, databaseType: sqlPreview.filterPreviewDatabaseType)
             }
         }
-        .confirmationDialog(
-            String(localized: "Remove all filters?"),
-            isPresented: $showRemoveAllConfirmation
-        ) {
-            Button(String(localized: "Remove All"), role: .destructive) {
-                actions.removeAllFilters()
-                actions.focusGrid()
-            }
-        } message: {
-            Text("Every filter row for this table is deleted, and the table shows all rows.")
-        }
-        .alert(
-            String(localized: "Could Not Save Presets"),
-            isPresented: Binding(get: { presetError != nil }, set: { if !$0 { presetError = nil } })
-        ) {
-            Button(String(localized: "OK"), role: .cancel) {}
-        } message: {
-            Text(presetError ?? "")
-        }
     }
 
     private var filterHeader: some View {
@@ -83,8 +61,8 @@ struct FilterPanelView: View {
                     state: TristateCheckbox.State(allEnabled: state.allEnabledState),
                     action: toggleAllFiltersEnabled
                 )
-                .help(String(localized: "Check or uncheck all filters"))
-                .accessibilityLabel(String(localized: "Check or uncheck all filters"))
+                .help(String(localized: "Enable or disable all filters"))
+                .accessibilityLabel(String(localized: "Enable or disable all filters"))
             }
 
             Text("Filters")
@@ -102,35 +80,25 @@ struct FilterPanelView: View {
                 .help(String(localized: "Match all filters or any filter"))
             }
 
-            Spacer(minLength: FilterRowView.spacing)
-
-            if let statusText {
-                Text(statusText)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .accessibilityIdentifier("filter-status")
-            }
+            Spacer()
 
             filterOptionsMenu
 
-            Button("Turn Off") {
-                actions.turnOffFilters()
+            Button("Clear") {
+                actions.clearAppliedFiltersAndReload()
                 actions.focusGrid()
             }
             .buttonStyle(.bordered)
-            .disabled(!state.isFiltering)
-            .help(String(localized: "Show every row again. The filters stay here."))
+            .disabled(!state.hasAppliedFilters)
+            .help(String(localized: "Clear applied filters without removing filter rows"))
 
             Button("Apply") {
-                actions.applyCheckedFilters()
-                actions.focusGrid()
+                applyAllValidFilters()
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(!state.canApplyCheckedRows)
-            .help(String(localized: "Apply all checked filters (⌘↩)"))
+            .disabled(enabledValidFilterCount == 0 && !state.hasAppliedFilters)
+            .help(String(localized: "Apply active filters (Cmd+Return)"))
         }
         .controlSize(.small)
         .padding(.horizontal, FilterRowView.horizontalInset)
@@ -146,15 +114,6 @@ struct FilterPanelView: View {
             }
         } message: {
             Text("Enter a name for this filter preset")
-        }
-    }
-
-    private var statusText: String? {
-        switch state.status {
-        case .notApplied: String(localized: "Not applied")
-        case .changesNotApplied: String(localized: "Changes not applied")
-        case .appliedAlone: String(localized: "Only one filter applied")
-        case .applied, .empty: nil
         }
     }
 
@@ -179,18 +138,17 @@ struct FilterPanelView: View {
             }
 
             Button(role: .destructive) {
-                showRemoveAllConfirmation = true
+                actions.removeAllFiltersAndReload()
+                actions.focusGrid()
             } label: {
-                Label(String(localized: "Remove All Filters…"), systemImage: "trash")
+                Label(String(localized: "Remove All Filters"), systemImage: "xmark.circle")
             }
             .disabled(state.filters.isEmpty)
 
             Divider()
 
-            Toggle(String(localized: "List Columns Alphabetically"), isOn: listsColumnsAlphabetically)
-
             Button {
-                actions.openFilterSettings()
+                showSettingsPopover.toggle()
             } label: {
                 Label(String(localized: "Filter Settings…"), systemImage: "gearshape")
             }
@@ -200,9 +158,11 @@ struct FilterPanelView: View {
         }
         .menuStyle(.button)
         .buttonStyle(.borderless)
-        .fixedSize()
         .foregroundStyle(.secondary)
         .help(String(localized: "Filter options"))
+        .popover(isPresented: $showSettingsPopover, arrowEdge: .bottom) {
+            FilterSettingsPopover()
+        }
     }
 
     @ViewBuilder
@@ -236,7 +196,7 @@ struct FilterPanelView: View {
             Menu("Delete Preset") {
                 ForEach(presets) { preset in
                     Button(preset.name, role: .destructive) {
-                        writePresets { try presetStore.deletePreset(preset) }
+                        presetStore.deletePreset(preset)
                     }
                 }
             }
@@ -248,34 +208,23 @@ struct FilterPanelView: View {
             ForEach(state.filters) { filter in
                 FilterRowView(
                     filter: filterBinding(for: filter),
-                    columnMenu: columnMenu,
+                    columns: configuration.columns,
                     completions: completionItems,
                     caseMatching: configuration.caseMatching,
                     enumValuesByColumn: configuration.enumValuesByColumn,
                     rawSQLCompletionProvider: configuration.rawSQLCompletionProvider,
+                    columnMenu: columnMenu,
                     fieldPaths: configuration.fieldPaths,
-                    columnOrder: filterSettings.settings.columnOrder,
                     offersRawFilter: configuration.offersRawFilter,
                     rawFilterLabel: configuration.rawFilterLabel,
                     reservesElementScope: reservesElementScope,
-                    isAppliedAlone: state.aloneFilterID == filter.id,
                     onAdd: {
-                        focusedFilterId = addDefaultFilter(columns: configuration.columns, after: filter.id)
+                        focusedFilterId = addDefaultFilter(columns: configuration.columns)
                     },
                     onDuplicate: { duplicateFilter(filter) },
                     onRemove: { removeFilter(filter) },
-                    onApplyAlone: {
-                        actions.applyFilterAlone(filter.id)
-                        actions.focusGrid()
-                    },
-                    onApplyChecked: {
-                        actions.applyCheckedFilters()
-                        actions.focusGrid()
-                    },
-                    onSubmit: {
-                        actions.applyFiltersInCurrentMode()
-                        actions.focusGrid()
-                    },
+                    onApply: { applySoloFilter(filter) },
+                    onSubmit: { applyAllValidFilters() },
                     onCancel: { closePanelAndFocusGrid() },
                     isReorderEnabled: state.filters.count > 1,
                     canMoveUp: state.canMoveFilter(filter.id, direction: .up),
@@ -314,27 +263,16 @@ struct FilterPanelView: View {
         }
     }
 
+    private var enabledValidFilterCount: Int {
+        state.filters.count { $0.isEnabled && $0.isValid }
+    }
+
     private var completionItems: [String] {
         configuration.columns + configuration.valueCompletionKeywords
     }
 
     private var columnMenu: FilterColumnMenu {
-        columnMenuCache.menu(
-            columns: configuration.columns,
-            fieldPaths: configuration.fieldPaths,
-            order: filterSettings.settings.columnOrder
-        )
-    }
-
-    private var listsColumnsAlphabetically: Binding<Bool> {
-        Binding(
-            get: { filterSettings.settings.columnOrder == .alphabetical },
-            set: { isOn in
-                var settings = filterSettings.settings
-                settings.columnOrder = isOn ? .alphabetical : .table
-                filterSettings.saveSettings(settings)
-            }
-        )
+        FilterColumnMenu.build(columns: configuration.columns, fieldPaths: configuration.fieldPaths)
     }
 
     private func filterBinding(for filter: TableFilter) -> Binding<TableFilter> {
@@ -345,13 +283,12 @@ struct FilterPanelView: View {
         )
     }
 
-    private func addDefaultFilter(columns: [String], after anchorID: UUID? = nil) -> UUID {
+    private func addDefaultFilter(columns: [String]) -> UUID {
         state.addFilter(
-            settings: filterSettings.settings,
+            settings: FilterSettingsStorage.shared.loadSettings(),
             columns: columns,
             primaryKeyColumn: configuration.primaryKeyColumn,
-            offersRawFilter: configuration.offersRawFilter,
-            after: anchorID
+            offersRawFilter: configuration.offersRawFilter
         )
     }
 
@@ -367,27 +304,19 @@ struct FilterPanelView: View {
         state.setAllFiltersEnabled(isEnabled)
     }
 
-    // The last row closes the bar, so focus goes back to the grid with it.
     private func removeFilter(_ filter: TableFilter) {
-        let removesLastRow = state.filters.count == 1
-        actions.removeFilter(filter.id)
-        if removesLastRow {
-            actions.focusGrid()
-        }
+        var next = state
+        let outcome = next.removeFilter(filter)
+        state = next
+        actions.reload(after: outcome)
+        guard next.filters.isEmpty else { return }
+        actions.closeFilterPanel()
+        actions.focusGrid()
     }
 
     private func savePreset(named name: String) {
         guard !name.isEmpty, let presetStore = configuration.presetStore else { return }
-        let preset = FilterPreset(name: name, filters: state.filters, logicMode: state.filterLogicMode)
-        writePresets { try presetStore.savePreset(preset) }
-    }
-
-    private func writePresets(_ write: () throws -> Void) {
-        do {
-            try write()
-        } catch {
-            presetError = error.localizedDescription
-        }
+        presetStore.savePreset(FilterPreset(name: name, filters: state.filters))
     }
 
     private func presetColumnsMatch(_ preset: FilterPreset) -> Bool {
@@ -396,6 +325,16 @@ struct FilterPanelView: View {
             if filter.isRawSQL { return configuration.offersRawFilter }
             return configuration.columns.contains(filter.columnName) || knownPaths.contains(filter.columnName)
         }
+    }
+
+    private func applyAllValidFilters() {
+        actions.applyAllFilters()
+        actions.focusGrid()
+    }
+
+    private func applySoloFilter(_ filter: TableFilter) {
+        actions.applySoloFilter(filter)
+        actions.focusGrid()
     }
 
     private func closePanelAndFocusGrid() {

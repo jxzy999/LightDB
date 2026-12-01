@@ -32,19 +32,18 @@ private final class FilterRowHost {
         render()
     }
 
-    // The panel re-renders its rows whenever the state changes; a test does it by hand.
+    /// The panel re-renders its rows whenever the state changes; a test does it by hand.
     func render() {
         let binding = Binding(get: { self.filter }, set: { self.filter = $0 })
         hosting.rootView = AnyView(
             FilterRowView(
                 filter: binding,
-                columnMenu: FilterColumnMenu.build(columns: ["id", "name", "email"], fieldPaths: [], order: .table),
+                columns: ["id", "name", "email"],
                 completions: [],
                 onAdd: {},
                 onDuplicate: {},
                 onRemove: {},
-                onApplyAlone: {},
-                onApplyChecked: {},
+                onApply: {},
                 onSubmit: {},
                 onCancel: {},
                 isReorderEnabled: false,

@@ -32,8 +32,6 @@ extension Array where Element == [String] {
 final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let config: DriverConnectionConfig
     private var redisConnection: (any RedisCommandChannel)?
-    // Shared by every node connection the channel opens, so a Stop holds back a command whichever node it waits for.
-    private let statementTickets = PluginStatementTickets()
 
     var pubSubConnection: RedisPluginConnection? { redisConnection?.pubSubConnection() }
 
@@ -59,27 +57,6 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let stagingLock = NSLock()
     private var issuedStagingTokens: Set<String> = []
     private static let maxIssuedStagingTokens = 10_000
-
-    // The key browses paged forward, by what they list, so the next page continues each from its saved cursor.
-    private let keyBrowseLock = NSLock()
-    private var keyBrowseWalks: [RedisKeyBrowseWalk.Scope: RedisKeyBrowseWalk] = [:]
-    private var keyBrowseOrder: [RedisKeyBrowseWalk.Scope] = []
-    private static let maxKeyBrowseWalks = 8
-
-    func savedKeyBrowseWalk(for scope: RedisKeyBrowseWalk.Scope) -> RedisKeyBrowseWalk? {
-        keyBrowseLock.withLock { keyBrowseWalks[scope] }
-    }
-
-    func saveKeyBrowseWalk(_ walk: RedisKeyBrowseWalk) {
-        keyBrowseLock.withLock {
-            keyBrowseWalks[walk.scope] = walk
-            keyBrowseOrder.removeAll { $0 == walk.scope }
-            keyBrowseOrder.append(walk.scope)
-            while keyBrowseOrder.count > Self.maxKeyBrowseWalks {
-                keyBrowseWalks[keyBrowseOrder.removeFirst()] = nil
-            }
-        }
-    }
 
     var serverVersion: String? {
         redisConnection?.serverVersion()
@@ -190,13 +167,9 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     /// cleanly and then fails on every real command. INFO says which kind of server answered, so
     /// the mismatch is reported once, at connect, naming the field to change.
     private func verifyServerMode(_ expected: RedisConnectionMode, on channel: any RedisCommandChannel) async throws {
-        let info: String?
-        if let kept = channel.connectServerInfo {
-            info = kept
-        } else {
-            info = try await channel.executeCommand(["INFO", "server"], scope: .outsideBlock).stringValue
-        }
-        guard let info, let actual = RedisServerInfo.mode(from: info) else { return }
+        let reply = try await channel.executeCommand(["INFO", "server"], scope: .outsideBlock)
+        guard let info = reply.stringValue,
+              let actual = RedisServerInfo.mode(from: info) else { return }
         let isTunneled = config.additionalFields["preTunnelHost"]?.isEmpty == false
         guard let message = RedisTopologyDiagnostics.mismatch(
             expected: expected, actual: actual, isTunneled: isTunneled
@@ -294,53 +267,10 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await execute(query: query)
     }
 
-    // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's takes a ticket.
-    func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
-        guard context.isUserStatement else { return try await execute(query: query) }
-        return try await asUserCommand { try await execute(query: query) }
-    }
-
-    // The user's statements, which reach `execute(query:)` like the host's own cleanup does. Run under a ticket, the
-    // commands they send are held back by a Stop that lands before they go out.
-    func executeUserQuery(
-        query: String,
-        rowCap: Int?,
-        parameters: [PluginCellValue]?,
-        context: PluginStatementContext
-    ) async throws -> PluginQueryResult {
-        try await asUserCommand {
-            try await PluginParameterBinder.withHostContext(context) {
-                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
-            }
-        }
-    }
-
-    func executeParameterized(
-        query: String,
-        parameters: [PluginCellValue],
-        context: PluginStatementContext
-    ) async throws -> PluginQueryResult {
-        try await asUserCommand {
-            try await PluginParameterBinder.withHostContext(context) {
-                try await executeParameterized(query: query, parameters: parameters)
-            }
-        }
-    }
-
-    private func asUserCommand<T>(_ body: () async throws -> T) async throws -> T {
-        try await statementTickets.ticketed { ticket in
-            try await RedisUserCommand.$admission.withValue(
-                RedisUserCommand.Admission(tickets: statementTickets, ticket: ticket),
-                operation: body
-            )
-        }
-    }
-
     // MARK: - Query Cancellation
 
-    // Under the ticket lock, so a command either finds its generation cancelled or is held back.
     func cancelQuery() throws {
-        statementTickets.stop { redisConnection?.cancelCurrentQuery() }
+        redisConnection?.cancelCurrentQuery()
     }
 
     func applyQueryTimeout(_ seconds: Int) async throws {}

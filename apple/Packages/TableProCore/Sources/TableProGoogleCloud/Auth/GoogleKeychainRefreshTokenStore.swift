@@ -3,7 +3,11 @@ import os
 import Security
 
 public struct GoogleKeychainRefreshTokenStore: GoogleRefreshTokenStore {
+    #if os(macOS)
+    public static let service = "com.zw.lightDB.GoogleOAuth"
+    #else
     public static let service = "com.TablePro.GoogleOAuth"
+    #endif
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "GoogleKeychainRefreshTokenStore")
     private static let usesDataProtectionKeychain = GoogleKeychainEntitlements.hasApplicationIdentifier

@@ -35,22 +35,15 @@ extension DatabaseManager {
 
     /// Test a connection without keeping it open
     func testConnection(
-        _ requested: DatabaseConnection,
+        _ connection: DatabaseConnection,
         sshPassword: String? = nil,
         passwordOverride: String? = nil
     ) async throws -> ConnectionTestResult {
-        // A shared row is tested through the SSH profile as it stands, the one its question names.
-        let connection = requested.isSharedRow ? SSHProfileStorage.shared.refreshingLinkedProfile(requested) : requested
         let timeoutEndpoint = ConnectionTimeoutEndpoint.database(connection.timeoutEndpointName)
         let queryTimeoutSeconds = ConnectionTimeoutPolicy.effectiveQueryTimeoutSeconds(
             configuredSeconds: connection.queryTimeoutSeconds,
             globalSeconds: AppSettingsManager.shared.general.queryTimeoutSeconds
         )
-
-        // A shared row's test signs in as its connect would, with this Mac's SSH credentials or files, so it asks first.
-        let approvedSSHChain = connection.isSharedRow
-            ? try await localCredentialConsent.check(connection, trigger: .request)
-            : nil
 
         // A remote file answers the only question this button asks without moving the file.
         if connection.activeTunnelKind == .remoteFile {
@@ -58,7 +51,6 @@ extension DatabaseManager {
                 let reached = try await testRemoteDatabaseFile(
                     connection,
                     sshPassword: sshPassword,
-                    approvedSSHChain: approvedSSHChain,
                     deadline: ConnectionDeadline(configuredSeconds: connection.connectTimeoutSeconds)
                 )
                 return ConnectionTestResult(succeeded: reached)
@@ -81,7 +73,6 @@ extension DatabaseManager {
             testConnection = try await buildEffectiveConnection(
                 for: dialled,
                 sshPasswordOverride: sshPassword,
-                approvedSSHChain: approvedSSHChain,
                 deadline: deadline
             )
         } catch {
@@ -106,15 +97,10 @@ extension DatabaseManager {
                 deadline: deadline,
                 timeoutEndpoint: timeoutEndpoint,
                 effectiveQueryTimeoutSeconds: queryTimeoutSeconds,
-                preparedConfiguration: preparedConfiguration,
-                tunnelForwards: tunnelForwards(for: connection)
+                preparedConfiguration: preparedConfiguration
             )
             let succeeded = try await driver.testConnection()
-            result = ConnectionTestResult(
-                succeeded: succeeded,
-                warning: driver.connectionWarning,
-                serverVersion: driver.serverVersion
-            )
+            result = ConnectionTestResult(succeeded: succeeded, warning: driver.connectionWarning)
         } catch {
             let reportedError = await Self.preferredTunnelFailure(replacing: error) {
                 await self.attributedTunnelFailure(for: connection)

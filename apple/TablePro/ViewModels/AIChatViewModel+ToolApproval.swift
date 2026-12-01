@@ -34,34 +34,6 @@ extension AIChatViewModel {
     struct ResolvedToolApprovals {
         let blocks: [ToolUseBlock]
         let explicitlyApproved: Set<String>
-        // The target each card named, by call id; an approved call runs there.
-        var shownTargets: [String: ChatRunTarget] = [:]
-    }
-
-    // Resolved when the card is drawn, with only the parts execution honors, so the card names where the call runs. A
-    // scope the statement cannot run in is refused here, so no card ever names it.
-    @MainActor
-    func cardState(
-        for block: ToolUseBlock,
-        initial: ToolApprovalState,
-        registry: ChatToolRegistry? = nil
-    ) -> (state: ToolApprovalState, shown: ChatRunTarget?) {
-        guard case .pending = initial, let connectionId = connection?.id,
-              (registry ?? ChatToolRegistry.shared).runsInScope(toolName: block.name)
-        else { return (initial, nil) }
-        do {
-            let scope = try DatabaseAccessBridge.scope(
-                database: ChatToolArgumentDecoder.optionalString(block.input, key: "database"),
-                schema: ChatToolArgumentDecoder.optionalString(block.input, key: "schema"),
-                for: connectionId,
-                use: .callerSQL,
-                manager: services.databaseManager
-            )
-            let generation = services.databaseManager.session(for: connectionId)?.driverGeneration
-            return (initial, ChatRunTarget(scope: scope, driverGeneration: generation))
-        } catch {
-            return (.denied(reason: error.localizedDescription), nil)
-        }
     }
 
     func resolveAndAwaitApprovals(
@@ -69,19 +41,15 @@ extension AIChatViewModel {
         assistantID: UUID,
         registry: ChatToolRegistry? = nil
     ) async -> ResolvedToolApprovals {
-        let (initialBlocks, shownTargets) = await MainActor.run { [weak self] () -> ([ToolUseBlock], [String: ChatRunTarget]) in
-            guard let self else { return (assembledBlocks, [:]) }
-            var shownTargets: [String: ChatRunTarget] = [:]
+        let initialBlocks = await MainActor.run { [weak self] () -> [ToolUseBlock] in
+            guard let self else { return assembledBlocks }
             let initial = assembledBlocks.map { block -> ToolUseBlock in
-                var state: ToolApprovalState
+                let state: ToolApprovalState
                 if case .denied = block.approvalState {
                     state = block.approvalState
                 } else {
                     state = self.computeInitialApprovalState(for: block.name, registry: registry)
                 }
-                let card = self.cardState(for: block, initial: state, registry: registry)
-                state = card.state
-                shownTargets[block.id] = card.shown
                 return ToolUseBlock(
                     id: block.id,
                     name: block.name,
@@ -90,17 +58,15 @@ extension AIChatViewModel {
                     providerMetadata: block.providerMetadata
                 )
             }
-            let waiting = initial.filter { block in
-                if case .pending = block.approvalState { return true }
-                return false
-            }
+            self.appendPendingToolUseBlocks(initial, assistantID: assistantID)
             ToolApprovalCenter.shared.expect(
                 sessionId: self.sessionId,
-                toolUseIds: waiting.map(\.id),
-                shownScopes: shownTargets.mapValues(\.scope)
+                toolUseIds: initial.compactMap { block in
+                    guard case .pending = block.approvalState else { return nil }
+                    return block.id
+                }
             )
-            self.appendPendingToolUseBlocks(initial, assistantID: assistantID)
-            return (initial, shownTargets)
+            return initial
         }
         let sessionId = await MainActor.run { self.sessionId }
         defer {
@@ -148,11 +114,7 @@ extension AIChatViewModel {
                 providerMetadata: block.providerMetadata
             ))
         }
-        return ResolvedToolApprovals(
-            blocks: resolved,
-            explicitlyApproved: explicitlyApproved,
-            shownTargets: shownTargets.filter { explicitlyApproved.contains($0.key) }
-        )
+        return ResolvedToolApprovals(blocks: resolved, explicitlyApproved: explicitlyApproved)
     }
 
     @MainActor
@@ -310,9 +272,7 @@ extension AIChatViewModel {
         context: ChatToolContext,
         mode: AIChatMode
     ) async {
-        let card = cardState(for: block, initial: computeInitialApprovalState(for: block.name))
-        let initialState = card.state
-        let shown = card.shown
+        let initialState = computeInitialApprovalState(for: block.name)
         let pendingBlock = ToolUseBlock(
             id: block.id,
             name: block.name,
@@ -320,14 +280,10 @@ extension AIChatViewModel {
             approvalState: initialState,
             providerMetadata: block.providerMetadata
         )
-        if case .pending = initialState {
-            ToolApprovalCenter.shared.expect(
-                sessionId: sessionId,
-                toolUseIds: [block.id],
-                shownScopes: shown.map { [block.id: $0.scope] } ?? [:]
-            )
-        }
         appendPendingToolUseBlocks([pendingBlock], assistantID: assistantID)
+        if case .pending = initialState {
+            ToolApprovalCenter.shared.expect(sessionId: sessionId, toolUseIds: [block.id])
+        }
         defer { ToolApprovalCenter.shared.forget(sessionId: sessionId, toolUseIds: [block.id]) }
 
         let finalState: ToolApprovalState
@@ -354,10 +310,7 @@ extension AIChatViewModel {
         } else {
             finalState = initialState
         }
-        let callContext = context.carrying(
-            approvalWasExplicit: approvalWasExplicit,
-            shownTarget: approvalWasExplicit ? shown : nil
-        )
+        let callContext = context.carrying(approvalWasExplicit: approvalWasExplicit)
 
         let scope = ChatToolScope(sessionId: sessionId, connectionId: connection?.id, mode: mode)
         let result: ChatToolResult

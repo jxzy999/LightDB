@@ -27,19 +27,6 @@
                     <Button x:Name="AccountButton" AutomationProperties.AutomationId="AccountButton" Click="OnAccountButton" />
                 </StackPanel>
             </toolkit:SettingsCard>
-            <!-- The server the account signs in to and the choice of another (docs/decisions/0036-signing-in-to-a-company-server.md). -->
-            <toolkit:SettingsCard x:Uid="CompanyServerCard" x:Name="CompanyServerCard" AutomationProperties.AutomationId="CompanyServerCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE968;" /></toolkit:SettingsCard.HeaderIcon>
-                <Button x:Uid="UseCompanyServerButton" x:Name="UseCompanyServerButton" AutomationProperties.AutomationId="UseCompanyServerButton" Click="OnUseCompanyServer" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="AccountServerCard" x:Name="AccountServerCard" AutomationProperties.AutomationId="AccountServerCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE968;" /></toolkit:SettingsCard.HeaderIcon>
-                <Button x:Uid="UseTableProServerButton" x:Name="UseTableProServerButton" AutomationProperties.AutomationId="UseTableProServerButton" Click="OnUseTableProServer" Visibility="Collapsed" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Name="ServerLicenseCard" AutomationProperties.AutomationId="ServerLicenseCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xEB95;" /></toolkit:SettingsCard.HeaderIcon>
-                <TextBlock x:Name="ServerLicenseStatus" AutomationProperties.AutomationId="ServerLicenseStatus" MaxWidth="320" TextWrapping="Wrap" />
-            </toolkit:SettingsCard>
             <toolkit:SettingsExpander x:Uid="AccountDetails" x:Name="AccountDetails" AutomationProperties.AutomationId="AccountDetails" Visibility="Collapsed">
                 <toolkit:SettingsExpander.HeaderIcon><SymbolIcon Symbol="Refresh" /></toolkit:SettingsExpander.HeaderIcon>
                 <Button x:Uid="AccountRefreshButton" x:Name="AccountRefreshButton" AutomationProperties.AutomationId="AccountRefreshButton" Click="OnAccountRefresh" />
@@ -62,71 +49,8 @@
             </toolkit:SettingsExpander>
             <StackPanel Orientation="Horizontal" Spacing="4">
                 <HyperlinkButton x:Uid="BuyLicenseLink" x:Name="BuyLicenseLink" AutomationProperties.AutomationId="BuyLicenseLink" Visibility="Collapsed" />
-                <HyperlinkButton x:Uid="UpgradePlanLink" x:Name="UpgradePlanLink" AutomationProperties.AutomationId="UpgradePlanLink" Visibility="Collapsed" />
                 <HyperlinkButton x:Uid="LicensingGuideLink" x:Name="LicensingGuideLink" AutomationProperties.AutomationId="LicensingGuideLink" />
             </StackPanel>
-
-            <!-- Off or TablePro Sync, its status and what it carries (docs/decisions/0029-tablepro-sync.md). -->
-            <TextBlock x:Uid="SyncHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
-            <InfoBar x:Name="SyncBar" AutomationProperties.AutomationId="SyncBar" IsClosable="False" IsOpen="False" Visibility="Collapsed" />
-            <InfoBar x:Name="SyncGateBar" AutomationProperties.AutomationId="SyncGateBar" IsClosable="False" IsOpen="False" Visibility="Collapsed" />
-            <toolkit:SettingsCard x:Uid="SyncProviderCard" x:Name="SyncProviderCard" AutomationProperties.AutomationId="SyncProviderCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE753;" /></toolkit:SettingsCard.HeaderIcon>
-                <ComboBox x:Name="SyncProviderBox" x:Uid="SyncProviderBox" AutomationProperties.AutomationId="SyncProviderBox" MinWidth="200" SelectionChanged="OnSyncProviderChanged">
-                    <ComboBoxItem x:Uid="SyncProviderOff" Tag="Off" />
-                    <ComboBoxItem x:Uid="SyncProviderTableProSync" x:Name="SyncProviderTableProSyncItem" Tag="TableProSync" />
-                </ComboBox>
-            </toolkit:SettingsCard>
-            <StackPanel x:Name="SyncPoliciesHost" AutomationProperties.AutomationId="SyncPolicies" Spacing="{StaticResource SettingsCardSpacing}" Visibility="Collapsed" />
-            <toolkit:SettingsCard x:Name="SyncStatusCard" AutomationProperties.AutomationId="SyncStatusCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon x:Name="SyncStatusIcon" Glyph="&#xE895;" /></toolkit:SettingsCard.HeaderIcon>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <ProgressRing x:Name="SyncProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
-                    <Button x:Uid="SyncReviewButton" x:Name="SyncReviewButton" AutomationProperties.AutomationId="SyncReviewButton" Click="OnSyncReview" Visibility="Collapsed" />
-                    <Button x:Uid="SyncResolveButton" x:Name="SyncResolveButton" AutomationProperties.AutomationId="SyncResolveButton" Click="OnSyncResolve" Visibility="Collapsed" />
-                    <Button x:Uid="SyncNowButton" x:Name="SyncNowButton" AutomationProperties.AutomationId="SyncNowButton" Click="OnSyncNow" />
-                </StackPanel>
-            </toolkit:SettingsCard>
-            <!-- With no status, as with sync off, Team Library values and conflicts that wait get a card of their own. -->
-            <toolkit:SettingsCard x:Name="SyncWaitingCard" AutomationProperties.AutomationId="SyncWaitingCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE7BA;" /></toolkit:SettingsCard.HeaderIcon>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <Button x:Uid="SyncApprovalsReviewButton" x:Name="SyncWaitingReviewButton" AutomationProperties.AutomationId="SyncApprovalsReviewButton" Click="OnSyncReview" />
-                    <Button x:Uid="SyncResolveButton" x:Name="SyncWaitingResolveButton" AutomationProperties.AutomationId="SyncWaitingResolveButton" Click="OnSyncResolve" />
-                </StackPanel>
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="SyncKeysCard" x:Name="SyncKeysCard" AutomationProperties.AutomationId="SyncKeysCard" IsClickEnabled="True" Click="OnSyncKeysCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE72E;" /></toolkit:SettingsCard.HeaderIcon>
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="SyncTeamKeysCard" x:Name="SyncTeamKeysCard" AutomationProperties.AutomationId="SyncTeamKeysCard" IsClickEnabled="True" Click="OnSyncTeamKeysCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE716;" /></toolkit:SettingsCard.HeaderIcon>
-            </toolkit:SettingsCard>
-            <toolkit:SettingsExpander x:Uid="SyncCategoriesExpander" x:Name="SyncCategoriesExpander" AutomationProperties.AutomationId="SyncCategoriesExpander" Visibility="Collapsed">
-                <toolkit:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE71D;" /></toolkit:SettingsExpander.HeaderIcon>
-                <toolkit:SettingsExpander.Items>
-                    <toolkit:SettingsCard x:Uid="SyncConnectionsCard">
-                        <ToggleSwitch x:Name="SyncConnectionsSwitch" x:Uid="SyncConnectionsSwitch" AutomationProperties.AutomationId="SyncConnectionsSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncPasswordsCard" x:Name="SyncPasswordsCard">
-                        <ToggleSwitch x:Name="SyncPasswordsSwitch" x:Uid="SyncPasswordsSwitch" AutomationProperties.AutomationId="SyncPasswordsSwitch" Toggled="OnSyncPasswordsToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncGroupsCard">
-                        <ToggleSwitch x:Name="SyncGroupsSwitch" x:Uid="SyncGroupsSwitch" AutomationProperties.AutomationId="SyncGroupsSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncSavedQueriesCard">
-                        <ToggleSwitch x:Name="SyncSavedQueriesSwitch" x:Uid="SyncSavedQueriesSwitch" AutomationProperties.AutomationId="SyncSavedQueriesSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncTableFavoritesCard">
-                        <ToggleSwitch x:Name="SyncTableFavoritesSwitch" x:Uid="SyncTableFavoritesSwitch" AutomationProperties.AutomationId="SyncTableFavoritesSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncDatabaseFavoritesCard">
-                        <ToggleSwitch x:Name="SyncDatabaseFavoritesSwitch" x:Uid="SyncDatabaseFavoritesSwitch" AutomationProperties.AutomationId="SyncDatabaseFavoritesSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="SyncSettingsCard">
-                        <ToggleSwitch x:Name="SyncSettingsSwitch" x:Uid="SyncSettingsSwitch" AutomationProperties.AutomationId="SyncSettingsSwitch" Toggled="OnSyncCategoryToggled" />
-                    </toolkit:SettingsCard>
-                </toolkit:SettingsExpander.Items>
-            </toolkit:SettingsExpander>
 
             <TextBlock x:Uid="AppearanceHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
             <toolkit:SettingsCard x:Uid="ThemeCard" x:Name="ThemeCard">
@@ -176,9 +100,6 @@
             <toolkit:SettingsCard x:Uid="VimCard" x:Name="VimCard">
                 <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE765;" /></toolkit:SettingsCard.HeaderIcon>
                 <ToggleSwitch x:Name="VimSwitch" x:Uid="VimSwitch" AutomationProperties.AutomationId="VimSwitch" Toggled="OnVimToggled" />
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="ShortcutsCard" x:Name="ShortcutsCard" AutomationProperties.AutomationId="ShortcutsCard" IsClickEnabled="True" Click="OnShortcutsCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE765;" /></toolkit:SettingsCard.HeaderIcon>
             </toolkit:SettingsCard>
             <toolkit:SettingsCard x:Uid="LightSchemeCard" x:Name="LightSchemeCard">
                 <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE706;" /></toolkit:SettingsCard.HeaderIcon>

@@ -1,43 +1,24 @@
 import Combine
 import Foundation
-import TableProFFI
 import TableProPluginKit
 
 final class QueryHistoryManager: QueryHistoryRecording, QueryHistoryReading, QueryPlanSnapshotReading, Sendable {
-    static let shared: QueryHistoryManager = {
-        let storage = QueryHistoryStorage(onSetAside: { DamagedStoreNotice.queryHistorySetAside($0) })
-        let mirror = QueryHistoryCoreMirror(
-            storage: storage,
-            database: .shared,
-            connectionNames: { ids in
-                await MainActor.run {
-                    let named = ConnectionStorage.shared.loadConnections().filter { ids.contains($0.id) }
-                    return Dictionary(named.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-                }
-            },
-            changed: {
-                await MainActor.run { AppEvents.shared.queryHistoryDidUpdate.send(nil) }
-            }
-        )
-        return QueryHistoryManager(storage: storage, coreMirror: mirror)
-    }()
+    static let shared = QueryHistoryManager(
+        storage: QueryHistoryStorage(onSetAside: { DamagedStoreNotice.queryHistorySetAside($0) })
+    )
 
     // Not private: QueryHistoryManager+Rewind reaches it from another file.
     internal let storage: QueryHistoryStorage
     let rewindAvailability: RewindAvailabilityCache
     private let isCapturePaused: @Sendable () -> Bool
-    // Nil keeps the history out of the core, for a store nothing else reads.
-    internal let coreMirror: QueryHistoryCoreMirror?
 
     init(
         storage: QueryHistoryStorage = QueryHistoryStorage(),
-        isCapturePaused: @escaping @Sendable () -> Bool = { QueryHistoryCaptureStore.isPaused },
-        coreMirror: QueryHistoryCoreMirror? = nil
+        isCapturePaused: @escaping @Sendable () -> Bool = { QueryHistoryCaptureStore.isPaused }
     ) {
         self.storage = storage
         self.rewindAvailability = RewindAvailabilityCache(storage: storage)
         self.isCapturePaused = isCapturePaused
-        self.coreMirror = coreMirror
     }
 
     // MARK: - Recording
@@ -78,7 +59,6 @@ final class QueryHistoryManager: QueryHistoryRecording, QueryHistoryReading, Que
 
         let success = await storage.record(entry)
         if success {
-            coreMirror?.scheduleRecorded(entry.id)
             await MainActor.run {
                 AppEvents.shared.queryHistoryDidUpdate.send(entry.connectionId)
             }
@@ -92,22 +72,8 @@ final class QueryHistoryManager: QueryHistoryRecording, QueryHistoryReading, Que
         await storage.isStoreAvailable()
     }
 
-    // The core's history, other devices' runs included, and this store's only while the core's cannot be read. A page
-    // goes on in the store its cursor came from.
     func fetch(_ filter: QueryHistoryFilter, after cursor: QueryHistoryCursor?, limit: Int) async -> QueryHistoryPage {
-        if let coreMirror, cursor.map(Self.isCore) ?? true,
-           let page = await coreMirror.search(filter, after: cursor, limit: limit) {
-            return page
-        }
-        if let cursor, Self.isCore(cursor) {
-            return .empty
-        }
-        return await storage.fetch(filter, after: cursor, limit: limit)
-    }
-
-    private static func isCore(_ cursor: QueryHistoryCursor) -> Bool {
-        if case .core = cursor { return true }
-        return false
+        await storage.fetch(filter, after: cursor, limit: limit)
     }
 
     func count(scope: QueryHistoryScope) async -> Int {
@@ -156,74 +122,46 @@ final class QueryHistoryManager: QueryHistoryRecording, QueryHistoryReading, Que
 
     // MARK: - Deleting
 
-    // Each reports a failure while the core still holds what went, so nobody is told SQL is gone that is not. The run
-    // may be another device's, which only the core held.
     func delete(id: UUID) async -> Bool {
-        let storage = storage
-        let deleted: Bool
-        if let coreMirror {
-            deleted = await coreMirror.deleted([id]) { await storage.delete(id: id) }
-        } else {
-            deleted = await storage.delete(id: id)
+        let success = await storage.delete(id: id)
+        if success {
+            await MainActor.run {
+                AppEvents.shared.queryHistoryDidUpdate.send(nil)
+            }
         }
-        await MainActor.run {
-            AppEvents.shared.queryHistoryDidUpdate.send(nil)
-        }
-        return deleted
+        return success
     }
 
     /// Used when the connection itself is gone, so it takes the plan and rewind snapshots with the
     /// history rather than unlinking them the way a filtered clear does.
     @discardableResult
     func deleteEverything(forConnection connectionId: UUID) async -> Bool {
-        let storage = storage
-        let deleted: Bool
-        if let coreMirror {
-            let ids = await storage.ids(matching: QueryHistoryFilter(scope: .connection(connectionId))) ?? []
-            deleted = await coreMirror.cleared(connectionId: connectionId, ids: ids) {
-                await storage.deleteEverything(forConnection: connectionId)
+        let success = await storage.deleteEverything(forConnection: connectionId)
+        if success {
+            await MainActor.run {
+                AppEvents.shared.queryHistoryDidUpdate.send(nil)
             }
-        } else {
-            deleted = await storage.deleteEverything(forConnection: connectionId)
         }
-        await MainActor.run {
-            AppEvents.shared.queryHistoryDidUpdate.send(nil)
-        }
-        return deleted
+        return success
     }
 
-    // What the pane shows: the core's runs the filter matches, other devices' included, and this store's.
     func clear(matching filter: QueryHistoryFilter) async -> Bool {
-        let storage = storage
-        let cleared: Bool
-        if let coreMirror, QueryHistoryStorage.coversEveryRow(filter) {
-            let ids = await storage.entryIds() ?? []
-            cleared = await coreMirror.cleared(connectionId: nil, ids: ids) { await storage.clear(matching: filter) }
-        } else if let coreMirror {
-            let ids = await storage.ids(matching: filter) ?? []
-            cleared = await coreMirror.cleared(matching: filter, localIds: ids) { matched in
-                await storage.deleteRuns(matched)
+        let success = await storage.clear(matching: filter)
+        if success {
+            await MainActor.run {
+                AppEvents.shared.queryHistoryDidUpdate.send(nil)
             }
-        } else {
-            cleared = await storage.clear(matching: filter)
         }
-        await MainActor.run {
-            AppEvents.shared.queryHistoryDidUpdate.send(nil)
-        }
-        return cleared
+        return success
     }
 
     // MARK: - Retention
 
-    // Then the core takes in the runs it lacks, the previous stable's included.
     @MainActor
     func performStartupCleanup() async {
         await applyRetentionSettings()
-        if AppSettingsManager.shared.history.autoCleanup {
-            await runCleanup()
-        }
-        await coreMirror?.push()
-        await coreMirror?.fillFingerprints()
+        guard AppSettingsManager.shared.history.autoCleanup else { return }
+        await runCleanup()
     }
 
     @MainActor
@@ -241,7 +179,6 @@ final class QueryHistoryManager: QueryHistoryRecording, QueryHistoryReading, Que
 
     private func runCleanup() async {
         guard await storage.cleanup() else { return }
-        coreMirror?.schedulePush()
         await MainActor.run {
             AppEvents.shared.queryHistoryDidUpdate.send(nil)
         }

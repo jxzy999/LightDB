@@ -4,11 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use futures::future::BoxFuture;
 use secrecy::SecretString;
-use tablepro_account::RefreshTokenVaults;
-use tablepro_ai::{AiClient, ModelCatalog};
-use tablepro_core::credentials::{
-    CredentialInteraction, CredentialPrompter, SecretError, SecretItems, SecretKind, SecretLookup, SecretVault,
-};
+use tablepro_account::{AccountSettings, RefreshTokenVault};
+use tablepro_ai::AiClient;
+use tablepro_core::credentials::{CredentialInteraction, CredentialPrompter, SecretItems, SecretKind, SecretVault};
 use tablepro_core::{
     ConnectEnvironment, Credentials, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint, LivenessPolicy,
     SafeModeLevel, UnsupportedFeature, WorkspaceSettings,
@@ -17,13 +15,11 @@ use tablepro_mcp::TokenVault;
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{
     ConnectError, ConnectRequest, ConnectServices, ConnectionMetadata, Connector, CredentialSource, DefaultDeadlines,
-    DriverConnector, NoStoredCredentials, PendingSession, RefreshedRequest, RequestTarget, Session, SessionDeps,
-    resolve_saved,
+    DriverConnector, NoStoredCredentials, RefreshedRequest, RequestTarget, Session, SessionDeps, resolve_saved,
 };
 use tablepro_ssh::{InProcessSsh, SshAuth};
 use tablepro_storage::{ConnectionStore, CredentialDemand, KeyringCredentials, SavedConnection, StoragePaths};
 use tokio::sync::OnceCell;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::ai::AiAssistant;
@@ -31,19 +27,16 @@ use crate::cancel_token::{CancelToken, token};
 use crate::drivers::{self, DriverInfo};
 use crate::error::CoreError;
 use crate::history::QueryHistoryStore;
-use crate::host::{HostConfig, HostRefreshTokens, HostSecretStore, HostSecrets, SecretDeleter};
+use crate::host::{HostConfig, HostSecretStore, HostSecrets};
 use crate::library::{
-    ConnectionLibrary, ConnectionRecord, ConnectionSecrets, LibraryWrites, apply, blank, keep_proved_secrets,
-    library_icon, parse_id, tls_config,
+    ConnectionLibrary, ConnectionRecord, ConnectionSecrets, LibraryWrites, apply, blank, keep_proved_secrets, parse_id,
+    tls_config,
 };
-use crate::library_contents::{LibraryConnectionRecord, stored_connection};
 use crate::mcp::open_sessions::OpenSessions;
 use crate::mcp::{HistoryAccess, StoredTokens};
 use crate::prompter::{HostPrompter, HostPrompterBridge};
 use crate::runtime::{self, on_runtime};
-use crate::saved_query_database::{SavedQueryDatabaseStore, StoreFilesInfo};
 use crate::session::DatabaseSession;
-use crate::sync::HostSyncedSecrets;
 
 // An app makes one and keeps it.
 #[derive(uniffi::Object)]
@@ -52,27 +45,22 @@ pub struct Core {
     connector: Arc<DriverConnector>,
     deadlines: Arc<DefaultDeadlines>,
     vault: Arc<dyn SecretVault>,
-    deleter: Arc<dyn SecretDeleter>,
     items: Arc<dyn SecretItems>,
     // The TablePro account's, in the same store as every other secret.
     refresh_tokens: RefreshTokens,
-    pub(crate) paths: Option<StoragePaths>,
-    pub(crate) store: Option<ConnectionStore>,
+    paths: Option<StoragePaths>,
+    store: Option<ConnectionStore>,
     writes: LibraryWrites,
     // Opened on first use, so a core that never shows history never migrates or prunes it.
     history: Arc<OnceCell<Arc<QueryHistoryStore>>>,
-    saved_queries: Arc<OnceCell<Arc<SavedQueryDatabaseStore>>>,
     pub(crate) tasks: Tasks,
     pub(crate) ssh: Arc<InProcessSsh>,
     client_version: String,
     // One AI client for the app, built on first use.
     ai_client: Arc<OnceCell<AiClient>>,
-    // Refreshed into the storage folder's cache, or the bundled copy without one.
-    pub(crate) ai_catalog: ModelCatalog,
     // The saved connections' sessions `connect_saved` opened, which the MCP server reaches.
     open_sessions: Arc<OpenSessions>,
     mcp_tokens: Arc<dyn TokenVault>,
-    synced_secrets: Option<Arc<dyn HostSyncedSecrets>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -96,11 +84,10 @@ impl Core {
             config,
             SystemSecrets {
                 vault: host.clone(),
-                deleter: host.clone(),
                 items: host.clone(),
-                refresh_tokens: Arc::new(HostRefreshTokens(host.clone())),
+                // A host keeps one item for it, whichever server the sign-in is with.
+                refresh_tokens: Arc::new(move |_: &AccountSettings| host.clone() as Arc<dyn RefreshTokenVault>),
                 folder_token: None,
-                synced: None,
             },
             tasks,
         ))
@@ -124,8 +111,7 @@ impl Core {
         drivers
     }
 
-    // Every assistant shares the core's one AI client, and agent mode reaches the same open sessions and
-    // history store as the MCP server.
+    // Every assistant shares the core's one AI client.
     pub fn ai_assistant(&self) -> Arc<AiAssistant> {
         Arc::new(AiAssistant::new(
             self.items.clone(),
@@ -133,9 +119,6 @@ impl Core {
             self.tasks.clone(),
             self.client_version.clone(),
             self.ai_client.clone(),
-            self.ai_catalog.clone(),
-            self.open_sessions(),
-            self.history_access(),
         ))
     }
 
@@ -144,7 +127,6 @@ impl Core {
         Ok(Arc::new(ConnectionLibrary::new(
             store,
             self.vault.clone(),
-            self.deleter.clone(),
             self.tasks.clone(),
             self.writes.clone(),
         )))
@@ -155,39 +137,13 @@ impl Core {
         let paths = self.paths.clone().ok_or_else(no_storage)?;
         let history = self.history.clone();
         let tasks = self.tasks.clone();
-        let connections = self.store.clone();
         on_runtime(&self.tasks, async move {
             history
-                .get_or_try_init(|| QueryHistoryStore::open(paths, tasks, connections))
+                .get_or_try_init(|| QueryHistoryStore::open(paths, tasks))
                 .await
                 .cloned()
         })
         .await
-    }
-
-    // Every caller shares one store. A failed open is tried again on the next call.
-    pub async fn saved_query_database(&self) -> Result<Arc<SavedQueryDatabaseStore>, CoreError> {
-        let paths = self.paths.clone().ok_or_else(no_storage)?;
-        let database = self.saved_queries.clone();
-        let tasks = self.tasks.clone();
-        on_runtime(&self.tasks, async move {
-            database
-                .get_or_try_init(|| SavedQueryDatabaseStore::open(paths, tasks))
-                .await
-                .cloned()
-        })
-        .await
-    }
-
-    // Where the stores are, whether or not they are open yet.
-    pub fn store_files(&self) -> Result<StoreFilesInfo, CoreError> {
-        let paths = self.paths.as_ref().ok_or_else(no_storage)?;
-        let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
-        Ok(StoreFilesInfo {
-            history_folder: text(paths.history_folder()),
-            history_database: text(paths.history_database()),
-            saved_query_database: text(paths.saved_query_database()),
-        })
     }
 
     pub async fn open_file(
@@ -277,16 +233,35 @@ impl Core {
                 .cloned()
                 .ok_or_else(|| CoreError::failed("storage.connection_not_found", format!("no connection {id}")))?;
             let credentials = Arc::new(Prefilled::new(&saved, vault.clone(), secrets));
-            let pending = log_in(
+            let refreshed = resolve_saved(
                 &saved,
-                database.as_deref(),
                 &registry,
-                &connector,
                 credentials.as_ref(),
-                prompter.as_ref(),
-                cancel,
+                CredentialInteraction::Unattended,
+                CredentialDemand::default(),
             )
             .await?;
+            let database = database.filter(|name| !name.is_empty());
+            let request = match database.as_deref() {
+                Some(database) => refreshed
+                    .request
+                    .in_database(database)
+                    .ok_or(DriverError::Unsupported {
+                        feature: UnsupportedFeature::NetworkConnection,
+                    })?,
+                None => refreshed.request,
+            };
+            let pending = connector
+                .establish(request, interaction(prompter.as_ref()), cancel.clone())
+                .await?;
+            if cancel.is_cancelled() {
+                let report = pending.discard().await;
+                tracing::debug!(
+                    ?report,
+                    "closed a connection that arrived after its connect was cancelled"
+                );
+                return Err(CoreError::Cancelled);
+            }
             keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, keep.into_typed()).await;
             let session = Session::start(
                 pending,
@@ -298,59 +273,13 @@ impl Core {
                     prompter,
                 },
             );
-            open_sessions.add(id, database.filter(|name| !name.is_empty()), &session);
+            open_sessions.add(id, database, &session);
             let stamped = tasks
                 .spawn_blocking_task(move || store.touch_last_opened_blocking(id))
                 .await;
             if let Ok(Err(error)) = stamped {
                 tracing::warn!(%error, "could not record when the connection was opened");
             }
-            Ok(Arc::new(DatabaseSession::new(session, tasks)))
-        })
-        .await
-    }
-
-    // A row this device never saves, such as a Team Library copy (core ADR 0079, At use): it signs in with `secrets` and
-    // what the prompter is given, never with a secret this device stores, and nothing of it is kept or listed for MCP.
-    // The app asks before it uses this device's own credentials (`shared_row_local_uses`).
-    pub async fn connect_shared_row(
-        &self,
-        record: LibraryConnectionRecord,
-        database: Option<String>,
-        secrets: ConnectionSecrets,
-        prompter: Option<Box<dyn HostPrompter>>,
-        cancel: Option<Arc<CancelToken>>,
-    ) -> Result<Arc<DatabaseSession>, CoreError> {
-        let id = parse_id(&record.connection.id)?;
-        let saved = stored_connection(id, record, None)?;
-        let registry = self.registry.clone();
-        let connector = self.connector.clone();
-        let deadlines = self.deadlines.clone();
-        let tasks = self.tasks.clone();
-        let prompter = self.prompter(prompter);
-        let cancel = token(cancel);
-        on_runtime(&self.tasks, async move {
-            let credentials = Arc::new(Prefilled::new(&saved, Arc::new(NothingStored), secrets));
-            let pending = log_in(
-                &saved,
-                database.as_deref(),
-                &registry,
-                &connector,
-                credentials.as_ref(),
-                prompter.as_ref(),
-                cancel,
-            )
-            .await?;
-            let session = Session::start(
-                pending,
-                SessionDeps {
-                    connector,
-                    credentials,
-                    deadlines,
-                    tasks: tasks.clone(),
-                    prompter,
-                },
-            );
             Ok(Arc::new(DatabaseSession::new(session, tasks)))
         })
         .await
@@ -368,7 +297,6 @@ impl Core {
             id => Some(parse_id(id)?),
         };
         let tls = tls_config(&record.tls)?;
-        let icon = record.icon.as_ref().map(library_icon).transpose()?;
         let name = record.name.trim().to_owned();
         let store = self.store.clone();
         let registry = self.registry.clone();
@@ -390,7 +318,7 @@ impl Core {
                 _ => None,
             };
             let mut saved = stored.unwrap_or_else(|| blank(id.unwrap_or_else(Uuid::new_v4)));
-            apply(&record, &tls, icon, name, saved.group_id, &mut saved);
+            apply(&record, &tls, name, saved.group_id, &mut saved);
             let credentials = Prefilled::new(&saved, vault, secrets);
             let refreshed = resolve_saved(
                 &saved,
@@ -429,30 +357,23 @@ impl Core {
         };
         let paths = storage_dir.map(|dir| storage_paths(Path::new(&dir)));
         let store = paths.as_ref().map(ConnectionStore::new);
-        let ai_catalog = paths.as_ref().map_or_else(ModelCatalog::bundled, |paths| {
-            ModelCatalog::new(paths.cache.join("ai-models"))
-        });
         Arc::new(Self {
             registry: Arc::new(drivers::registry()),
             connector: Arc::new(DriverConnector::new(services, deadlines.clone())),
             deadlines,
             vault: secrets.vault,
-            deleter: secrets.deleter,
             items: secrets.items,
             refresh_tokens: secrets.refresh_tokens,
             paths,
             store,
             writes: LibraryWrites::default(),
             history: Arc::default(),
-            saved_queries: Arc::default(),
             tasks,
             ssh,
             client_version,
             ai_client: Arc::default(),
-            ai_catalog,
             open_sessions: Arc::default(),
             mcp_tokens,
-            synced_secrets: secrets.synced,
         })
     }
 
@@ -461,10 +382,6 @@ impl Core {
     }
 
     pub fn secret_vault(&self) -> Arc<dyn SecretVault> {
-        self.vault.clone()
-    }
-
-    pub(crate) fn vault(&self) -> Arc<dyn SecretVault> {
         self.vault.clone()
     }
 
@@ -478,10 +395,6 @@ impl Core {
 
     pub(crate) fn writes(&self) -> LibraryWrites {
         self.writes.clone()
-    }
-
-    pub(crate) fn synced_secrets(&self) -> Option<Arc<dyn HostSyncedSecrets>> {
-        self.synced_secrets.clone()
     }
 
     pub fn secret_items(&self) -> Arc<dyn SecretItems> {
@@ -500,7 +413,6 @@ impl Core {
         HistoryAccess {
             paths: self.paths.clone(),
             store: self.history.clone(),
-            connections: self.store.clone(),
         }
     }
 
@@ -536,18 +448,15 @@ fn no_storage() -> CoreError {
     CoreError::failed("ffi.no_storage", "the core was started without a storage folder")
 }
 
-// Where each sign-in keeps its refresh token, chosen by its server and account file.
-pub(crate) type RefreshTokens = Arc<dyn RefreshTokenVaults>;
+// Where one sign-in keeps its refresh token, chosen by its settings.
+pub(crate) type RefreshTokens = Arc<dyn Fn(&AccountSettings) -> Arc<dyn RefreshTokenVault> + Send + Sync>;
 
 struct SystemSecrets {
     vault: Arc<dyn SecretVault>,
-    deleter: Arc<dyn SecretDeleter>,
     items: Arc<dyn SecretItems>,
     refresh_tokens: RefreshTokens,
     // The platform store's MCP token for a data folder; None keeps it as the host's `SecretItem::McpToken`.
     folder_token: Option<FolderTokens>,
-    // The secrets of synced records the vault does not reach, kept here when the app passes none to `open_sync`.
-    synced: Option<Arc<dyn HostSyncedSecrets>>,
 }
 
 type FolderTokens = Arc<dyn Fn(&str) -> Arc<dyn TokenVault> + Send + Sync>;
@@ -560,10 +469,14 @@ fn system_secrets(tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
     ));
     Ok(SystemSecrets {
         vault: manager.clone(),
-        deleter: manager.clone(),
         items: manager.clone(),
-        refresh_tokens: Arc::new(crate::credential_manager::SignInTokens(manager.clone())),
-        synced: Some(Arc::new(crate::credential_manager::ProfileSecrets(manager.clone()))),
+        refresh_tokens: Arc::new({
+            let manager = manager.clone();
+            move |settings: &AccountSettings| {
+                Arc::new(manager.refresh_token(&settings.sign_in_key(), settings.is_production()))
+                    as Arc<dyn RefreshTokenVault>
+            }
+        }),
         folder_token: Some(Arc::new(move |dir: &str| {
             Arc::new(crate::credential_manager::FolderToken::new(manager.clone(), dir)) as Arc<dyn TokenVault>
         })),
@@ -702,78 +615,6 @@ fn file_error(path: &Path, kind: std::io::ErrorKind) -> CoreError {
     })
 }
 
-// Resolves `saved` through `credentials`, in `database` in place of its own when one is named, and logs in. A session
-// that arrives after a cancel is closed again.
-async fn log_in(
-    saved: &SavedConnection,
-    database: Option<&str>,
-    registry: &DriverRegistry,
-    connector: &DriverConnector,
-    credentials: &dyn CredentialSource,
-    prompter: Option<&Arc<dyn CredentialPrompter>>,
-    cancel: CancellationToken,
-) -> Result<PendingSession, CoreError> {
-    let refreshed = resolve_saved(
-        saved,
-        registry,
-        credentials,
-        CredentialInteraction::Unattended,
-        CredentialDemand::default(),
-    )
-    .await?;
-    let request = match database.filter(|name| !name.is_empty()) {
-        Some(database) => refreshed
-            .request
-            .in_database(database)
-            .ok_or(DriverError::Unsupported {
-                feature: UnsupportedFeature::NetworkConnection,
-            })?,
-        None => refreshed.request,
-    };
-    let pending = connector
-        .establish(request, interaction(prompter), cancel.clone())
-        .await?;
-    if cancel.is_cancelled() {
-        let report = pending.discard().await;
-        tracing::debug!(
-            ?report,
-            "closed a connection that arrived after its connect was cancelled"
-        );
-        return Err(CoreError::Cancelled);
-    }
-    Ok(pending)
-}
-
-// The store of a row this device never saves: it holds nothing and keeps nothing, so a missing secret is asked for and
-// an answer lasts only as long as the session.
-struct NothingStored;
-
-#[async_trait::async_trait]
-impl SecretVault for NothingStored {
-    async fn store(&self, _: Uuid, _: SecretKind, _: &SecretString, _: &str) -> Result<(), SecretError> {
-        Err(SecretError::Backend {
-            detail: "a shared row keeps no secret on this device".to_owned(),
-            service_message: None,
-        })
-    }
-
-    async fn load(&self, _: Uuid, _: SecretKind) -> Result<SecretLookup, SecretError> {
-        Ok(SecretLookup::NotStored)
-    }
-
-    async fn relabel(&self, _: Uuid, _: SecretKind, _: &str) -> Result<(), SecretError> {
-        Ok(())
-    }
-
-    async fn delete_kind(&self, _: Uuid, _: SecretKind) -> Result<(), SecretError> {
-        Ok(())
-    }
-
-    async fn delete_connection(&self, _: Uuid) -> Result<(), SecretError> {
-        Ok(())
-    }
-}
-
 // The saved secrets resolve before the login unattended, as the app asks for a missing one itself.
 fn interaction(prompter: Option<&Arc<dyn CredentialPrompter>>) -> CredentialInteraction {
     prompter.map_or(CredentialInteraction::Unattended, |prompter| {
@@ -795,7 +636,9 @@ mod tests {
 
     use async_trait::async_trait;
     use secrecy::ExposeSecret;
-    use tablepro_core::credentials::{CredentialPrompt, PromptPurpose, PromptReason, PromptReply, SecretItem};
+    use tablepro_core::credentials::{
+        CredentialPrompt, PromptPurpose, PromptReason, PromptReply, SecretError, SecretItem, SecretLookup,
+    };
     use tablepro_storage::{SavedSshAuth, SavedSshConfig};
 
     use super::*;
@@ -838,7 +681,7 @@ mod tests {
     struct NoItems;
 
     #[async_trait]
-    impl tablepro_account::RefreshTokenVault for NoItems {
+    impl RefreshTokenVault for NoItems {
         async fn load_refresh_token(&self) -> Result<Option<SecretString>, SecretError> {
             Ok(None)
         }
@@ -849,15 +692,6 @@ mod tests {
 
         async fn delete_refresh_token(&self) -> Result<(), SecretError> {
             Ok(())
-        }
-    }
-
-    impl SecretDeleter for NoItems {
-        fn delete_secrets(
-            &self,
-            _: tablepro_storage::SecretOwner,
-        ) -> Result<crate::host::SecretDeletionTag, SecretError> {
-            Ok(crate::host::SecretDeletionTag::Deleted)
         }
     }
 
@@ -886,11 +720,9 @@ mod tests {
             },
             SystemSecrets {
                 vault: Arc::new(Vault::default()),
-                deleter: Arc::new(NoItems),
                 items: Arc::new(NoItems),
-                refresh_tokens: Arc::new(tablepro_account::SingleVault(Arc::new(NoItems))),
+                refresh_tokens: Arc::new(|_: &AccountSettings| Arc::new(NoItems) as Arc<dyn RefreshTokenVault>),
                 folder_token: None,
-                synced: None,
             },
             runtime::tasks().unwrap(),
         );
@@ -930,68 +762,6 @@ mod tests {
         assert_eq!(test.code(), connect.code());
     }
 
-    // A Team Library copy can carry the id of a connection this device saved, as when this device published it: its
-    // connect still never reads that connection's password, and nothing of it is saved.
-    #[tokio::test]
-    async fn a_shared_row_signs_in_only_with_the_secrets_it_is_given() {
-        let dir = tempfile::tempdir().unwrap();
-        let vault = Arc::new(Vault::default());
-        let core = Core::build(
-            HostConfig {
-                client_version: "test".to_owned(),
-                storage_dir: Some(dir.path().display().to_string()),
-            },
-            SystemSecrets {
-                vault: vault.clone(),
-                deleter: Arc::new(NoItems),
-                items: Arc::new(NoItems),
-                refresh_tokens: Arc::new(tablepro_account::SingleVault(Arc::new(NoItems))),
-                folder_token: None,
-                synced: None,
-            },
-            runtime::tasks().unwrap(),
-        );
-        let mut row = blank(Uuid::new_v4());
-        row.name = "shop".to_owned();
-        row.driver_id = "postgres".to_owned();
-        row.host = "127.0.0.1".to_owned();
-        row.port = 1;
-        row.database = "shop".to_owned();
-        row.username = "app".to_owned();
-        row.tls = tablepro_core::TlsConfig::disabled();
-        vault
-            .store(
-                row.id,
-                SecretKind::DatabasePassword,
-                &SecretString::from("saved here"),
-                "label",
-            )
-            .await
-            .unwrap();
-        let connect = |secrets| core.connect_shared_row(LibraryConnectionRecord::from(&row), None, secrets, None, None);
-
-        let untyped = connect(ConnectionSecrets::default()).await.unwrap_err();
-        let typed = connect(ConnectionSecrets {
-            database_password: Some(SecretString::from("the team's")),
-            ..ConnectionSecrets::default()
-        })
-        .await
-        .unwrap_err();
-
-        assert_eq!(untyped.code(), "keyring.secret_not_stored");
-        // Nothing listens on port 1, so the typed connect ends at the dial, past its secrets.
-        assert_eq!(typed.code(), "transport.refused");
-        assert!(
-            core.store
-                .as_ref()
-                .unwrap()
-                .list_blocking()
-                .unwrap()
-                .connections
-                .is_empty()
-        );
-    }
-
     #[tokio::test]
     async fn a_secret_a_connect_proved_is_kept_only_while_nothing_was_saved_since() {
         let dir = tempfile::tempdir().unwrap();
@@ -1010,12 +780,6 @@ mod tests {
             username: None,
             jump_hosts: Vec::new(),
             auth: SavedSshAuth::Agent,
-            enabled: true,
-            kept_key_path: None,
-            agent_socket: None,
-            totp: Default::default(),
-            remote_file: Default::default(),
-            unknown: Default::default(),
         });
         let typed = || vec![(SecretKind::DatabasePassword, SecretString::from("typed"))];
         let held = |vault: Arc<dyn SecretVault>, id| async move {
@@ -1096,12 +860,6 @@ mod tests {
                 },
                 _ => SavedSshAuth::Password,
             },
-            enabled: true,
-            kept_key_path: None,
-            agent_socket: None,
-            totp: Default::default(),
-            remote_file: Default::default(),
-            unknown: Default::default(),
         });
         saved
     }

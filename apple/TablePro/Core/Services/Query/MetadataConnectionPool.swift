@@ -55,18 +55,6 @@ final class MetadataConnectionPool {
             slot = scope.schema == nil ? .home : .followsSchema
         }
 
-        private init(connectionId: UUID, database: String, workload: Workload, slot: Slot) {
-            self.connectionId = connectionId
-            self.database = database
-            self.workload = workload
-            self.slot = slot
-        }
-
-        // The same database and slot under another workload: what an idle connection of one serves the other with.
-        func under(_ workload: Workload) -> Key {
-            Key(connectionId: connectionId, database: database, workload: workload, slot: slot)
-        }
-
         // By bytes: a connection to one of two databases Swift's String equates never serves the other.
         static func == (lhs: Key, rhs: Key) -> Bool {
             lhs.connectionId == rhs.connectionId && CatalogName.same(lhs.database, rhs.database)
@@ -98,13 +86,6 @@ final class MetadataConnectionPool {
         }
     }
 
-    // Where a lease runs: the entry and the key it is listed under, which is another workload's key when a bulk
-    // lease borrows an idle interactive entry.
-    private struct Placement {
-        let entry: Entry
-        let key: Key
-    }
-
     private enum LeaseOutcome<T: Sendable>: Sendable {
         case ran(T)
         // The entry was left in a transaction and is closing, so the lease takes another.
@@ -124,9 +105,6 @@ final class MetadataConnectionPool {
         // A startup command can move the search path after the driver read it, so the driver's cache is not trusted.
         var forcesNextSwitch: Bool
         var hasServedALease = false
-        // An interactive entry running a bulk lease it lent itself to. No interactive lease queues behind it,
-        // since a row count or a column preload can take far longer than the read that would wait.
-        var servesBulk = false
         private var tail: Task<Void, Never> = Task {}
 
         init(driver: DatabaseDriver, schema: String?, forcesNextSwitch: Bool) {
@@ -245,8 +223,8 @@ final class MetadataConnectionPool {
     ) async throws -> T {
         let key = Key(scope: scope, workload: workload)
         while true {
-            let placed = try await acquireEntry(forKey: key, schema: scope.schema, scope: scope)
-            if case .ran(let value) = try await run(body, on: placed.entry, inKey: placed.key, schema: scope.schema) {
+            let entry = try await acquireEntry(forKey: key, schema: scope.schema, scope: scope)
+            if case .ran(let value) = try await run(body, on: entry, inKey: key, schema: scope.schema) {
                 return value
             }
         }
@@ -369,7 +347,6 @@ final class MetadataConnectionPool {
     private func releaseEntry(_ entry: Entry, connectionId: UUID) {
         entry.inFlightCount -= 1
         guard entry.inFlightCount == 0 else { return }
-        entry.servesBulk = false
         if entry.closeWhenIdle {
             entry.driver.disconnect()
             return
@@ -438,13 +415,13 @@ final class MetadataConnectionPool {
     // In order: an idle entry on the schema, any idle entry, the busy entry on the schema, an open for the schema
     // already dialing, a new entry if there is room, else a place in the room line. A lease inside another lease's
     // work skips the busy entry and the open: two such leases nesting in opposite directions would wait on each other.
-    private func acquireEntry(forKey key: Key, schema: String?, scope: DatabaseScope) async throws -> Placement {
+    private func acquireEntry(forKey key: Key, schema: String?, scope: DatabaseScope) async throws -> Entry {
         let held = entriesHeldByThisTask()
         let openKey = OpenKey(key: key, schema: schema, owner: held.isEmpty ? nil : UUID())
         while true {
             try await waitForTransport(for: scope)
-            if let placed = claimEntry(forKey: key, schema: schema, excluding: held) {
-                return placed
+            if let entry = claimEntry(forKey: key, schema: schema, excluding: held) {
+                return entry
             }
             if pending[openKey] == nil {
                 try await waitForRoom(forKey: key, schema: schema, held: held)
@@ -466,9 +443,8 @@ final class MetadataConnectionPool {
                 throw failure
             }
             if let entry = open.entry, isListed(entry, inKey: key) {
-                let placed = Placement(entry: entry, key: key)
-                claim(placed, for: schema, workload: key.workload)
-                return placed
+                claim(entry, for: schema)
+                return entry
             }
             if open.withdrawal == .closed {
                 throw DatabaseError.notConnected
@@ -481,87 +457,38 @@ final class MetadataConnectionPool {
         Set(PooledLeaseContext.open.filter { $0.isOpen }.map { $0.entryId })
     }
 
-    private func claimEntry(forKey key: Key, schema: String?, excluding held: Set<ObjectIdentifier>) -> Placement? {
+    private func claimEntry(forKey key: Key, schema: String?, excluding held: Set<ObjectIdentifier>) -> Entry? {
         // A Mac that slept comes back with entries the sweeper never reached and sockets the server already closed.
-        for listed in Set([key, key.under(.interactive)]) {
-            for entry in entries[listed] ?? [] where !isUsable(entry) {
-                removeEntry(entry, fromKey: listed)
-            }
+        for entry in entries[key] ?? [] where !isUsable(entry) {
+            removeEntry(entry, fromKey: key)
         }
-        guard let placed = placeWithoutOpening(forKey: key, schema: schema, excluding: held) else { return nil }
-        claim(placed, for: schema, workload: key.workload)
-        return placed
+        guard let entry = placeWithoutOpening(forKey: key, schema: schema, excluding: held) else { return nil }
+        claim(entry, for: schema)
+        return entry
     }
 
-    // At most one busy entry per schema, so two schemas share a connection only while one of them is idle. A bulk
-    // lease takes an idle interactive entry before it dials one of its own: a fresh handshake costs more than the
-    // read, and the interactive side opens another entry if it needs one while the bulk read runs.
+    // At most one busy entry per schema, so two schemas share a connection only while one of them is idle.
     private func placeWithoutOpening(
         forKey key: Key,
         schema: String?,
         excluding held: Set<ObjectIdentifier>
-    ) -> Placement? {
-        if let idle = idleEntry(inKey: key, schema: schema, excluding: held) {
-            return Placement(entry: idle, key: key)
+    ) -> Entry? {
+        let candidates = (entries[key] ?? []).filter { !held.contains(ObjectIdentifier($0)) && isUsable($0) }
+        let idle = candidates.filter { isIdle($0) }
+        if let onSchema = idle.first(where: { CatalogName.same($0.schema, schema) }) {
+            return onSchema
         }
-        // Borrowing keeps bulk work's reserve: it never takes the last connection an interactive read could use.
-        if key.workload == .bulk, busyCount(for: key.connectionId) < Self.maxPerConnection - 1 {
-            let interactive = key.under(.interactive)
-            if let idle = idleEntry(inKey: interactive, schema: schema, excluding: held) {
-                return Placement(entry: idle, key: interactive)
-            }
+        if let any = idle.min(by: { $0.lastUsed < $1.lastUsed }) {
+            return any
         }
         guard held.isEmpty else { return nil }
-        let busy = (entries[key] ?? []).first { entry in
-            !held.contains(ObjectIdentifier(entry)) && isUsable(entry) && entry.inFlightCount > 0
-                && !entry.servesBulk && CatalogName.same(entry.queuedSchema, schema)
-        }
-        return busy.map { Placement(entry: $0, key: key) }
+        return candidates.first { $0.inFlightCount > 0 && CatalogName.same($0.queuedSchema, schema) }
     }
 
-    private func idleEntry(inKey key: Key, schema: String?, excluding held: Set<ObjectIdentifier>) -> Entry? {
-        let idle = (entries[key] ?? []).filter { !held.contains(ObjectIdentifier($0)) && isUsable($0) && isIdle($0) }
-        return idle.first { CatalogName.same($0.schema, schema) } ?? idle.min { $0.lastUsed < $1.lastUsed }
-    }
-
-    private func claim(_ placed: Placement, for schema: String?, workload: Workload) {
-        let entry = placed.entry
+    private func claim(_ entry: Entry, for schema: String?) {
         entry.inFlightCount += 1
         entry.lastUsed = Date()
         entry.queuedSchema = schema
-        if workload == .bulk, placed.key.workload == .interactive {
-            entry.servesBulk = true
-        }
-    }
-
-    /// Whether a lease for `scope` would start at once on a pooled connection, without dialing one or queueing.
-    func hasIdleEntry(for scope: DatabaseScope, workload: Workload = .interactive) -> Bool {
-        let key = Key(scope: scope, workload: workload)
-        guard let placed = placeWithoutOpening(forKey: key, schema: scope.schema, excluding: entriesHeldByThisTask())
-        else { return false }
-        return isIdle(placed.entry)
-    }
-
-    /// Dials the scope's interactive connection in the background, once the session has logged in, so the reads
-    /// that follow the first one find it open. Never alongside the session's own login: a wrong password must count
-    /// as one failed login, not two. A connection already pooled or dialing for the scope, or a full pool, dials
-    /// nothing, and a failed dial is left to the first read that needs the pool, which reports it.
-    func prewarm(scope: DatabaseScope) {
-        let key = Key(scope: scope, workload: .interactive)
-        let openKey = OpenKey(key: key, schema: scope.schema, owner: nil)
-        guard !isReplacingTransport(for: key.connectionId),
-              (entries[key] ?? []).isEmpty,
-              pending[openKey] == nil,
-              heldCount(for: key.connectionId) < Self.maxPerConnection,
-              let open = try? startOpen(openKey)
-        else { return }
-        Task { [self] in
-            if let failure = await completion(of: open, for: openKey) {
-                Self.logger.info(
-                    "Background pooled connection did not open: \(failure.publicLogShape, privacy: .public)"
-                )
-            }
-        }
     }
 
     // Runs on the entry's queue before the lease's work, so the switch lands where the work reads.
@@ -642,21 +569,16 @@ final class MetadataConnectionPool {
         entry.inFlightCount == 0 && !isAwaitingItsOpeners(entry)
     }
 
-    // A new entry still serves every schema: each lease moves it to its own.
+    // A new entry opens on the connection's own default and each lease moves it, so it can serve every schema.
     private func startOpen(_ openKey: OpenKey) throws -> PendingOpen {
         let key = openKey.key
         guard let session = DatabaseManager.shared.session(for: key.connectionId) else {
             throw DatabaseError.notConnected
         }
         evictIdleIfNeeded(for: key.connectionId)
+        let scope = DatabaseScope(connectionId: key.connectionId, database: key.database, schema: nil)
         let forcesFirstSwitch = key.slot == .followsSchema
             && DatabaseManager.hasStartupCommands(session.connection.startupCommands)
-        // Opened on the schema it is first wanted for, which a driver that can lands on while it signs in. Not when
-        // a startup command runs after it: the first lease then moves the entry unconditionally.
-        let opensOnSchema = key.slot == .followsSchema && !forcesFirstSwitch
-        let scope = DatabaseScope(
-            connectionId: key.connectionId, database: key.database, schema: opensOnSchema ? openKey.schema : nil
-        )
         let open = PendingOpen()
         open.task = Task { [self] in
             let entry = Entry(driver: try await openDriver(scope), schema: nil, forcesNextSwitch: forcesFirstSwitch)
@@ -870,9 +792,7 @@ final class MetadataConnectionPool {
             deadline: deadline,
             timeoutEndpoint: timeoutEndpoint,
             effectiveQueryTimeoutSeconds: queryTimeout,
-            preparedConfiguration: preparedConfiguration,
-            initialSchema: DatabaseManager.hasStartupCommands(session.connection.startupCommands) ? nil : scope.schema,
-            tunnelForwards: DatabaseManager.shared.tunnelForwards(for: session.connection)
+            preparedConfiguration: preparedConfiguration
         )
         do {
             try await driver.connect()

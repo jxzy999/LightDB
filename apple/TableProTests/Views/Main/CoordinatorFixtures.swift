@@ -8,11 +8,8 @@ final class CoordinatorFixtures {
 
     nonisolated init() {}
 
-    func make(
-        connection: DatabaseConnection = TestFixtures.makeConnection(),
-        driver: (any DatabaseDriver)? = nil
-    ) -> CoordinatorFixture {
-        let fixture = CoordinatorFixture(connection: connection, driver: driver)
+    func make(connection: DatabaseConnection = TestFixtures.makeConnection()) -> CoordinatorFixture {
+        let fixture = CoordinatorFixture(connection: connection)
         kept.append(fixture)
         return fixture
     }
