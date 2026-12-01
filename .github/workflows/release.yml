@@ -182,8 +182,8 @@ jobs:
       # The Dameng and HANA targets copy these artifacts in and never build them.
       - name: Build the native bridges
         run: |
-          scripts/build-dameng.sh both
-          scripts/build-hana.sh both
+          scripts/build-dameng.sh arm64
+          scripts/build-hana.sh arm64
 
       - uses: ./.github/actions/apple-signing
         with:

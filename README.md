@@ -12,16 +12,18 @@ LightDB is a native macOS database client based on [TablePro v0.88.0](https://gi
 
 ## Build
 
-Follow the macOS toolchain and dependency instructions in [apple/CONTRIBUTING.md](apple/CONTRIBUTING.md). From the repository root:
+Follow the macOS toolchain instructions in [apple/CONTRIBUTING.md](apple/CONTRIBUTING.md). To build from a new checkout of the LightDB branch, run these commands.
 
 ```sh
+git clone --single-branch --branch LightDB https://github.com/jxzy999/LightDB.git
+cd LightDB
 apple/scripts/download-libs.sh
 apple/scripts/generate-project.sh macos
 xcodebuild -project apple/TablePro.xcodeproj -scheme TablePro -configuration Debug -skipPackagePluginValidation build
 ```
 
-Create a Developer ID signed Release disk image with `apple/scripts/package-lightdb.sh /path/to/output`. The signing identity must have a private key in the local keychain. The script accepts overrides for the signing identity, development team, and supported architectures. Its default is a universal build.
+LightDB requires an Apple silicon Mac with macOS 13 or later. Create a signed arm64 disk image with `apple/scripts/package-lightdb.sh /path/to/output`. The Developer ID Application certificate and its private key must be in the local keychain. The signing identity and development team can be overridden.
 
 ## Source and license
 
-LightDB is an independent fork. Its macOS changes began on 2026-12-01. The application source, including the chart implementation from TablePro, remains available under [AGPL-3.0-or-later](LICENSE). See the original project's [trademark policy](TRADEMARKS.md). The other platform directories retain upstream code. The source for this build is on the [lightdb branch](https://github.com/jxzy999/LightDB/tree/lightdb).
+LightDB is an independent fork. Its macOS changes began on 2026-12-01. The application source, including the chart implementation from TablePro, remains available under [AGPL-3.0-or-later](LICENSE). See the original project's [trademark policy](TRADEMARKS.md). The other platform directories retain upstream code. The source for this build is on the [LightDB branch](https://github.com/jxzy999/LightDB/tree/LightDB).

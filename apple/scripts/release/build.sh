@@ -38,7 +38,7 @@ EXPORT_OPTIONS="scripts/release/ExportOptions.plist"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-SETTINGS=(COMPILATION_CACHE_ENABLE_CACHING=NO)
+SETTINGS=(COMPILATION_CACHE_ENABLE_CACHING=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO)
 [ -z "${VERSION:-}" ] || SETTINGS+=("MARKETING_VERSION=$VERSION")
 [ -z "${BUILD:-}" ] || SETTINGS+=("CURRENT_PROJECT_VERSION=$BUILD")
 if [ "$SIGNED" = true ]; then
@@ -71,18 +71,8 @@ xcodebuild_project() {
         "$@" "${SETTINGS[@]}"
 }
 
-check_universal() {
-    local binary arch
-    for binary in "$1/Contents/MacOS"/*; do
-        # Xcode 27's lipo refuses a second arch after -verify_arch, so each is checked alone.
-        for arch in arm64 x86_64; do
-            lipo "$binary" -verify_arch "$arch" || die "$binary has no $arch slice: $(lipo -archs "$binary")"
-        done
-    done
-}
-
 build_app() {
-    local archive="$OUT/TablePro.xcarchive" app="$OUT/TablePro.app" name profile=()
+    local archive="$OUT/TablePro.xcarchive" app="$OUT/TablePro.app" source_app name profile=()
     rm -rf "$archive" "$app" "$OUT/export"
     if [ "$SIGNED" = true ]; then
         [ -f "$EXPORT_OPTIONS" ] || die "$EXPORT_OPTIONS is missing"
@@ -90,24 +80,25 @@ build_app() {
         profile=("TABLEPRO_PROVISIONING_PROFILE=$name")
     fi
 
-    # One task at a time: the app module's arm64 and x86_64 whole-module compiles at once outgrow
-    # a 7 GB hosted runner and swap, 237 min against 105 min measured in run 42617599195.
     xcodebuild_project archive-app archive -jobs 1 -scheme TablePro -archivePath "$archive" \
         ${profile[@]+"${profile[@]}"}
     # -exportArchive refuses a generic archive, which is what any other installed product makes it.
     [ "$(plutil -extract ApplicationProperties.ApplicationPath raw -o - "$archive/Info.plist" 2> /dev/null)" \
-        = "Applications/TablePro.app" ] || die "$archive is not an app archive: $(find "$archive/Products" -mindepth 2 -maxdepth 3)"
+        = "Applications/LightDB.app" ] || die "$archive is not an app archive: $(find "$archive/Products" -mindepth 2 -maxdepth 3)"
 
+    source_app="$archive/Products/Applications/LightDB.app"
     if [ "$SIGNED" = true ]; then
         run_xcodebuild export-app -exportArchive -archivePath "$archive" -exportPath "$OUT/export" \
             -exportOptionsPlist "$EXPORT_OPTIONS"
-        mv "$OUT/export/TablePro.app" "$app"
-        rm -rf "$OUT/export"
-    else
-        ditto "$archive/Products/Applications/TablePro.app" "$app"
+        source_app="$OUT/export/LightDB.app"
     fi
 
-    check_universal "$app"
+    ditto --arch arm64 "$source_app" "$app"
+    scripts/ci/verify-arm64-bundle.sh "$app"
+    if [ "$SIGNED" = true ]; then
+        codesign --verify --deep --strict "$app"
+        rm -rf "$OUT/export"
+    fi
     scripts/ci/verify-plugin-loads.sh "$app/Contents/PlugIns" "$app/Contents/Frameworks"
     echo "Built $app ($(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist"))"
 }
@@ -125,9 +116,9 @@ build_plugins() {
         plugin="$products/$target.tableplugin"
         [ -d "$plugin" ] || die "RegistryPlugins built no $target.tableplugin"
         [ -d "$plugin.dSYM" ] || die "RegistryPlugins built no $target.tableplugin.dSYM"
-        ditto "$plugin" "$OUT/plugins/$target.tableplugin"
+        ditto --arch arm64 "$plugin" "$OUT/plugins/$target.tableplugin"
         ditto "$plugin.dSYM" "$OUT/plugins-dSYMs/$target.tableplugin.dSYM"
-        check_universal "$OUT/plugins/$target.tableplugin"
+        scripts/ci/verify-arm64-bundle.sh "$OUT/plugins/$target.tableplugin"
     done < "$targets"
 
     mkdir "$kit"

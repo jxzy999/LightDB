@@ -149,11 +149,13 @@ extension AppDelegate: NSMenuItemValidation {
 }
 
 enum MainMenuLink {
-    static let changelog = "https://github.com/jxzy999/LightDB/releases"
+    private static let project = "https://github.com/jxzy999/LightDB"
+    static let changelog = project + "/releases"
     static let documentation = "https://docs.tablepro.app"
     static let integrations = "https://tablepro.app/integrations"
-    static let repository = "https://github.com/jxzy999/LightDB"
-    static let issues = "https://github.com/jxzy999/LightDB/issues"
+    static let repository = project + "/tree/LightDB"
+    static let license = project + "/blob/LightDB/LICENSE"
+    static let issues = project + "/issues"
 }
 
 /// The About panel's credits line, kept out of the delegate so the menu action stays
@@ -167,7 +169,7 @@ enum AboutPanelCredits {
         let credits = NSMutableAttributedString()
         let links: [(String, String)] = [
             ("GitHub", MainMenuLink.repository),
-            ("AGPL-3.0-or-later", MainMenuLink.repository + "/blob/lightdb/LICENSE"),
+            ("AGPL-3.0-or-later", MainMenuLink.license),
             (String(localized: "Documentation"), MainMenuLink.documentation)
         ]
         for (index, link) in links.enumerated() {

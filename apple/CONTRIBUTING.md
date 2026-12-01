@@ -61,12 +61,12 @@ xcodebuild build -project TablePro.xcodeproj -scheme AllPlugins -destination 'pl
 
 ### A Release build
 
-`scripts/release/build.sh` builds the app and the registry plugins the way a tag does, universal, into `build/release/`; `package.sh` writes the assets to `dist/`. The nightly's Release Build job runs the same:
+Use `scripts/package-lightdb.sh /path/to/output` for the signed LightDB disk image. The nightly job builds the app and registry plugins for arm64 in `build/release/` and stages its assets in `dist/`:
 
 ```bash
 export VERSION=0.0.0-dev BUILD=9999999
 scripts/release/build.sh app --unsigned && scripts/release/package.sh app --unsigned
-scripts/build-dameng.sh both && scripts/build-hana.sh both
+scripts/build-dameng.sh arm64 && scripts/build-hana.sh arm64
 scripts/release/build.sh plugins --unsigned && scripts/release/package.sh plugins --unsigned
 ```
 

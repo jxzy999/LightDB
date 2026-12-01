@@ -12,16 +12,18 @@ LightDB 是基于 [TablePro v0.88.0](https://github.com/TableProApp/TablePro/tre
 
 ## 本机构建
 
-按 [macOS 贡献指南](apple/CONTRIBUTING.md) 配置工具和依赖后，在仓库根目录执行：
+按 [macOS 贡献指南](apple/CONTRIBUTING.md) 配置工具后，运行以下命令即可检出 LightDB 分支并构建。
 
 ```sh
+git clone --single-branch --branch LightDB https://github.com/jxzy999/LightDB.git
+cd LightDB
 apple/scripts/download-libs.sh
 apple/scripts/generate-project.sh macos
 xcodebuild -project apple/TablePro.xcodeproj -scheme TablePro -configuration Debug -skipPackagePluginValidation build
 ```
 
-用 Developer ID Application 证书生成 Release 安装包，运行 `apple/scripts/package-lightdb.sh /输出目录`。签名证书及私钥需在本机钥匙串中。脚本默认打包 Apple Silicon 和 Intel 通用版本，支持指定签名身份、开发团队和架构。
+LightDB 需要配备 Apple 芯片、运行 macOS 13 或更高版本的 Mac。运行 `apple/scripts/package-lightdb.sh /输出目录` 可生成签名的 arm64 安装包。Developer ID Application 证书及其私钥需位于本机钥匙串，支持指定签名身份和开发团队。
 
 ## 开源许可
 
-LightDB 是独立维护的 fork，自 2026-12-01 起修改 macOS 版本。应用源码和继承的图表实现使用 [AGPL-3.0-or-later](LICENSE)，上游保留原有版权与[商标政策](TRADEMARKS.md)。其他平台目录保留上游代码。对应源码可在 [lightdb 分支](https://github.com/jxzy999/LightDB/tree/lightdb) 查看。
+LightDB 是独立维护的 fork，自 2026-12-01 起修改 macOS 版本。应用源码和继承的图表实现使用 [AGPL-3.0-or-later](LICENSE)，上游保留原有版权与[商标政策](TRADEMARKS.md)。其他平台目录保留上游代码。对应源码可在 [LightDB 分支](https://github.com/jxzy999/LightDB/tree/LightDB) 查看。
