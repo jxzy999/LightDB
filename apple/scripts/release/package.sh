@@ -36,7 +36,8 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 package_app() {
-    local app="$OUT/TablePro.app" dsyms="$OUT/TablePro.xcarchive/dSYMs"
+    local app="$OUT/LightDB.app" dsyms="$OUT/TablePro.xcarchive/dSYMs"
+    local bundle="${app##*/}"
     local dmg="$DIST/TablePro-$VERSION.dmg" update="$DIST/TablePro-$VERSION.tar.xz"
     local symbols="$DIST/TablePro-$VERSION-dSYMs.zip" extracted="$WORK/extracted"
     [ -d "$app" ] || die "no $app; run scripts/release/build.sh app first"
@@ -50,15 +51,15 @@ package_app() {
 
     # tar keeps the framework symlinks codesign seals; a signed bundle needs no extended attributes.
     /usr/bin/tar --no-mac-metadata --no-xattrs --uid 0 --gid 0 \
-        --options xz:compression-level=9 -cJf "$update" -C "$OUT" TablePro.app
+        --options xz:compression-level=9 -cJf "$update" -C "$OUT" "$bundle"
 
     # Sparkle's SUPipedUnarchiver pipes a .tar.xz into this same command.
     mkdir "$extracted"
     /usr/bin/tar -zxC "$extracted" < "$update"
-    [ "$(ls -A "$extracted")" = "TablePro.app" ] || die "$update must hold TablePro.app and nothing else"
-    diff -rq --no-dereference "$app" "$extracted/TablePro.app" || die "$update does not extract to $app"
+    [ "$(ls -A "$extracted")" = "$bundle" ] || die "$update must hold $bundle and nothing else"
+    diff -rq --no-dereference "$app" "$extracted/$bundle" || die "$update does not extract to $app"
     if [ "$SIGNED" = true ]; then
-        codesign --verify --deep --strict "$extracted/TablePro.app" || die "the app in $update fails codesign --verify"
+        codesign --verify --deep --strict "$extracted/$bundle" || die "the app in $update fails codesign --verify"
     fi
 
     ditto -c -k --keepParent "$dsyms" "$symbols"

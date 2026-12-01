@@ -170,10 +170,14 @@ def appcast_arguments(stage: Path, tag: str, release: version.Version, critical_
 
 
 def check_archive(path: Path, release: version.Version) -> None:
-    name = "TablePro.app/Contents/Info.plist"
+    name = "LightDB.app/Contents/Info.plist"
     try:
         with tarfile.open(path, "r:xz") as archive:
-            member = archive.extractfile(name)
+            try:
+                member = archive.extractfile(name)
+            except KeyError:
+                # Earlier releases shipped with the original macOS product name.
+                member = archive.extractfile("TablePro.app/Contents/Info.plist")
             info = plistlib.loads(member.read()) if member is not None else None
     except KeyError:
         info = None

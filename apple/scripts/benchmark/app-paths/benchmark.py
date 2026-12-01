@@ -7,6 +7,7 @@ import json
 import math
 import os
 import platform
+import plistlib
 import re
 import shutil
 import signal
@@ -78,6 +79,11 @@ def defaults_suite(sandbox):
 
 def run(command, **kwargs):
     return subprocess.run(command, check=True, capture_output=True, text=True, **kwargs)
+
+
+def app_info(app):
+    with (app / "Contents" / "Info.plist").open("rb") as plist:
+        return plistlib.load(plist)
 
 
 def osascript(script):
@@ -306,7 +312,7 @@ class RunningApp:
             "TABLEPRO_LAUNCH_TRACE": "1",
             "TABLEPRO_TAB_SWITCH_TRACE": "1",
         })
-        binary = self.app / "Contents" / "MacOS" / "TablePro"
+        binary = self.app / "Contents" / "MacOS" / app_info(self.app)["CFBundleExecutable"]
         self.log_file = open(self.log_path, "w")
         self.process = subprocess.Popen(
             [str(binary), "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
@@ -527,15 +533,11 @@ def machine():
 
 
 def app_identity(app):
-    info = app / "Contents" / "Info.plist"
-
-    def read(key):
-        return run(["plutil", "-extract", key, "raw", "-o", "-", str(info)]).stdout.strip()
-
-    debug = (app / "Contents" / "MacOS" / "TablePro.debug.dylib").exists()
+    info = app_info(app)
+    debug = (app / "Contents" / "MacOS" / (info["CFBundleExecutable"] + ".debug.dylib")).exists()
     return {
-        "version": read("CFBundleShortVersionString"),
-        "build": read("CFBundleVersion"),
+        "version": info["CFBundleShortVersionString"],
+        "build": info["CFBundleVersion"],
         "configuration": "Debug" if debug else "Release",
     }
 
@@ -645,8 +647,8 @@ def parse_server(text, default_port, mysql_socket=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Time launch, a large table and tab switches in TablePro.app.")
-    parser.add_argument("app", type=Path, help="a signed TablePro.app")
+    parser = argparse.ArgumentParser(description="Time launch, a large table and tab switches in LightDB.app.")
+    parser.add_argument("app", type=Path, help="a signed LightDB.app")
     parser.add_argument("--runs", type=int, default=10)
     parser.add_argument("--paths", default=",".join(PATHS), help="comma-separated: " + ", ".join(PATHS))
     parser.add_argument("--mysql", help="user@host:port or user@/path/to.sock; default: the mysql client's own socket")

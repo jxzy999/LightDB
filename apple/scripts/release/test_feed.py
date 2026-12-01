@@ -274,10 +274,10 @@ class FeedRulesTests(unittest.TestCase):
         self.assertEqual([each.short_version for each in feed.parse_items(edited)], ["0.80.0"])
 
 
-def app_archive(path, text, build):
+def app_archive(path, text, build, bundle="LightDB.app"):
     info = plistlib.dumps({"CFBundleShortVersionString": text, "CFBundleVersion": str(build)})
     with tarfile.open(path, "w:xz") as archive:
-        member = tarfile.TarInfo("TablePro.app/Contents/Info.plist")
+        member = tarfile.TarInfo(f"{bundle}/Contents/Info.plist")
         member.size = len(info)
         archive.addfile(member, io.BytesIO(info))
 
@@ -455,6 +455,12 @@ class FeedSiteTests(unittest.TestCase):
             self.add("v0.82.0-beta.1")
         self.assertEqual(self.calls("generate_appcast"), [])
         self.assertEqual(self.files(), written)
+
+    def test_archive_with_the_earlier_bundle_name(self):
+        release = version.parse_tag("v0.82.0-beta.1")
+        archive = self.base / "legacy.tar.xz"
+        app_archive(archive, str(release), release.build, bundle="TablePro.app")
+        feed.check_archive(archive, release)
 
     def test_an_item_sparkle_prunes_on_arrival_leaves_the_appcast_alone(self):
         self.publish("v0.79.1")

@@ -15,7 +15,7 @@
 # TABLEPRO_UI_TEST_SANDBOX, so the terminal needs Accessibility and Automation permission.
 #
 # Usage:
-#   scripts/benchmark-large-catalog.sh [--app <TablePro.app>] [--fixtures postgres,oracle,mysql]
+#   scripts/benchmark-large-catalog.sh [--app <LightDB.app>] [--fixtures postgres,oracle,mysql]
 #       [--parts listing,session,expand] [--runs 10] [--mysql user@host:port] [--postgres user@host:port]
 #       [--oracle host:port] [--oracle-container <name>] [--oracle-plugin <OracleDriver.tableplugin>] [--record] [--keep]
 #
@@ -43,7 +43,7 @@ done
 
 if [ -z "$APP" ]; then
     (cd "$ROOT" && scripts/release/build.sh app --unsigned)
-    APP="$ROOT/build/release/TablePro.app"
+    APP="$ROOT/build/release/LightDB.app"
 fi
 [ -d "$APP/Contents/MacOS" ] || { echo "not an app bundle: $APP" >&2; exit 2; }
 
@@ -51,7 +51,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/tablepro-benchmark-catalog.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 # An unsigned or development-signed build is refused by launchd once copied; an ad hoc copy runs.
-ditto "$APP" "$WORK/TablePro.app"
-codesign --force --deep --sign - "$WORK/TablePro.app" 2> /dev/null
+ditto "$APP" "$WORK/LightDB.app"
+codesign --force --deep --sign - "$WORK/LightDB.app" 2> /dev/null
 
-python3 "$ROOT/scripts/benchmark/large-catalog/benchmark.py" "$WORK/TablePro.app" ${ARGS[@]+"${ARGS[@]}"}
+python3 "$ROOT/scripts/benchmark/large-catalog/benchmark.py" "$WORK/LightDB.app" ${ARGS[@]+"${ARGS[@]}"}

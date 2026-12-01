@@ -133,7 +133,7 @@ jobs:
         run: scripts/release/build.sh app
 
       - name: Notarize the app
-        run: scripts/release/notarize.sh build/release/TablePro.app
+        run: scripts/release/notarize.sh build/release/LightDB.app
 
       - name: Package the app
         run: scripts/release/package.sh app

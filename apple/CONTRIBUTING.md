@@ -47,7 +47,7 @@ A free personal team works. Debug builds sign against `TablePro/TablePro.Debug.e
 xcodebuild -project TablePro.xcodeproj -scheme TablePro -configuration Debug build -skipPackagePluginValidation
 ```
 
-Xcode and the command line both write the app to `~/Library/Developer/Xcode/DerivedData/TablePro-*/Build/Products/Debug/TablePro.app`. When to regenerate the project, and why never to pass `SWIFT_VERSION=`: [`AGENTS.md`](AGENTS.md), Commands and Repository map. Debug builds sign with the team from `TABLEPRO_DEVELOPMENT_TEAM`, and a plugin in the user plugins folder must carry the same team as the running app.
+Xcode and the command line both write the app to `~/Library/Developer/Xcode/DerivedData/TablePro-*/Build/Products/Debug/LightDB.app`. When to regenerate the project, and why never to pass `SWIFT_VERSION=`: [`AGENTS.md`](AGENTS.md), Commands and Repository map. Debug builds sign with the team from `TABLEPRO_DEVELOPMENT_TEAM`, and a plugin in the user plugins folder must carry the same team as the running app.
 
 ### Every plugin
 
@@ -72,7 +72,7 @@ scripts/release/build.sh plugins --unsigned && scripts/release/package.sh plugin
 
 Signed: drop `--unsigned`, with the Developer ID identity and the provisioning profile `scripts/release/ExportOptions.plist` names. `scripts/release/notarize.sh <path>...` needs the profile `xcrun notarytool store-credentials TablePro --key <p8> --key-id <id> --issuer <issuer>` creates.
 
-The disk image opens to the window `scripts/release/dmg.DS_Store` describes, a file Finder wrote. To change it, edit the Finder settings in `scripts/release/dmg.sh`, run `scripts/release/dmg.sh layout build/release/TablePro.app` on a Mac with a logged-in session, and open a disk image built with the new file before committing it.
+The disk image opens to the window `scripts/release/dmg.DS_Store` describes, a file Finder wrote. To change it, edit the Finder settings in `scripts/release/dmg.sh`, run `scripts/release/dmg.sh layout build/release/LightDB.app` on a Mac with a logged-in session, and open a disk image built with the new file before committing it.
 
 ### Clean builds
 

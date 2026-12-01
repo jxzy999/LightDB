@@ -533,7 +533,7 @@ def record_baseline(measured, current_machine, current_app, runs):
 
 def main():
     parser = argparse.ArgumentParser(description="Time the sidebar, Open Quickly and autocomplete on 50,000 tables.")
-    parser.add_argument("app", type=Path, help="a signed TablePro.app")
+    parser.add_argument("app", type=Path, help="a signed LightDB.app")
     parser.add_argument("--runs", type=int, default=10)
     parser.add_argument("--fixtures", default=",".join(FIXTURES), help="comma-separated: " + ", ".join(FIXTURES))
     parser.add_argument("--parts", default=",".join(PARTS), help="comma-separated: " + ", ".join(PARTS))

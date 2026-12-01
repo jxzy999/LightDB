@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Usage: build.sh app|plugins [--unsigned]
 # VERSION and BUILD, when set, become MARKETING_VERSION and CURRENT_PROJECT_VERSION.
-# Writes build/release/TablePro.app and its archive, or build/release/plugins and plugins-dSYMs.
+# Writes build/release/LightDB.app and its archive, or build/release/plugins and plugins-dSYMs.
 
 usage() {
     echo "Usage: build.sh app|plugins [--unsigned]" >&2
@@ -72,7 +72,7 @@ xcodebuild_project() {
 }
 
 build_app() {
-    local archive="$OUT/TablePro.xcarchive" app="$OUT/TablePro.app" source_app name profile=()
+    local archive="$OUT/TablePro.xcarchive" app="$OUT/LightDB.app" source_app name profile=()
     rm -rf "$archive" "$app" "$OUT/export"
     if [ "$SIGNED" = true ]; then
         [ -f "$EXPORT_OPTIONS" ] || die "$EXPORT_OPTIONS is missing"

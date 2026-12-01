@@ -1,16 +1,21 @@
 {
   "fill": {
-    "automatic-gradient": "srgb:0.02900,0.41500,0.40800,1.00000"
+    "automatic-gradient": "srgb:0.07500,0.23500,0.20000,1.00000"
   },
   "groups": [
     {
       "layers": [
         {
-          "fill": {
-            "solid": "srgb:0.91400,1.00000,0.95600,1.00000"
-          },
-          "image-name": "foreground.svg",
-          "name": "Ledger"
+          "image-name-specializations": [
+            {
+              "value": "record-grid.png"
+            },
+            {
+              "appearance": "tinted",
+              "value": "record-grid-mono.svg"
+            }
+          ],
+          "name": "Database and L selection"
         }
       ],
       "position": {
@@ -22,12 +27,12 @@
       },
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.28
+        "opacity": 0.18
       },
       "specular": false,
       "translucency": {
-        "enabled": true,
-        "value": 0.15
+        "enabled": false,
+        "value": 0.0
       }
     }
   ],

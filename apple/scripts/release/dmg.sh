@@ -2,12 +2,13 @@
 set -euo pipefail
 
 # Usage: dmg.sh build <app> <dmg> | dmg.sh layout <app>
-# build: the disk image a release ships. A read-only HFS+ volume named TablePro holds the app, a link to
+# build: the disk image a release ships. A read-only HFS+ volume named LightDB holds the app, a link to
 # /Applications and the app's icon as the volume icon, and opens to the window layout in dmg.DS_Store.
 # layout: on a Mac with a logged-in session, Finder lays out the same volume and its .DS_Store replaces
 # dmg.DS_Store. macOS asks once to let the terminal control Finder. CI never runs it.
 
-VOLUME="TablePro"
+VOLUME="LightDB"
+BUNDLE="$VOLUME.app"
 LAYOUT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/dmg.DS_Store"
 # The root folder's Finder flags with kHasCustomIcon (0x0400) set, which makes Finder draw .VolumeIcon.icns.
 # Apple DTS names setxattr on com.apple.FinderInfo as the supported way to set it.
@@ -56,7 +57,7 @@ create_volume() {
 
     mkdir "$mountpoint"
     attach "$image" --nobrowse --mountPoint "$mountpoint"
-    ditto "$app" "$mountpoint/TablePro.app"
+    ditto "$app" "$mountpoint/$BUNDLE"
     ln -s /Applications "$mountpoint/Applications"
     iconutil -c icns -o "$mountpoint/.VolumeIcon.icns" "$app/Contents/Resources/Assets.car" AppIcon
     xattr -wx com.apple.FinderInfo "$CUSTOM_ICON_FINDER_INFO" "$mountpoint"
@@ -74,13 +75,13 @@ check() {
     [ "$(plutil -extract FilesystemType raw -o - "$WORK/info.plist")" = hfs ] || die "$dmg is not HFS+"
     [ "$(plutil -extract VolumeName raw -o - "$WORK/info.plist")" = "$VOLUME" ] || die "$dmg is not named $VOLUME"
     items="$(cd "$mountpoint" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')"
-    [ "$items" = "./.DS_Store ./.VolumeIcon.icns ./Applications ./TablePro.app " ] || die "$dmg holds $items"
+    [ "$items" = "./.DS_Store ./.VolumeIcon.icns ./Applications ./$BUNDLE " ] || die "$dmg holds $items"
     [ "$(readlink "$mountpoint/Applications")" = /Applications ] || die "Applications in $dmg is not a link to /Applications"
     cmp -s "$mountpoint/.DS_Store" "$LAYOUT" || die "the .DS_Store in $dmg is not $LAYOUT"
     flags="$(xattr -px com.apple.FinderInfo "$mountpoint" | tr -d ' \n')"
     [ $((16#${flags:16:4} & 16#0400)) -ne 0 ] || die "the volume in $dmg has no custom icon"
     # HFS+ stores names decomposed, which would break the seal of a bundle that has a precomposed name.
-    diff -rq --no-dereference "$app" "$mountpoint/TablePro.app" || die "the app in $dmg differs from $app"
+    diff -rq --no-dereference "$app" "$mountpoint/$BUNDLE" || die "the app in $dmg differs from $app"
     diskutil eject "$DEVICE" > /dev/null
 }
 
@@ -126,7 +127,7 @@ tell application "Finder"
         set label position of viewOptions to bottom
         set shows item info of viewOptions to false
         set shows icon preview of viewOptions to false
-        set position of item "TablePro.app" of container window to {160, 150}
+        set position of item "$BUNDLE" of container window to {160, 150}
         set position of item "Applications" of container window to {440, 150}
         close
         open
