@@ -21,7 +21,8 @@ fi
 scripts/generate-project.sh macos
 args=(-project TablePro.xcodeproj -scheme TablePro -configuration Release -destination 'generic/platform=macOS'
     -derivedDataPath "$derived" -skipPackagePluginValidation ONLY_ACTIVE_ARCH=NO "ARCHS=$archs"
-    CODE_SIGN_STYLE=Manual "DEVELOPMENT_TEAM=$team" "CODE_SIGN_IDENTITY=$identity" ENABLE_HARDENED_RUNTIME=YES)
+    CODE_SIGN_STYLE=Manual "DEVELOPMENT_TEAM=$team" "CODE_SIGN_IDENTITY=$identity"
+    ENABLE_HARDENED_RUNTIME=YES OTHER_CODE_SIGN_FLAGS=--timestamp)
 if [[ -n "${LIGHTDB_JOBS:-}" ]]; then
     args+=(-jobs "$LIGHTDB_JOBS")
 fi
@@ -31,10 +32,11 @@ fi
 xcodebuild "${args[@]}" build
 app="$derived/Build/Products/Release/LightDB.app"
 codesign --verify --deep --strict "$app"
-metadata="$(codesign -dvv "$app" 2>&1)"
+metadata="$(codesign -dvvv "$app" 2>&1)"
 grep -Fqx "Authority=$identity" <<< "$metadata"
 grep -Fqx "TeamIdentifier=$team" <<< "$metadata"
 grep -Fqx 'Identifier=com.zw.lightDB' <<< "$metadata"
+grep -q '^Timestamp=' <<< "$metadata"
 for arch in $archs; do
     lipo "$app/Contents/MacOS/LightDB" -verify_arch "$arch"
 done
